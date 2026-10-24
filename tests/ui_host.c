@@ -517,6 +517,25 @@ int main(int argc, char **argv)
     CHECK(ui_p[P_OSC(1, O_TABLE)] == 1, "PRESETS on an OSC B page did not change B's table (%d)", ui_p[P_OSC(1, O_TABLE)]);
     for (i = 0; i < 100; i++) frame();
     wui.page = (int8_t)page_named("OSC A"); ui_p[P_OSC(0, O_WTPOS)] = 467; snap("osc_a_square");
+    /* 6i. OSC B on from the screen: B TABLE page, K4 */
+    {
+        static int16_t buf[2 * 256];
+        int k, peak = 0;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0;
+        wui_load_patch(0);
+        wq_put(WC_PARAM, P_OSC(0, O_LEVEL), 0); ui_p[P_OSC(0, O_LEVEL)] = 0; wq_put(WC_PARAM, P_OSC(1, O_LEVEL), 700); ui_p[P_OSC(1, O_LEVEL)] = 700;
+        wq_put(WC_PARAM, P_OSC(1, O_ON), 0); ui_p[P_OSC(1, O_ON)] = 0; drain();
+        wui.page = (int8_t)page_named("OSC B");
+        CHECK(pid[wui.page][0] == P_OSC(1, O_ON), "OSC B K1 is parameter %d, not B_ON (%d)", pid[wui.page][0], P_OSC(1, O_ON));
+        snap("osc_b_off");
+        turn(EN_K1, 1);
+        CHECK(ui_p[P_OSC(1, O_ON)] == 1 && synth.p[P_OSC(1, O_ON)] == 1, "K1 did not switch B on (screen %d, synth %d)", ui_p[P_OSC(1, O_ON)], synth.p[P_OSC(1, O_ON)]);
+        snap("osc_b_on");
+        wt_synth_key_on(&synth, 60, 100);
+        for (k = 0; k < 30; k++) { int n; wt_synth_render(&synth, buf, 256); for (n = 0; n < 512; n++) { int v = buf[n] < 0 ? -buf[n] : buf[n]; if (v > peak) peak = v; } }
+        CHECK(peak > 500, "oscillator B is silent after K1 (peak %d)", peak);
+        wt_synth_all_off(&synth);
+    }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {
         uint32_t rng = 7;

@@ -34,9 +34,9 @@ static const wpage_t PAGES[] = {
     {"A WARP", B_EDIT, K_OSC_A, {"A_WARPMODE", "A_WARP", "A_FM", "A_PD"}, {"WARP", "AMOUNT", "FM FROM B", "PD FROM B"}},
     {"A TABLE", B_EDIT, K_OSC_A, {"A_TABLE", "A_TABLE2", "A_MORPH", "A_PHASE"}, {"TABLE", "MORPH TO", "MORPH", "PHASE"}},
     {"A TUNE", B_EDIT, K_OSC_A, {"A_OCT", "A_SEMI", "A_FINE", "A_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
-    {"OSC B", B_EDIT, K_OSC_B, {"B_WTPOS", "B_DETUNE", "B_UNI", "B_LEVEL"}, {"WT POS", "DETUNE", "UNISON", "LEVEL"}},
+    {"OSC B", B_EDIT, K_OSC_B, {"B_ON", "B_WTPOS", "B_UNI", "B_LEVEL"}, {"OSC B", "WT POS", "UNISON", "LEVEL"}},
     {"B WARP", B_EDIT, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
-    {"B TABLE", B_EDIT, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_ON"}, {"TABLE", "MORPH TO", "MORPH", "OSC B"}},
+    {"B TABLE", B_EDIT, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_DETUNE"}, {"TABLE", "MORPH TO", "MORPH", "DETUNE"}},
     {"B TUNE", B_EDIT, K_OSC_B, {"B_OCT", "B_SEMI", "B_FINE", "B_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
     {"SUB", B_EDIT, K_DIALS, {"SUB_ON", "SUB_WAVE", "SUB_PW", "SUB_LEVEL"}, {"ON", "WAVE", "PULSE W", "LEVEL"}},
     {"SUB 2", B_EDIT, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
@@ -1058,7 +1058,7 @@ static void wui_content_page(void)
             int fr = (ui_p[P_OSC(o, O_WTPOS)] * 8 + 500) / 1000;
             cv_text(8 + text_w(&FONT_S, E_TABLES[0]) + 10, 44, &FONT_S, SHAPE_NAME[fr < 0 ? 0 : fr > 8 ? 8 : fr], C_HI);
         }
-        if (o && !ui_p[P_OSC(1, O_ON)]) cv_text(234 - text_w(&FONT_S, "OFF"), 44, &FONT_S, "OFF", C_DIM);
+        if (o && !ui_p[P_OSC(1, O_ON)]) { const char *off = "OFF"; cv_text(234 - text_w(&FONT_S, off), 44, &FONT_S, off, RGB(255, 120, 90)); }
         wui_wave(o, 62, 84);
         for (i = 0; i < 4; i++)
             if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 184, 21);

@@ -197,8 +197,8 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 
 | Knob | Control | What it does |
 |---|---|---|
-| K1 | WT POS | Position in the wavetable: sweeps through the table's frames, morphing smoothly between neighbours. |
-| K2 | DETUNE | Spread of the unison voices (cents, squared curve: fine at the bottom, wide at the top). |
+| K1 | OSC B | Switches oscillator B on or off. |
+| K2 | WT POS | Position in the wavetable: sweeps through the table's frames, morphing smoothly between neighbours. |
 | K3 | UNISON | Voices per note in this oscillator (1-5), each tuned and panned apart. More unison = more CPU. |
 | K4 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
 
@@ -226,7 +226,7 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 | K1 | TABLE | Which wavetable this oscillator reads (BASIC SHP, FOLD-SINE, ODD-EVEN, or what you loaded from the editor). |
 | K2 | MORPH TO | A second table to cross-fade towards (table-to-table morph). |
 | K3 | MORPH | How far the cross-fade towards MORPH TO has gone. |
-| K4 | OSC B | Switches oscillator B on or off. |
+| K4 | DETUNE | Spread of the unison voices (cents, squared curve: fine at the bottom, wide at the top). |
 
 #### B TUNE
 

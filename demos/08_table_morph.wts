@@ -1,0 +1,5 @@
+patch tmorph
+at 0.0
+note 48 100 6.0
+note 55 100 6.0
+len 8

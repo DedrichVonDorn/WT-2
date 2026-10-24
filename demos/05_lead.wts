@@ -1,0 +1,16 @@
+patch lead
+at 0.0
+note 60 100 0.6
+at 0.5
+note 64 100 0.6
+at 1.0
+mod 0
+note 67 100 1.2
+at 1.8
+mod 127
+note 72 100 1.2
+at 3.2
+mod 0
+bend 4000
+note 67 100 1.0
+len 5

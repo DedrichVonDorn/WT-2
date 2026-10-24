@@ -1,0 +1,6 @@
+# BASIC SHAPES morph: a saw LFO sweeps WT POS through all 16 frames
+patch sweep
+at 0.2
+note 45 100 3.0
+at 3.6
+note 57 100 3.0

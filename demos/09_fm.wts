@@ -1,0 +1,12 @@
+patch fmbell
+at 0.0
+note 60 100 0.5
+at 0.7
+note 64 100 0.5
+at 1.4
+note 67 100 0.5
+at 2.1
+note 72 100 0.8
+at 3.2
+note 48 100 1.5
+len 6

@@ -1,0 +1,11 @@
+# the pad with X0X's reverb and a tape ping-pong delay
+patch space
+at 0.0
+note 52 90 3.0
+note 59 90 3.0
+note 64 90 3.0
+at 4.5
+note 50 90 3.0
+note 57 90 3.0
+note 62 90 3.0
+len 12

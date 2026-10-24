@@ -1,0 +1,352 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * WT-1 core: the step sequencer. Integer only, no libc. The model is X0X's (seq/sequencer.c, GPL-3.0): a pattern of up to 64
+ * steps with its own length, rate, swing, direction and transposition; each step has its note (here up to four, a chord), a
+ * velocity, a gate length, accent, slide and tie flags and a chance. It runs once per control block (16 samples) inside the
+ * synth's render, so a step lands within one block of its exact time and never drifts.
+ *
+ *   NOTE   starts the step's notes; they are released after the gate (a % of the step).
+ *   TIE    the notes of the step before are held through this one (no new attack), released after this step's gate.
+ *   SLIDE  the notes are held until the next step; if that is a note, the pitch glides into it (no new attack).
+ *   chance the step is skipped (a rest) when the dice say so.                                                         */
+#include "wt_core.h"
+
+void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
+
+static const uint8_t RATE_PER_BEAT[SR_N] = {4, 6, 8, 3};      /* steps per beat: 16th, 16th triplet, 32nd, 8th triplet */
+
+void wt_seq_clear(wt_pat_t *p)
+{
+    int i;
+    for (i = 0; i < WT_NSTEP; i++) {
+        wt_step_t *st = &p->step[i];
+        st->note[0] = st->note[1] = st->note[2] = st->note[3] = 0;
+        st->vel = 100; st->gate = 60; st->flags = 0; st->prob = 100;
+    }
+    p->len = 16; p->rate = SR_16; p->swing = 50; p->dir = SD_FWD; p->trans = 24;
+}
+
+void wt_seq_init(wt_seq_t *q)
+{
+    static const uint8_t NOTE[16] = {48, 0, 51, 0, 55, 60, 0, 55, 48, 0, 46, 0, 48, 51, 55, 0};
+    static const uint8_t FLAG[16] = {SF_ON | SF_ACCENT, 0, SF_ON, 0, SF_ON | SF_SLIDE, SF_ON, 0, SF_ON, SF_ON | SF_ACCENT, 0, SF_ON, 0,
+                                     SF_ON, SF_ON | SF_SLIDE, SF_ON, 0};
+    int i;
+    for (i = 0; i < (int)sizeof *q; i++) ((uint8_t *)q)[i] = 0;
+    for (i = 0; i < WT_NPAT; i++) wt_seq_clear(&q->pat[i]);
+    for (i = 0; i < 16; i++) {                  /* pattern 1: a bass line to hear the sequencer with */
+        q->pat[0].step[i].note[0] = NOTE[i];
+        q->pat[0].step[i].flags = NOTE[i] ? FLAG[i] : 0;
+        q->pat[0].step[i].vel = (uint8_t)(NOTE[i] ? (FLAG[i] & SF_ACCENT ? 110 : 85) : 100);
+    }
+    q->next = 255; q->pos = -1; q->pp = 1; q->slide_from = -1; q->rng = 0x2545F491u;
+}
+
+static uint32_t seq_rand(wt_seq_t *q)
+{
+    uint32_t x = q->rng;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return q->rng = x;
+}
+
+/* length of the next step, samples << 8: the beat, split by the rate, with swing on every second step */
+static uint32_t step_len_q8(const wt_synth_t *s, const wt_pat_t *p, uint32_t n)
+{
+    uint32_t bpm = (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]);
+    uint32_t beat_q8 = (uint32_t)((2646000u << 8) / bpm);            /* 60 s * 44100 / bpm, << 8 */
+    uint32_t base = beat_q8 / RATE_PER_BEAT[p->rate % SR_N];
+    uint32_t sw = p->swing < 50 ? 50 : p->swing > 75 ? 75 : p->swing;
+    return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
+}
+
+static void seq_note_off_all(wt_synth_t *s)
+{
+    wt_seq_t *q = &s->seq;
+    int i;
+    for (i = 0; i < 8; i++)
+        if (q->held[i].used) {
+            wt_synth_note_off(s, q->held[i].note);
+            if (wt_seq_log) wt_seq_log(0, q->held[i].note, 0, 0, q->t);
+            q->held[i].used = 0;
+        }
+}
+
+static void held_add(wt_seq_t *q, int note, int32_t off_in)
+{
+    int i;
+    for (i = 0; i < 8; i++)
+        if (!q->held[i].used) { q->held[i].used = 1; q->held[i].note = (uint8_t)note; q->held[i].off_in = off_in; return; }
+}
+
+static int held_count(const wt_seq_t *q)
+{
+    int i, n = 0;
+    for (i = 0; i < 8; i++) n += q->held[i].used;
+    return n;
+}
+
+/* the step that follows pos is a tie (the note before it is then held through the boundary, as on a 303); only forward and reverse know their next step */
+static int next_is_tie(const wt_pat_t *p, int pos, int len)
+{
+    int n;
+    if (p->dir == SD_FWD) n = pos + 1 >= len ? 0 : pos + 1;
+    else if (p->dir == SD_REV) n = pos - 1 < 0 ? len - 1 : pos - 1;
+    else return 0;
+    return (p->step[n % WT_NSTEP].flags & (SF_ON | SF_TIE)) == (SF_ON | SF_TIE);
+}
+
+static void fire_step(wt_synth_t *s)
+{
+    wt_seq_t *q = &s->seq;
+    const wt_pat_t *p;
+    const wt_step_t *st;
+    int len, wrapped = 0, i, played = 0, nnotes = 0, trans, hold_on;
+    int32_t step_samples, gate_samples;
+    /* 1. the next step */
+    p = &q->pat[q->cur % WT_NPAT];
+    len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
+    if (q->pos < 0) {
+        q->pos = (int16_t)(p->dir == SD_REV ? len - 1 : 0);
+        q->pp = p->dir == SD_REV ? -1 : 1;
+    } else {
+        int pos = q->pos;
+        switch (p->dir) {
+        case SD_REV: pos--; if (pos < 0) { pos = len - 1; wrapped = 1; } break;
+        case SD_PING:
+            pos += q->pp;
+            if (pos >= len) { pos = len > 1 ? len - 2 : 0; q->pp = -1; wrapped = 1; }
+            else if (pos < 0) { pos = len > 1 ? 1 : 0; q->pp = 1; wrapped = 1; }
+            break;
+        case SD_RAND: pos = (int)(seq_rand(q) % (uint32_t)len); wrapped = (q->n % (uint32_t)len) == 0; break;
+        default: pos++; if (pos >= len) { pos = 0; wrapped = 1; }
+        }
+        q->pos = (int16_t)pos;
+    }
+    if (wrapped && q->next != 255) { q->cur = q->next; q->next = 255; p = &q->pat[q->cur % WT_NPAT]; if (q->pos >= p->len) q->pos = 0; }
+    st = &p->step[q->pos % WT_NSTEP];
+    q->len_q8 = step_len_q8(s, p, q->n);                           /* how long until the next step fires: this step's length */
+    step_samples = (int32_t)(q->len_q8 >> 8);
+    gate_samples = step_samples * (st->gate < 5 ? 5 : st->gate > 100 ? 100 : st->gate) / 100;
+    trans = (int)p->trans - 24;
+    hold_on = (st->flags & SF_SLIDE) || next_is_tie(p, q->pos, len);          /* held until the next step starts */
+    /* 2. what this step does */
+    for (i = 0; i < 4; i++) nnotes += st->note[i] != 0;
+    if ((st->flags & SF_ON) && st->prob < 100 && (int)(seq_rand(q) % 100u) >= (int)st->prob) { nnotes = 0; }   /* the dice: a rest */
+    if ((st->flags & SF_ON) && (st->flags & SF_TIE) && held_count(q)) {
+        for (i = 0; i < 8; i++)                                   /* a tie: the notes go on, to the end of this step's gate */
+            if (q->held[i].used) q->held[i].off_in = hold_on ? -1 : gate_samples;
+        q->slide_from = (st->flags & SF_SLIDE) ? q->slide_from : -1;
+        q->n++;
+        return;
+    }
+    if ((st->flags & SF_ON) && nnotes) {
+        int slide = q->slide_from >= 0 && nnotes == 1 && held_count(q) == 1;
+        int sf = q->slide_from, note0 = st->note[0] + trans;
+        if (!slide) seq_note_off_all(s);                          /* the previous step's notes end here (a slide's does not) */
+        for (i = 0; i < 4; i++) {
+            int note = st->note[i] ? st->note[i] + trans : 0;
+            if (!note) continue;
+            note = note < 0 ? 0 : note > 127 ? 127 : note;
+            if (slide) {
+                wt_synth_slide(s, sf, note, st->vel, (st->flags & SF_ACCENT) != 0);
+                if (wt_seq_log) wt_seq_log(2, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
+                {   int k;                                          /* the held entry follows the glide */
+                    for (k = 0; k < 8; k++) if (q->held[k].used) { q->held[k].note = (uint8_t)note; q->held[k].off_in = hold_on ? -1 : gate_samples; }
+                }
+            } else {
+                wt_synth_note_on_ex(s, note, st->vel, (st->flags & SF_ACCENT) != 0);
+                if (wt_seq_log) wt_seq_log(1, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
+                held_add(q, note, hold_on ? -1 : gate_samples);
+            }
+            played = 1;
+        }
+        (void)note0;
+        q->slide_from = (played && (st->flags & SF_SLIDE) && nnotes == 1) ? (st->note[0] + trans < 0 ? 0 : st->note[0] + trans > 127 ? 127 : st->note[0] + trans) : -1;
+    } else {                                                        /* a rest: whatever was held ends now */
+        seq_note_off_all(s);
+        q->slide_from = -1;
+    }
+    q->n++;
+}
+
+void wt_seq_play(wt_synth_t *s, int on)
+{
+    wt_seq_t *q = &s->seq;
+    if (on) {
+        if (q->run) return;
+        seq_note_off_all(s);
+        q->pos = -1; q->n = 0; q->t = 0; q->slide_from = -1;
+        q->len_q8 = step_len_q8(s, &q->pat[q->cur % WT_NPAT], 0);
+        q->acc_q8 = q->len_q8;                                      /* the first step fires in the first block */
+        q->run = 1;
+    } else {
+        q->run = 0;
+        seq_note_off_all(s);
+        q->pos = -1; q->slide_from = -1;
+    }
+}
+
+void wt_seq_queue(wt_synth_t *s, int pat)
+{
+    wt_seq_t *q = &s->seq;
+    pat = pat < 0 ? 0 : pat >= WT_NPAT ? WT_NPAT - 1 : pat;
+    if (!q->run) { q->cur = (uint8_t)pat; q->next = 255; } else q->next = (uint8_t)pat;
+}
+
+void wt_seq_block(wt_synth_t *s)
+{
+    wt_seq_t *q = &s->seq;
+    int i;
+    if (!q->run) return;
+    q->t += WT_CTL;
+    for (i = 0; i < 8; i++)
+        if (q->held[i].used && q->held[i].off_in >= 0) {
+            q->held[i].off_in -= WT_CTL;
+            if (q->held[i].off_in <= 0) {
+                wt_synth_note_off(s, q->held[i].note);
+                if (wt_seq_log) wt_seq_log(0, q->held[i].note, 0, 0, q->t);
+                q->held[i].used = 0;
+            }
+        }
+    q->acc_q8 += (uint32_t)WT_CTL << 8;
+    {   int guard = 4;                                              /* a very fast step could fire twice in a block */
+        while (q->acc_q8 >= q->len_q8 && q->len_q8 && guard--) {
+            q->acc_q8 -= q->len_q8;
+            fire_step(s);
+        }
+    }
+    q->phase8 = (uint8_t)(q->len_q8 ? ((uint64_t)q->acc_q8 * 255u) / q->len_q8 : 0);
+}
+
+/* ============================================================ the arpeggiator */
+static const uint8_t ARP_PER_BEAT[6] = {1, 2, 3, 4, 6, 8};      /* 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 */
+
+static void arp_release(wt_synth_t *s)
+{
+    wt_arp_t *a = &s->arp;
+    int i;
+    for (i = 0; i < a->nsnd; i++) wt_synth_note_off(s, a->snd[i]);
+    a->nsnd = 0; a->off_in = -1;
+}
+
+void wt_arp_stop(wt_synth_t *s)
+{
+    wt_arp_t *a = &s->arp;
+    arp_release(s);
+    a->nheld = 0; a->run = 0; a->pos = 0; a->pp = 1;
+}
+
+static uint32_t arp_rand(wt_arp_t *a)
+{
+    uint32_t x = a->rng ? a->rng : 0x1234567u;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return a->rng = x;
+}
+
+static uint32_t arp_len_q8(const wt_synth_t *s, uint32_t n)
+{
+    uint32_t bpm = (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]);
+    uint32_t base = (uint32_t)((2646000u << 8) / bpm) / ARP_PER_BEAT[s->p[P_ARP_RATE] % 6];
+    uint32_t sw = (uint32_t)(s->p[P_ARP_SWING] < 50 ? 50 : s->p[P_ARP_SWING] > 75 ? 75 : s->p[P_ARP_SWING]);
+    return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
+}
+
+void wt_synth_key_on(wt_synth_t *s, int note, int vel)
+{
+    wt_arp_t *a = &s->arp;
+    int i, any_down = 0;
+    if (!s->p[P_ARP_ON]) { wt_synth_note_on(s, note, vel); return; }
+    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    for (i = 0; i < a->nheld; i++) any_down |= a->h[i].down;
+    if (s->p[P_ARP_LATCH] && !any_down) a->nheld = 0;               /* latch: a new chord replaces the held one */
+    for (i = 0; i < a->nheld; i++)
+        if (a->h[i].note == note) { a->h[i].down = 1; a->h[i].vel = (uint8_t)vel; return; }
+    if (a->nheld < 16) { a->h[a->nheld].note = (uint8_t)note; a->h[a->nheld].vel = (uint8_t)vel; a->h[a->nheld].down = 1; a->nheld++; }
+    if (!a->run) {                                                    /* the first key starts it, on the next block */
+        a->run = 1; a->pos = 0; a->pp = 1; a->n = 0;
+        a->len_q8 = arp_len_q8(s, 0); a->acc_q8 = a->len_q8;
+    }
+}
+
+void wt_synth_key_off(wt_synth_t *s, int note)
+{
+    wt_arp_t *a = &s->arp;
+    int i, j;
+    if (!s->p[P_ARP_ON] && !a->nheld) { wt_synth_note_off(s, note); return; }
+    if (!s->p[P_ARP_ON]) { wt_synth_note_off(s, note); return; }
+    for (i = 0; i < a->nheld; i++)
+        if (a->h[i].note == note) {
+            if (s->p[P_ARP_LATCH]) { a->h[i].down = 0; return; }
+            for (j = i; j + 1 < a->nheld; j++) a->h[j] = a->h[j + 1];
+            a->nheld--;
+            return;
+        }
+    wt_synth_note_off(s, note);                                       /* a note played before the arpeggiator was switched on */
+}
+
+static void arp_step(wt_synth_t *s)
+{
+    wt_arp_t *a = &s->arp;
+    uint8_t list[16 * 4], vl[16 * 4];
+    int n = 0, i, o, oct = s->p[P_ARP_OCT], mode = s->p[P_ARP_MODE], idx, len;
+    int32_t step_samples, gate;
+    uint8_t srt[16], sv[16];
+    for (i = 0; i < a->nheld; i++) { srt[i] = a->h[i].note; sv[i] = a->h[i].vel; }
+    if (mode != AM_PLAYED) {                                          /* by pitch (insertion sort) */
+        int j;
+        for (i = 1; i < a->nheld; i++) {
+            uint8_t k = srt[i], v = sv[i];
+            for (j = i - 1; j >= 0 && srt[j] > k; j--) { srt[j + 1] = srt[j]; sv[j + 1] = sv[j]; }
+            srt[j + 1] = k; sv[j + 1] = v;
+        }
+    }
+    for (o = 0; o < oct; o++)
+        for (i = 0; i < a->nheld; i++) {
+            int nt = srt[i] + 12 * o;
+            list[n] = (uint8_t)(nt > 127 ? 127 : nt); vl[n] = sv[i]; n++;
+        }
+    arp_release(s);
+    a->len_q8 = arp_len_q8(s, a->n);
+    step_samples = (int32_t)(a->len_q8 >> 8);
+    gate = step_samples * (s->p[P_ARP_GATE] < 5 ? 5 : s->p[P_ARP_GATE]) / 100;
+    if (!n) return;
+    switch (mode) {
+    case AM_DOWN: idx = n - 1 - (a->pos % n); a->pos = (int16_t)((a->pos + 1) % n); break;
+    case AM_UPDOWN: case AM_DOWNUP: {
+        int cyc = n > 1 ? 2 * n - 2 : 1, p = a->pos % cyc;
+        idx = p < n ? p : cyc - p;
+        if (mode == AM_DOWNUP) idx = n - 1 - idx;
+        a->pos = (int16_t)((a->pos + 1) % cyc);
+        break; }
+    case AM_RANDOM: idx = (int)(arp_rand(a) % (uint32_t)n); break;
+    case AM_CHORD: idx = -1; break;
+    default: idx = a->pos % n; a->pos = (int16_t)((a->pos + 1) % n); break;
+    }
+    len = 0;
+    if (idx < 0) {                                                    /* the whole chord (one octave of it), lowest voices first */
+        for (i = 0; i < a->nheld && len < 16; i++) { wt_synth_note_on(s, list[i], vl[i]); a->snd[len++] = list[i]; }
+    } else { wt_synth_note_on(s, list[idx], vl[idx]); a->snd[len++] = list[idx]; }
+    a->nsnd = (uint8_t)len;
+    a->off_in = gate < WT_CTL ? WT_CTL : gate;
+    a->step++;
+}
+
+void wt_arp_block(wt_synth_t *s)
+{
+    wt_arp_t *a = &s->arp;
+    if (!s->p[P_ARP_ON]) { if (a->run || a->nsnd || a->nheld) wt_arp_stop(s); return; }
+    if (!s->p[P_ARP_LATCH]) {                                         /* latch switched off: what was only held by it goes */
+        int i, j;
+        for (i = 0; i < a->nheld; i++)
+            if (!a->h[i].down) { for (j = i; j + 1 < a->nheld; j++) a->h[j] = a->h[j + 1]; a->nheld--; i--; }
+    }
+    if (!a->run) return;
+    if (a->nsnd && a->off_in >= 0) {
+        a->off_in -= WT_CTL;
+        if (a->off_in <= 0) arp_release(s);
+    }
+    if (!a->nheld) { arp_release(s); a->run = 0; return; }           /* everything let go: it stops */
+    a->acc_q8 += (uint32_t)WT_CTL << 8;
+    {   int guard = 4;
+        while (a->acc_q8 >= a->len_q8 && a->len_q8 && guard--) { a->acc_q8 -= a->len_q8; arp_step(s); a->n++; }
+    }
+}

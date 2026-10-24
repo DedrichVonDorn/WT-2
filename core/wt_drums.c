@@ -1,0 +1,182 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * WT-1 drums: see wt_drums.h. This unit also holds the engines (X0X's 909 and 808) and their data, as one translation unit. */
+#include "drums/dr_tables.c"
+#include "drums/dr_samples.c"
+#include "drums/drum909.c"
+#include "drums/drum808.c"
+#include "wt_drums.h"
+
+int (*wt_par_run)(void (*fn)(uint32_t), uint32_t arg);
+int (*wt_par_wait)(void);
+
+static const uint8_t DRATE[SR_N] = {4, 6, 8, 3};          /* steps per beat: 16th, 16th triplet, 32nd, 8th triplet */
+static const char *const NAME9[WT_DTRACKS] = {"BD", "SD", "LT", "MT", "HT", "RS", "CP", "CH", "OH", "CR", "RD"};
+static const char *const NAME8[WT_DTRACKS] = {"BD", "SD", "LT", "MT", "HT", "RS", "CP", "CB", "CY", "OH", "CH"};
+
+const char *wt_drums_track_name(int kit, int track) { track = track < 0 ? 0 : track >= WT_DTRACKS ? WT_DTRACKS - 1 : track; return kit ? NAME8[track] : NAME9[track]; }
+int wt_drums_nparams(int kit, int track) { return kit ? drum808_nparams(track) : drum909_nparams(track); }
+const x0x_param_t *wt_drums_param(int kit, int track, int i) { return kit ? drum808_param(track, i) : drum909_param(track, i); }
+int wt_drums_get(const wt_drums_t *D, int kit, int track, int i) { return kit ? drum808_get(&D->d8, track, i) : drum909_get(&D->d9, track, i); }
+void wt_drums_set(wt_drums_t *D, int kit, int track, int i, int v) { if (kit) drum808_set(&D->d8, track, i, v); else drum909_set(&D->d9, track, i, v); }
+
+void wt_drums_clear(wt_dpat_t *p)
+{
+    int t, i;
+    for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) p->st[t][i] = 0;
+    p->len = 16; p->rate = SR_16; p->swing = 50; p->rsv = 0;
+}
+
+void wt_drums_init(wt_drums_t *D)
+{
+    int i, t;
+    uint8_t *b = (uint8_t *)D;
+    for (i = 0; i < (int)sizeof *D; i++) b[i] = 0;
+    drum909_init(&D->d9);
+    drum808_init(&D->d8);
+    for (i = 0; i < WT_NDPAT; i++) wt_drums_clear(&D->pat[i]);
+    D->next = 255; D->pos = -1;
+    /* pattern 1: a four-on-the-floor beat to hear the kits with */
+    for (i = 0; i < 16; i += 4) D->pat[0].st[0][i] = 110 | DS_ACCENT * (i == 0);
+    D->pat[0].st[1][4] = 100; D->pat[0].st[1][12] = 100 | DS_ACCENT;
+    for (i = 2; i < 16; i += 4) D->pat[0].st[7][i] = 80;
+    D->pat[0].st[8][14] = 70;
+    for (t = 0; t < 16; t += 8) D->pat[0].st[6][t + 4] = 90;
+}
+
+void wt_synth_set_drums(wt_synth_t *s, wt_drums_t *D) { s->dr = D; }
+
+void wt_drums_hit(wt_synth_t *s, int track, int vel)
+{
+    wt_drums_t *D = s->dr;
+    if (!D || track < 0 || track >= WT_DTRACKS) return;
+    if (D->nhit < 16) { D->hit_t[D->nhit] = (uint8_t)track; D->hit_v[D->nhit] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel); D->nhit++; }
+}
+
+static uint32_t dstep_len_q8(const wt_synth_t *s, const wt_dpat_t *p, uint32_t n)
+{
+    uint32_t bpm = (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]);
+    uint32_t base = (uint32_t)((2646000u << 8) / bpm) / DRATE[p->rate % SR_N];
+    uint32_t sw = p->swing < 50 ? 50 : p->swing > 75 ? 75 : p->swing;
+    return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
+}
+
+void wt_drums_play(wt_synth_t *s, int on)
+{
+    wt_drums_t *D = s->dr;
+    if (!D) return;
+    if (on) {
+        if (D->run || !s->p[P_DR_SEQ]) return;       /* the DR SEQ switch: whether the drums follow PLAY */
+        D->pos = -1; D->n = 0;
+        D->len_q8 = dstep_len_q8(s, &D->pat[D->cur % WT_NDPAT], 0);
+        D->acc_q8 = D->len_q8;                              /* the first step fires in the first block */
+        D->run = 1;
+    } else { D->run = 0; D->pos = -1; }
+}
+
+void wt_drums_queue(wt_synth_t *s, int pat)
+{
+    wt_drums_t *D = s->dr;
+    if (!D) return;
+    pat = pat < 0 ? 0 : pat >= WT_NDPAT ? WT_NDPAT - 1 : pat;
+    if (!D->run) { D->cur = (uint8_t)pat; D->next = 255; } else D->next = (uint8_t)pat;
+}
+
+static void dev_add(wt_drums_t *D, int blk, int track, int v)       /* v: 1..127, + DS_ACCENT */
+{
+    float vel;
+    if (D->nev >= 96 || D->mute[track]) return;
+    vel = (v & DS_ACCENT) ? 1.0f : (float)(v & 127) * (0.75f / 127.0f);
+    D->ev[D->nev].blk = (uint8_t)blk; D->ev[D->nev].track = (uint8_t)track; D->ev[D->nev].vel = vel;
+    D->nev++;
+}
+
+/* the drum sequencer and the pads for one chunk of nblk control blocks: which hits fall in which block */
+static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
+{
+    int b, i, t;
+    D->nev = 0;
+    for (i = 0; i < D->nhit; i++) dev_add(D, 0, D->hit_t[i], D->hit_v[i]);
+    D->nhit = 0;
+    if (!D->run) return;
+    for (b = 0; b < nblk; b++) {
+        int guard = 2;
+        D->acc_q8 += (uint32_t)WT_CTL << 8;
+        while (D->acc_q8 >= D->len_q8 && D->len_q8 && guard--) {
+            const wt_dpat_t *p = &D->pat[D->cur % WT_NDPAT];
+            int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len;
+            D->acc_q8 -= D->len_q8;
+            if (D->pos < 0) D->pos = 0;
+            else {
+                int pos = D->pos + 1;
+                if (pos >= len) { pos = 0; if (D->next != 255) { D->cur = D->next; D->next = 255; p = &D->pat[D->cur % WT_NDPAT]; } }
+                D->pos = (int16_t)pos;
+            }
+            for (t = 0; t < WT_DTRACKS; t++)
+                if (D->pos < WT_DSTEPS && p->st[t][D->pos]) dev_add(D, b, t, p->st[t][D->pos]);
+            D->len_q8 = dstep_len_q8(s, p, D->n);
+            D->n++;
+        }
+        D->phase8 = (uint8_t)(D->len_q8 ? ((uint64_t)D->acc_q8 * 255u) / D->len_q8 : 0);
+    }
+}
+
+static wt_drums_t *job_dr;
+static int job_n;
+
+static void drums_stretch(wt_drums_t *D, int from, int len)
+{
+    float *l = D->L + from, *r = D->R + from, *rv = D->rev + from, *dy = D->dly + from;
+    if (len <= 0) return;
+    if (D->kit) {
+        if (!drum808_active(&D->d8)) { drum808_pan_settle(&D->d8); return; }
+        drum808_render_st(&D->d8, l, r, rv, dy, len);
+    } else {
+        if (!drum909_active(&D->d9)) { drum909_pan_settle(&D->d9); return; }
+        drum909_render_st(&D->d9, l, r, rv, dy, len);
+    }
+}
+
+/* the whole chunk: stretches between the hits, each hit triggered where it falls */
+static void drums_job(uint32_t arg)
+{
+    wt_drums_t *D = job_dr;
+    int n = job_n, pos = 0, e = 0, i;
+    (void)arg;
+    for (i = 0; i < n; i++) D->L[i] = D->R[i] = D->rev[i] = D->dly[i] = 0.0f;
+    while (e < D->nev) {
+        int at = D->ev[e].blk * WT_CTL;
+        drums_stretch(D, pos, at - pos);
+        pos = at;
+        while (e < D->nev && D->ev[e].blk * WT_CTL == at) {
+            if (D->kit) drum808_trigger(&D->d8, D->ev[e].track, D->ev[e].vel); else drum909_trigger(&D->d9, D->ev[e].track, D->ev[e].vel);
+            e++;
+        }
+    }
+    drums_stretch(D, pos, n - pos);
+}
+
+/* ---- called by the synth's render ---- */
+int wt_drums_chunk_start(wt_synth_t *s, int n)            /* 1 = the job was handed to the other core */
+{
+    wt_drums_t *D = s->dr;
+    int i;
+    D->kit = (uint8_t)(s->p[P_DR_KIT] ? 1 : 0);
+    drums_events(s, D, n / WT_CTL);
+    for (i = 0; i < D->nev; i++) D->last_hit |= (uint16_t)(1u << D->ev[i].track);
+    D->nsamp = n;
+    D->active = D->nev > 0 || (D->kit ? drum808_active(&D->d8) : drum909_active(&D->d9));
+    if (!D->active) {                                      /* nothing sounding, nothing starting: zeros, no work */
+        for (i = 0; i < n; i++) D->L[i] = D->R[i] = D->rev[i] = D->dly[i] = 0.0f;
+        if (D->kit) drum808_pan_settle(&D->d8); else drum909_pan_settle(&D->d9);
+        return 0;
+    }
+    job_dr = D; job_n = n;
+    return wt_par_run && wt_par_run(drums_job, 0);
+}
+
+void wt_drums_chunk_finish(wt_synth_t *s, int started)    /* the job done, here or there */
+{
+    wt_drums_t *D = s->dr;
+    if (!D->active) return;
+    if (!started || (wt_par_wait && wt_par_wait())) { job_dr = D; job_n = D->nsamp; drums_job(0); }
+}

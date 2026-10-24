@@ -1,0 +1,633 @@
+# WT-1 controls
+
+A Serum-style wavetable synth for the M-Vave FM-1. This page is generated from the firmware's own page table (`tools/make_manual.py`) and the screens are the real ones, drawn by the same code that runs on the device.
+
+![panel](panel.png)
+
+## How the controls work
+
+- **Four dials (K1-K4)** edit what the screen shows. An amber arc is the value; a **blue ring** outside it is how far modulation can move it, and a bright blue dot follows the modulated value live.
+- **Buttons have pages:** press a button for its first page, press it again to flip to its next page. **SELECT** steps through every page in order.
+- **ALGORITHM** loads the next / previous patch (the 11 factory patches, then your saved ones). **PRESETS** switches the wavetable of the oscillator shown (A, or B on the OSC B pages).
+- **Keyboard** plays the synth. **OCT -/+** shift the octave (on the STEPS page they page the step grid).
+- **ARP** turns the keys into an arpeggio (pages on the ARP button).
+- **PLAY** starts / stops the sequencer; **REC** turns the keys into a step recorder.
+- The header shows the page, its number, the loaded patch, and `CPU` (with LIMIT / SAVE when the CPU governor is working).
+
+## Assigning modulation (LFOs, envelopes, velocity ... to a knob)
+
+1. **Tap SEL** (it stays on, the SEL light stays lit), or hold it. The screen shows `MOD` and the current source.
+2. Turn **ALGORITHM** to pick the source: LFO 1, LFO 2, ENV 2, ENV 3, velocity, key, macros, accent ...
+3. **Turn the knob of the parameter** you want to modulate (on any page). Clockwise = positive, anticlockwise = negative. The dial turns blue and shows the amount.
+4. Tap **SEL again** to end the mode (if you held it instead, just let go). The blue ring shows the range and the blue dot moves live.
+
+![before](screens/mod_mode_before.png) ![after](screens/mod_mode_after.png) ![live](screens/osc_a_modulated.png)
+
+Destinations: both oscillators' WT POS, WARP, DETUNE, LEVEL, PAN, pitch (SEMITONE), FM and MORPH; filter CUTOFF, RESONANCE and DRIVE; sub PULSE W. The pages MOD 1-8 (press the LFO button 3+ times) list the 8 matrix slots with source, destination and amount; their knobs edit the slots directly, also in the assign mode.
+
+## Saving
+
+Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH / ERASE). Press **SAVE again** to confirm. Saved patches appear after the factory ones when you turn ALGORITHM. Patterns (all 16) are loaded again at power-on.
+
+![armed](screens/save_armed.png) ![done](screens/save_done.png)
+
+## Arpeggiator (ARP) and EQ (FX button)
+
+Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time with the tempo (set on PLAY SETUP). Pages: ARP (on, mode, rate, octaves) and ARP 2 (gate, swing, latch). With ARP on, the keys feed the arpeggiator; the step sequencer is unaffected. The EQ pages follow the reverb pages on the FX button.
+
+![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)
+
+## Drums (HOME button: 909 and 808)
+
+The drums are X0X's TR-909 and TR-808 engines. Press **HOME** until you reach DRUMS. Eleven tracks (909: BD SD LT MT HT RS CP CH OH CR RD; 808: BD SD LT MT HT RS CP CB CY OH CH).
+
+- **Black keys are the pads:** each hits its track and selects it. **White keys are steps** of the selected track (16 per page; OCT -/+ page to steps 17-32). Tap a step to switch it on or off; hold a step and turn **K2** for velocity, press **ENV** for accent, **SAVE** to clear it.
+- **PLAY** starts the drums with the synth sequencer (the DRUM KIT page can make them independent). **REC** on the DRUMS page: hit the pads while it plays to write them into the pattern.
+- **DRUM KIT** page: kit, level, whether the drums follow PLAY, which of the 8 drum patterns plays. **DRUM PATTERN**: length (up to 32), rate, swing, clear. **SOUND 1-4**: every pot of the selected track (K1 chooses the track).
+- On the LEVELS page (GLOBAL) **K4 2ND CORE** puts the drums on the second processor core. SAVE with WHAT = DRUMS (or ALL) stores the 8 drum patterns and both kits' sounds; they load at power-on.
+
+![drums](screens/page_DRUMS.png) ![kit](screens/page_DRUM_KIT.png) ![sound](screens/page_SOUND_1.png)
+
+## Wavetables: choosing one
+
+- Turn **PRESETS** to change the wavetable of the oscillator you are looking at (OSC B pages change B, everything else changes A). A box shows the table name for a moment. The three tables: **BASIC SHP**, **FOLD-SINE**, **ODD-EVEN**.
+- Or open the **A TABLE / B TABLE** pages (EDIT button): K1 TABLE picks the table, K2 MORPH TO a second table to cross-fade towards, K3 MORPH how far.
+- **BASIC SHP** (Serum's order): triangle, saw, square, sine, then the pulse width narrowing (37, 25, 17, 10, 5 %). The shape at the current WT POS is named beside the table name.
+
+## The step sequencer (SEQ)
+
+On the **STEPS** page the 16 white keys are 16 steps and the black keys pick one of 11 patterns:
+
+- **Tap** an empty step: it switches on with the last note played. Tap a step that has a note: on / off.
+- **Hold a step** and turn **K1** note, **K2** velocity, **K3** gate length, **K4** chance (% it plays).
+- While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **ARP** tie (hold through to the next), **SAVE** clear the step, **OCT -/+** note down / up an octave.
+- Not holding anything: **OCT -/+** page through steps 17-64 of a longer pattern. Step cells show the note, a velocity bar, an accent bar on top, a slide line, a tie mark and a blue dot when chance < 100%. The blue outline is the playhead.
+- **REC**: stopped, each key played writes the next step; playing, the key writes the nearest step.
+
+![held](screens/steps_held.png) ![playing](screens/steps_playing.png) ![rec](screens/steps_rec.png)
+
+## Every page
+
+### HOME (performance and drums) button
+
+#### PERFORM
+
+![PERFORM](screens/page_PERFORM.png)
+
+Four free macros.
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | MACRO 1 | Free macro: aim it at anything with the matrix (source MACRO 1), or just use it as a performance knob. |
+| K2 | MACRO 2 | Free macro 2. |
+| K3 | MACRO 3 | Free macro 3. |
+| K4 | MACRO 4 | Free macro 4. |
+
+#### DRUMS
+
+![DRUMS](screens/page_DRUMS.png)
+
+The drum grid: 11 tracks x 16 steps (see Drums below).
+
+#### DRUM KIT
+
+![DRUM KIT](screens/page_DRUM_KIT.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | KIT | The drum machine: 909 or 808. |
+| K2 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
+| K3 | WITH PLAY | ON: the drum sequencer starts and stops with PLAY. OFF: only the synth sequencer follows PLAY. |
+| K4 | PATTERN | Which of the 16 patterns is edited / plays (changes at the end of the playing pattern). |
+
+#### DRUM PATTERN
+
+![DRUM PATTERN](screens/page_DRUM_PATTERN.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | LENGTH | Pattern length, 1-64 steps. |
+| K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+| K3 | SWING | Swing, 50% (straight) to 75%. |
+| K4 | CLEAR | Turn clockwise to empty the current pattern. |
+
+#### SOUND 1
+
+![SOUND 1](screens/page_SOUND_1.png)
+
+K1 picks the drum track; K2-K4 are its first three pots (names and ranges come from the 909 / 808 engine).
+
+#### SOUND 2
+
+![SOUND 2](screens/page_SOUND_2.png)
+
+K1 track; K2-K4 its pots 4-6.
+
+#### SOUND 3
+
+![SOUND 3](screens/page_SOUND_3.png)
+
+K1 track; K2-K4 its pots 7-9.
+
+#### SOUND 4
+
+![SOUND 4](screens/page_SOUND_4.png)
+
+K1 track; K2-K3 its last pots.
+
+### EDIT button
+
+#### OSC A
+
+![OSC A](screens/page_OSC_A.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | WT POS | Position in the wavetable: sweeps through the table's frames, morphing smoothly between neighbours. |
+| K2 | DETUNE | Spread of the unison voices (cents, squared curve: fine at the bottom, wide at the top). |
+| K3 | UNISON | Voices per note in this oscillator (1-5), each tuned and panned apart. More unison = more CPU. |
+| K4 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
+
+#### A WARP
+
+![A WARP](screens/page_A_WARP.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | WARP | Warp mode: OFF, BEND (bend the phase), SYNC (hard sync), MIRROR (fold the wave). |
+| K2 | AMOUNT | How far the warp mode is pushed. |
+| K3 | FM FROM B | Frequency modulation of this oscillator by oscillator B (linear, through-zero). |
+| K4 | PD FROM B | Phase distortion of this oscillator driven by oscillator B. |
+
+#### A TABLE
+
+![A TABLE](screens/page_A_TABLE.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TABLE | Which wavetable this oscillator reads (BASIC SHP, FOLD-SINE, ODD-EVEN, or what you loaded from the editor). |
+| K2 | MORPH TO | A second table to cross-fade towards (table-to-table morph). |
+| K3 | MORPH | How far the cross-fade towards MORPH TO has gone. |
+| K4 | PHASE | Start phase of the oscillator on every note (A only). |
+
+#### A TUNE
+
+![A TUNE](screens/page_A_TUNE.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | OCTAVE | Octave shift. |
+| K2 | SEMITONE | Semitone shift. |
+| K3 | FINE | Fine tune, cents. |
+| K4 | PAN | Stereo position. |
+
+#### OSC B
+
+![OSC B](screens/page_OSC_B.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | WT POS | Position in the wavetable: sweeps through the table's frames, morphing smoothly between neighbours. |
+| K2 | DETUNE | Spread of the unison voices (cents, squared curve: fine at the bottom, wide at the top). |
+| K3 | UNISON | Voices per note in this oscillator (1-5), each tuned and panned apart. More unison = more CPU. |
+| K4 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
+
+#### B WARP
+
+![B WARP](screens/page_B_WARP.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | WARP | Warp mode: OFF, BEND (bend the phase), SYNC (hard sync), MIRROR (fold the wave). |
+| K2 | AMOUNT | How far the warp mode is pushed. |
+| K3 | FM FROM A | Frequency modulation of this oscillator by oscillator A. |
+| K4 | PD FROM A | Phase distortion of this oscillator driven by oscillator A. |
+
+#### B TABLE
+
+![B TABLE](screens/page_B_TABLE.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TABLE | Which wavetable this oscillator reads (BASIC SHP, FOLD-SINE, ODD-EVEN, or what you loaded from the editor). |
+| K2 | MORPH TO | A second table to cross-fade towards (table-to-table morph). |
+| K3 | MORPH | How far the cross-fade towards MORPH TO has gone. |
+| K4 | OSC B | Switches oscillator B on or off. |
+
+#### B TUNE
+
+![B TUNE](screens/page_B_TUNE.png)
+
+The waveform shown is this oscillator's own table at its WT POS (it moves with modulation).
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | OCTAVE | Octave shift. |
+| K2 | SEMITONE | Semitone shift. |
+| K3 | FINE | Fine tune, cents. |
+| K4 | PAN | Stereo position. |
+
+#### SUB
+
+![SUB](screens/page_SUB.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | ON | Switches this section on or off. |
+| K2 | WAVE | Sub oscillator wave: SINE, TRIANGLE, SQUARE, PULSE. |
+| K3 | PULSE W | Pulse width (PULSE wave). |
+| K4 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
+
+#### SUB 2
+
+![SUB 2](screens/page_SUB_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | OCTAVE | Octave shift. |
+| K2 | COARSE | Sub tuning in semitones. |
+| K3 | PAN | Stereo position. |
+
+#### NOISE
+
+![NOISE](screens/page_NOISE.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | ON | Switches this section on or off. |
+| K2 | COLOUR | Noise colour: WHITE, PINK, BROWN, GEIGER, OFF. |
+| K3 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
+| K4 | STEREO | Noise stereo width. |
+
+#### NOISE 2
+
+![NOISE 2](screens/page_NOISE_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | FILTER | Noise high/low-pass tilt (on NOISE 2) or the filter section. |
+| K2 | PAN | Stereo position. |
+| K3 | SAMPLE | The looping sample layered with the noise (CRACKLE, AIR, RUMBLE, or your own). |
+| K4 | SMP LEVEL | Level of that sample. |
+
+#### FILTER
+
+![FILTER](screens/page_FILTER.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TYPE | Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2). |
+| K2 | CUTOFF | Filter cutoff frequency. |
+| K3 | RESONANCE | Filter resonance. |
+| K4 | DRIVE | Drive into the filter / distortion. |
+
+#### FILTER 2
+
+![FILTER 2](screens/page_FILTER_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | KEY TRACK | How much the cutoff follows the key played. |
+| K2 | MIX | Dry / filtered mix of the filter. |
+
+### ENV button
+
+#### AMP ENV
+
+![AMP ENV](screens/page_AMP_ENV.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | ATTACK | Envelope attack time. |
+| K2 | DECAY | Envelope decay time. |
+| K3 | SUSTAIN | Envelope sustain level. |
+| K4 | RELEASE | Envelope release time. |
+
+#### AMP ENV 2
+
+![AMP ENV 2](screens/page_AMP_ENV_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DELAY | Time before the envelope starts (AMP ENV 2) or the delay effect. |
+| K2 | HOLD | Time the envelope holds at full level before decaying. |
+
+#### ENV 2
+
+![ENV 2](screens/page_ENV_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | ATTACK | Envelope attack time. |
+| K2 | DECAY | Envelope decay time. |
+| K3 | SUSTAIN | Envelope sustain level. |
+| K4 | RELEASE | Envelope release time. |
+
+#### ENV 3
+
+![ENV 3](screens/page_ENV_3.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | ATTACK | Envelope attack time. |
+| K2 | DECAY | Envelope decay time. |
+| K3 | SUSTAIN | Envelope sustain level. |
+| K4 | RELEASE | Envelope release time. |
+
+### LFO button
+
+#### LFO 1
+
+![LFO 1](screens/page_LFO_1.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
+| K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+
+#### LFO 2
+
+![LFO 2](screens/page_LFO_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
+| K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+
+#### MOD 1
+
+![MOD 1](screens/page_MOD_1.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 2
+
+![MOD 2](screens/page_MOD_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 3
+
+![MOD 3](screens/page_MOD_3.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 4
+
+![MOD 4](screens/page_MOD_4.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 5
+
+![MOD 5](screens/page_MOD_5.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 6
+
+![MOD 6](screens/page_MOD_6.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 7
+
+![MOD 7](screens/page_MOD_7.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+#### MOD 8
+
+![MOD 8](screens/page_MOD_8.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SOURCE | Matrix source (LFO, envelope, velocity, key, macro, accent...). |
+| K2 | DEST | Matrix destination parameter. |
+| K3 | AMOUNT | How far the warp mode is pushed. |
+
+### SEQ button
+
+#### STEPS
+
+![STEPS](screens/page_STEPS.png)
+
+The step grid (see below).
+
+#### PATTERN
+
+![PATTERN](screens/page_PATTERN.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | LENGTH | Pattern length, 1-64 steps. |
+| K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+| K3 | SWING | Swing, 50% (straight) to 75%. |
+| K4 | DIRECTION | FORWARD, REVERSE, PING-PONG or RANDOM. |
+
+#### PATTERN 2
+
+![PATTERN 2](screens/page_PATTERN_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | PATTERN | Which of the 16 patterns is edited / plays (changes at the end of the playing pattern). |
+| K2 | TRANSPOSE | Transposes the pattern, +-24 semitones. |
+| K3 | CLEAR | Turn clockwise to empty the current pattern. |
+
+#### PLAY SETUP
+
+![PLAY SETUP](screens/page_PLAY_SETUP.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TEMPO | Tempo in BPM (shared with the delay sync). |
+| K2 | ACCENT | How much an accented step lifts the velocity. |
+| K3 | SLIDE TIME | Glide time of a slide step. |
+
+### SAVE button
+
+#### SAVE
+
+![SAVE](screens/page_SAVE.png)
+
+Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to store.
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SLOT | User slot U1-U20 to save into. |
+| K2 | WHAT | PATCH, PATTERNS, BOTH, or ERASE the slot. Press SAVE twice to do it. |
+
+### FX button
+
+#### DISTORTION
+
+![DISTORTION](screens/page_DISTORTION.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TYPE | Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2). |
+| K2 | DRIVE | Drive into the filter / distortion. |
+| K3 | COMPRESS | Compressor amount. |
+| K4 | OUTPUT | Effects output level. |
+
+#### DELAY
+
+![DELAY](screens/page_DELAY.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SEND | How much of the sound goes to this effect. |
+| K2 | TIME | Delay time as a tempo division. |
+| K3 | FEEDBACK | Delay repeats. |
+| K4 | TEMPO | Tempo in BPM (shared with the delay sync). |
+
+#### DELAY 2
+
+![DELAY 2](screens/page_DELAY_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TONE | Tone of the effect. |
+| K2 | RETURN | Level of the effect returned to the mix. |
+| K3 | HI-PASS | High-pass on the effect. |
+| K4 | TYPE | Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2). |
+
+#### TAPE
+
+![TAPE](screens/page_TAPE.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | WEAR | Tape wobble / wear. |
+| K2 | PING-PONG | Delay bounces between left and right. |
+
+#### REVERB
+
+![REVERB](screens/page_REVERB.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SEND | How much of the sound goes to this effect. |
+| K2 | DECAY | Envelope decay time. |
+| K3 | TONE | Tone of the effect. |
+| K4 | RETURN | Level of the effect returned to the mix. |
+
+#### REVERB 2
+
+![REVERB 2](screens/page_REVERB_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | HI-PASS | High-pass on the effect. |
+
+#### EQ
+
+![EQ](screens/page_EQ.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | LOW | EQ low shelf gain, +-12 dB. |
+| K2 | MID | EQ peak gain, +-12 dB. |
+| K3 | HIGH | EQ high shelf gain, +-12 dB. |
+| K4 | EQ | EQ on / off (it is bypassed while all three gains are 0). |
+
+#### EQ 2
+
+![EQ 2](screens/page_EQ_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | LOW FREQ | Low shelf corner, 40-400 Hz. |
+| K2 | MID FREQ | Centre of the peak, 200 Hz - 8 kHz. |
+| K3 | MID Q | Width of the peak (higher = narrower). |
+| K4 | HIGH FREQ | High shelf corner, 2-12 kHz. |
+
+### ARP button
+
+#### ARP
+
+![ARP](screens/page_ARP.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | ARP | Arpeggiator on / off. The ARP button lights while it is on. |
+| K2 | MODE | Voice page: POLY, MONO or LEGATO. Arpeggiator page: UP, DOWN, UP-DOWN, DOWN-UP, RANDOM, PLAYED (order you pressed), CHORD. |
+| K3 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+| K4 | OCTAVES | How many octaves the arpeggio climbs (1-4). |
+
+#### ARP 2
+
+![ARP 2](screens/page_ARP_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | GATE | Arpeggiator: how long each note sounds, % of the step. |
+| K2 | SWING | Swing, 50% (straight) to 75%. |
+| K3 | LATCH | Arpeggiator: keeps playing after you let go; the next chord replaces it. |
+
+### GLOBAL button
+
+#### VOICE
+
+![VOICE](screens/page_VOICE.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | MODE | Voice page: POLY, MONO or LEGATO. Arpeggiator page: UP, DOWN, UP-DOWN, DOWN-UP, RANDOM, PLAYED (order you pressed), CHORD. |
+| K2 | GLIDE | Portamento time. |
+| K3 | BEND RANGE | Pitch bend range, semitones. |
+| K4 | TUNE | Master tune, cents. |
+
+#### LEVELS
+
+![LEVELS](screens/page_LEVELS.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | VELOCITY | How much key velocity affects loudness. |
+| K2 | MASTER | Overall output level. |
+| K3 | CPU MODE | FULL (no limiter, may break up), AUTO (sheds unison lanes when the CPU runs out), SAVE (always lean). |
+| K4 | 2ND CORE | ON: the drums render on the FM-1's second processor core (more headroom). OFF: everything on one core. |

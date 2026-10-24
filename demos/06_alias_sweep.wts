@@ -1,0 +1,45 @@
+# saw, no filter, one voice: every half second up a minor third, C3 to C8
+patch init
+at 0.00
+note 48 100 0.45
+at 0.50
+note 51 100 0.45
+at 1.00
+note 54 100 0.45
+at 1.50
+note 57 100 0.45
+at 2.00
+note 60 100 0.45
+at 2.50
+note 63 100 0.45
+at 3.00
+note 66 100 0.45
+at 3.50
+note 69 100 0.45
+at 4.00
+note 72 100 0.45
+at 4.50
+note 75 100 0.45
+at 5.00
+note 78 100 0.45
+at 5.50
+note 81 100 0.45
+at 6.00
+note 84 100 0.45
+at 6.50
+note 87 100 0.45
+at 7.00
+note 90 100 0.45
+at 7.50
+note 93 100 0.45
+at 8.00
+note 96 100 0.45
+at 8.50
+note 99 100 0.45
+at 9.00
+note 102 100 0.45
+at 9.50
+note 105 100 0.45
+at 10.00
+note 108 100 0.45
+len 11.0

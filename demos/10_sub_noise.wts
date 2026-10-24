@@ -1,0 +1,8 @@
+patch subnoise
+at 0.0
+note 36 100 1.5
+at 1.7
+note 31 100 1.5
+at 3.4
+note 33 100 2.5
+len 7

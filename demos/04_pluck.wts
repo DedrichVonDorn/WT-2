@@ -1,0 +1,22 @@
+patch pluck
+at 0.0
+note 60 100 0.2
+at 0.25
+note 64 100 0.2
+at 0.5
+note 67 100 0.2
+at 0.75
+note 72 100 0.2
+at 1.0
+note 71 100 0.2
+at 1.25
+note 67 100 0.2
+at 1.5
+note 64 100 0.2
+at 1.75
+note 62 100 0.2
+at 2.0
+note 60 100 0.2
+note 64 100 0.2
+note 67 100 0.2
+len 4

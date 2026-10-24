@@ -1,0 +1,177 @@
+#!/usr/bin/env python3 -I
+"""Builds docs/WT-1-controls.md and its pictures from the real screens: run tests/run_tests.sh first (it writes build/ui/*.ppm).
+Pages and knob labels are read from firmware/src/app/wt_ui.c, so the manual follows the firmware."""
+import re, glob, os, sys
+from PIL import Image, ImageDraw, ImageFont
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(root)
+src = open('firmware/src/app/wt_ui.c').read()
+body = src[src.index('static const wpage_t PAGES[] = {'):src.index('#define NPAGE')]
+pages = []
+for m in re.finditer(r'\{"([^"]+)", (B_\w+), (K_\w+), \{([^}]*)\}, \{([^}]*)\}\}', body):
+    t, btn, kind, p, l = m.groups()
+    labs = [x.strip().strip('"') for x in l.split(',')]
+    pages.append(dict(title=t, btn=btn[2:], kind=kind, labels=[x for x in labs if x != '0']))
+BTN = {'HOME': 'HOME (performance and drums)', 'EDIT': 'EDIT', 'ENV': 'ENV', 'LFO': 'LFO', 'SEL': 'SEL', 'SEQ': 'SEQ', 'FX': 'FX', 'GLO': 'GLOBAL', 'SAVE': 'SAVE', 'ARP': 'ARP'}
+
+DESC = {
+ 'MACRO 1': 'Free macro: aim it at anything with the matrix (source MACRO 1), or just use it as a performance knob.',
+ 'WT POS': 'Position in the wavetable: sweeps through the table\'s frames, morphing smoothly between neighbours.',
+ 'DETUNE': 'Spread of the unison voices (cents, squared curve: fine at the bottom, wide at the top).',
+ 'UNISON': 'Voices per note in this oscillator (1-5), each tuned and panned apart. More unison = more CPU.',
+ 'LEVEL': 'Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD).',
+ 'WARP': 'Warp mode: OFF, BEND (bend the phase), SYNC (hard sync), MIRROR (fold the wave).',
+ 'AMOUNT': 'How far the warp mode is pushed.',
+ 'FM FROM B': 'Frequency modulation of this oscillator by oscillator B (linear, through-zero).',
+ 'FM FROM A': 'Frequency modulation of this oscillator by oscillator A.',
+ 'PD FROM B': 'Phase distortion of this oscillator driven by oscillator B.',
+ 'PD FROM A': 'Phase distortion of this oscillator driven by oscillator A.',
+ 'TABLE': 'Which wavetable this oscillator reads (BASIC SHP, FOLD-SINE, ODD-EVEN, or what you loaded from the editor).',
+ 'MORPH TO': 'A second table to cross-fade towards (table-to-table morph).',
+ 'MORPH': 'How far the cross-fade towards MORPH TO has gone.',
+ 'PHASE': 'Start phase of the oscillator on every note (A only).',
+ 'OSC B': 'Switches oscillator B on or off.',
+ 'OCTAVE': 'Octave shift.', 'SEMITONE': 'Semitone shift.', 'FINE': 'Fine tune, cents.', 'PAN': 'Stereo position.',
+ 'ON': 'Switches this section on or off.', 'WAVE': 'Sub oscillator wave: SINE, TRIANGLE, SQUARE, PULSE.', 'PULSE W': 'Pulse width (PULSE wave).',
+ 'COARSE': 'Sub tuning in semitones.', 'COLOUR': 'Noise colour: WHITE, PINK, BROWN, GEIGER, OFF.', 'STEREO': 'Noise stereo width.',
+ 'FILTER': 'Noise high/low-pass tilt (on NOISE 2) or the filter section.', 'SAMPLE': 'The looping sample layered with the noise (CRACKLE, AIR, RUMBLE, or your own).',
+ 'SMP LEVEL': 'Level of that sample.',
+ 'TYPE': 'Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2).',
+ 'CUTOFF': 'Filter cutoff frequency.', 'RESONANCE': 'Filter resonance.', 'DRIVE': 'Drive into the filter / distortion.',
+ 'KEY TRACK': 'How much the cutoff follows the key played.', 'MIX': 'Dry / filtered mix of the filter.',
+ 'ATTACK': 'Envelope attack time.', 'DECAY': 'Envelope decay time.', 'SUSTAIN': 'Envelope sustain level.', 'RELEASE': 'Envelope release time.',
+ 'DELAY': 'Time before the envelope starts (AMP ENV 2) or the delay effect.', 'HOLD': 'Time the envelope holds at full level before decaying.',
+ 'SHAPE': 'LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH.', 'RATE': 'LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo.',
+ 'SOURCE': 'Matrix source (LFO, envelope, velocity, key, macro, accent...).', 'DEST': 'Matrix destination parameter.',
+ 'LENGTH': 'Pattern length, 1-64 steps.', 'SWING': 'Swing, 50% (straight) to 75%.', 'DIRECTION': 'FORWARD, REVERSE, PING-PONG or RANDOM.',
+ 'PATTERN': 'Which of the 16 patterns is edited / plays (changes at the end of the playing pattern).', 'TRANSPOSE': 'Transposes the pattern, +-24 semitones.',
+ 'CLEAR': 'Turn clockwise to empty the current pattern.', 'TEMPO': 'Tempo in BPM (shared with the delay sync).',
+ 'ACCENT': 'How much an accented step lifts the velocity.', 'SLIDE TIME': 'Glide time of a slide step.',
+ 'SLOT': 'User slot U1-U20 to save into.', 'WHAT': 'PATCH, PATTERNS, BOTH, or ERASE the slot. Press SAVE twice to do it.',
+ 'COMPRESS': 'Compressor amount.', 'OUTPUT': 'Effects output level.', 'SEND': 'How much of the sound goes to this effect.',
+ 'TIME': 'Delay time as a tempo division.', 'FEEDBACK': 'Delay repeats.', 'TONE': 'Tone of the effect.', 'RETURN': 'Level of the effect returned to the mix.',
+ 'HI-PASS': 'High-pass on the effect.', 'WEAR': 'Tape wobble / wear.', 'PING-PONG': 'Delay bounces between left and right.',
+ 'DECAY ': '', 'MODE': 'Voice page: POLY, MONO or LEGATO. Arpeggiator page: UP, DOWN, UP-DOWN, DOWN-UP, RANDOM, PLAYED (order you pressed), CHORD.', 'GLIDE': 'Portamento time.', 'BEND RANGE': 'Pitch bend range, semitones.', 'TUNE': 'Master tune, cents.',
+ 'VELOCITY': 'How much key velocity affects loudness.', 'MASTER': 'Overall output level.',
+ 'CPU MODE': 'FULL (no limiter, may break up), AUTO (sheds unison lanes when the CPU runs out), SAVE (always lean).',
+ 'ARP': 'Arpeggiator on / off. The ARP button lights while it is on.', 'OCTAVES': 'How many octaves the arpeggio climbs (1-4).',
+ 'GATE': 'Arpeggiator: how long each note sounds, % of the step.', 'LATCH': 'Arpeggiator: keeps playing after you let go; the next chord replaces it.',
+ 'LOW': 'EQ low shelf gain, +-12 dB.', 'MID': 'EQ peak gain, +-12 dB.', 'HIGH': 'EQ high shelf gain, +-12 dB.', 'EQ': 'EQ on / off (it is bypassed while all three gains are 0).',
+ 'LOW FREQ': 'Low shelf corner, 40-400 Hz.', 'MID FREQ': 'Centre of the peak, 200 Hz - 8 kHz.', 'MID Q': 'Width of the peak (higher = narrower).', 'HIGH FREQ': 'High shelf corner, 2-12 kHz.',
+ 'KIT': 'The drum machine: 909 or 808.', 'WITH PLAY': 'ON: the drum sequencer starts and stops with PLAY. OFF: only the synth sequencer follows PLAY.',
+ '2ND CORE': 'ON: the drums render on the FM-1\'s second processor core (more headroom). OFF: everything on one core.',
+ 'MACRO 2': 'Free macro 2.', 'MACRO 3': 'Free macro 3.', 'MACRO 4': 'Free macro 4.',
+}
+PAGE_NOTE = {
+ 'DRUMS': 'The drum grid: 11 tracks x 16 steps (see Drums below).', 'SOUND 1': 'K1 picks the drum track; K2-K4 are its first three pots (names and ranges come from the 909 / 808 engine).', 'SOUND 2': 'K1 track; K2-K4 its pots 4-6.', 'SOUND 3': 'K1 track; K2-K4 its pots 7-9.', 'SOUND 4': 'K1 track; K2-K3 its last pots.',
+ 'PERFORM': 'Four free macros.', 'STEPS': 'The step grid (see below).', 'SAVE': 'Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to store.',
+}
+def shot(name):
+    f = sorted(glob.glob('build/ui/*_page_%s.ppm' % name.replace(' ', '_')))
+    return f[0] if f else None
+def png(ppm, out, scale=2):
+    im = Image.open(ppm).convert('RGB')
+    im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)
+    im.save(out)
+os.makedirs('docs/screens', exist_ok=True)
+for pg in pages:
+    f = shot(pg['title'])
+    if f: png(f, 'docs/screens/page_%s.png' % pg['title'].replace(' ', '_'))
+extra = {'steps_held': 'A step held: its values, and the hints for the buttons that edit it', 'steps_playing': 'Playing: the playhead is blue',
+         'steps_rec': 'REC armed, stopped: keys write steps one by one', 'mod_mode_before': 'SEL on: pick the modulation source with ALGORITHM',
+         'mod_mode_after': 'SEL held and K1 turned: LFO 2 now moves WT POS (blue)', 'osc_a_modulated': 'The waveform and the dial follow an LFO live',
+         'save_armed': 'SAVE page after the first press', 'save_done': 'After the second press', 'pattern2_cleared': 'PATTERN 2', 'page_arp_demo': 'ARP', 'page_eq_demo': 'EQ'}
+for k in extra:
+    f = sorted(glob.glob('build/ui/*_%s.ppm' % k))
+    if f: png(f[0], 'docs/screens/%s.png' % k)
+
+# the panel map
+W, H = 1000, 560
+im = Image.new('RGB', (W, H), (24, 24, 30)); d = ImageDraw.Draw(im)
+def font(sz):
+    for p in ('/System/Library/Fonts/Helvetica.ttc', '/System/Library/Fonts/Supplemental/Arial.ttf'):
+        if os.path.exists(p): return ImageFont.truetype(p, sz)
+    return ImageFont.load_default()
+F, FS, FB = font(15), font(12), font(20)
+d.text((20, 12), 'WT-1 on the M-Vave FM-1: controls (schematic, not to scale)', font=FB, fill=(240, 240, 240))
+d.rectangle((380, 50, 620, 290), outline=(120, 120, 130), width=3); d.text((455, 160), 'SCREEN 240 x 240', font=F, fill=(160, 160, 170))
+def knob(x, y, name, sub):
+    d.ellipse((x - 26, y - 26, x + 26, y + 26), outline=(255, 190, 70), width=3); d.line((x, y, x + 12, y - 14), fill=(255, 190, 70), width=3)
+    d.text((x - 40, y + 32), name, font=F, fill=(240, 240, 240)); d.text((x - 55, y + 52), sub, font=FS, fill=(150, 150, 160))
+knob(140, 90, 'SELECT', 'steps through ALL pages'); knob(140, 210, 'ALGORITHM', 'patch  /  SEL held: mod source')
+knob(860, 90, 'PRESETS', 'wavetable of the osc shown'); knob(860, 210, 'MASTER', 'output level')
+for i in range(4): knob(300 + i * 130, 335, 'K%d' % (i + 1), 'the 4 dials on screen')
+btns = [('FX', 'effects pages'), ('SEL', 'modulation assign mode'), ('ENV', 'envelopes'), ('LFO', 'LFOs + MOD 1-8'), ('EDIT', 'oscillators, filter'),
+        ('GLOBAL', 'voice, levels'), ('HOME', 'performance macros'), ('SAVE', 'save / load'), ('ARP', 'arpeggiator'), ('SEQ', 'step sequencer'),
+        ('PLAY', 'start / stop'), ('REC', 'record keys'), ('OCT -', 'octave / grid page'), ('OCT +', 'octave / grid page')]
+for i, (n, s) in enumerate(btns):
+    x = 30 + (i % 7) * 138; y = 436 + (i // 7) * 56
+    d.rounded_rectangle((x, y, x + 118, y + 34), 8, outline=(110, 190, 255), width=2)
+    d.text((x + 10, y + 3), n, font=F, fill=(255, 255, 255)); d.text((x + 10, y + 20), s[:26], font=FS, fill=(150, 150, 160))
+d.text((30, 412), 'BUTTONS: press once = its first page, press again = next page.', font=FS, fill=(200, 200, 210))
+im.save('docs/panel.png')
+
+L = []
+w = L.append
+w('# WT-1 controls\n')
+w('A Serum-style wavetable synth for the M-Vave FM-1. This page is generated from the firmware\'s own page table (`tools/make_manual.py`) and the screens are the real ones, drawn by the same code that runs on the device.\n')
+w('![panel](panel.png)\n')
+w('## How the controls work\n')
+w('- **Four dials (K1-K4)** edit what the screen shows. An amber arc is the value; a **blue ring** outside it is how far modulation can move it, and a bright blue dot follows the modulated value live.')
+w('- **Buttons have pages:** press a button for its first page, press it again to flip to its next page. **SELECT** steps through every page in order.')
+w('- **ALGORITHM** loads the next / previous patch (the 11 factory patches, then your saved ones). **PRESETS** switches the wavetable of the oscillator shown (A, or B on the OSC B pages).')
+w('- **Keyboard** plays the synth. **OCT -/+** shift the octave (on the STEPS page they page the step grid).')
+w('- **ARP** turns the keys into an arpeggio (pages on the ARP button).')
+w('- **PLAY** starts / stops the sequencer; **REC** turns the keys into a step recorder.')
+w('- The header shows the page, its number, the loaded patch, and `CPU` (with LIMIT / SAVE when the CPU governor is working).\n')
+w('## Assigning modulation (LFOs, envelopes, velocity ... to a knob)\n')
+w('1. **Tap SEL** (it stays on, the SEL light stays lit), or hold it. The screen shows `MOD` and the current source.')
+w('2. Turn **ALGORITHM** to pick the source: LFO 1, LFO 2, ENV 2, ENV 3, velocity, key, macros, accent ...')
+w('3. **Turn the knob of the parameter** you want to modulate (on any page). Clockwise = positive, anticlockwise = negative. The dial turns blue and shows the amount.')
+w('4. Tap **SEL again** to end the mode (if you held it instead, just let go). The blue ring shows the range and the blue dot moves live.\n')
+w('![before](screens/mod_mode_before.png) ![after](screens/mod_mode_after.png) ![live](screens/osc_a_modulated.png)\n')
+w('Destinations: both oscillators\' WT POS, WARP, DETUNE, LEVEL, PAN, pitch (SEMITONE), FM and MORPH; filter CUTOFF, RESONANCE and DRIVE; sub PULSE W. The pages MOD 1-8 (press the LFO button 3+ times) list the 8 matrix slots with source, destination and amount; their knobs edit the slots directly, also in the assign mode.\n')
+w('## Saving\n')
+w('Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH / ERASE). Press **SAVE again** to confirm. Saved patches appear after the factory ones when you turn ALGORITHM. Patterns (all 16) are loaded again at power-on.\n')
+w('![armed](screens/save_armed.png) ![done](screens/save_done.png)\n')
+w('## Arpeggiator (ARP) and EQ (FX button)\n')
+w('Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time with the tempo (set on PLAY SETUP). Pages: ARP (on, mode, rate, octaves) and ARP 2 (gate, swing, latch). With ARP on, the keys feed the arpeggiator; the step sequencer is unaffected. The EQ pages follow the reverb pages on the FX button.\n')
+w('![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)\n')
+w('## Drums (HOME button: 909 and 808)\n')
+w('The drums are X0X\'s TR-909 and TR-808 engines. Press **HOME** until you reach DRUMS. Eleven tracks (909: BD SD LT MT HT RS CP CH OH CR RD; 808: BD SD LT MT HT RS CP CB CY OH CH).\n')
+w('- **Black keys are the pads:** each hits its track and selects it. **White keys are steps** of the selected track (16 per page; OCT -/+ page to steps 17-32). Tap a step to switch it on or off; hold a step and turn **K2** for velocity, press **ENV** for accent, **SAVE** to clear it.')
+w('- **PLAY** starts the drums with the synth sequencer (the DRUM KIT page can make them independent). **REC** on the DRUMS page: hit the pads while it plays to write them into the pattern.')
+w('- **DRUM KIT** page: kit, level, whether the drums follow PLAY, which of the 8 drum patterns plays. **DRUM PATTERN**: length (up to 32), rate, swing, clear. **SOUND 1-4**: every pot of the selected track (K1 chooses the track).')
+w('- On the LEVELS page (GLOBAL) **K4 2ND CORE** puts the drums on the second processor core. SAVE with WHAT = DRUMS (or ALL) stores the 8 drum patterns and both kits\' sounds; they load at power-on.\n')
+w('![drums](screens/page_DRUMS.png) ![kit](screens/page_DRUM_KIT.png) ![sound](screens/page_SOUND_1.png)\n')
+w('## Wavetables: choosing one\n')
+w('- Turn **PRESETS** to change the wavetable of the oscillator you are looking at (OSC B pages change B, everything else changes A). A box shows the table name for a moment. The three tables: **BASIC SHP**, **FOLD-SINE**, **ODD-EVEN**.')
+w('- Or open the **A TABLE / B TABLE** pages (EDIT button): K1 TABLE picks the table, K2 MORPH TO a second table to cross-fade towards, K3 MORPH how far.')
+w('- **BASIC SHP** (Serum\'s order): triangle, saw, square, sine, then the pulse width narrowing (37, 25, 17, 10, 5 %). The shape at the current WT POS is named beside the table name.\n')
+w('## The step sequencer (SEQ)\n')
+w('On the **STEPS** page the 16 white keys are 16 steps and the black keys pick one of 11 patterns:\n')
+w('- **Tap** an empty step: it switches on with the last note played. Tap a step that has a note: on / off.')
+w('- **Hold a step** and turn **K1** note, **K2** velocity, **K3** gate length, **K4** chance (% it plays).')
+w('- While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **ARP** tie (hold through to the next), **SAVE** clear the step, **OCT -/+** note down / up an octave.')
+w('- Not holding anything: **OCT -/+** page through steps 17-64 of a longer pattern. Step cells show the note, a velocity bar, an accent bar on top, a slide line, a tie mark and a blue dot when chance < 100%. The blue outline is the playhead.')
+w('- **REC**: stopped, each key played writes the next step; playing, the key writes the nearest step.\n')
+w('![held](screens/steps_held.png) ![playing](screens/steps_playing.png) ![rec](screens/steps_rec.png)\n')
+w('## Every page\n')
+cur = None
+for pg in pages:
+    if pg['btn'] != cur:
+        cur = pg['btn']
+        w('### %s button\n' % BTN.get(cur, cur))
+    w('#### %s\n' % pg['title'])
+    f = 'screens/page_%s.png' % pg['title'].replace(' ', '_')
+    if os.path.exists('docs/' + f): w('![%s](%s)\n' % (pg['title'], f))
+    if pg['title'] in PAGE_NOTE: w(PAGE_NOTE[pg['title']] + '\n')
+    if pg['kind'] in ('K_DSOUND',) and False: pass
+    if pg['kind'] in ('K_OSC_A', 'K_OSC_B'): w('The waveform shown is this oscillator\'s own table at its WT POS (it moves with modulation).\n')
+    if pg['labels']:
+        w('| Knob | Control | What it does |\n|---|---|---|')
+        for i, lab in enumerate(pg['labels']):
+            w('| K%d | %s | %s |' % (i + 1, lab, DESC.get(lab, '')))
+        w('')
+open('docs/WT-1-controls.md', 'w').write('\n'.join(L))
+print('pages', len(pages), 'written docs/WT-1-controls.md')

@@ -1,0 +1,32 @@
+patch init
+set A_ON 0
+set SUB_ON 1
+set SUB_OCT 0
+set SUB_LEVEL 800
+set AMP_REL 100
+at 0.0
+set SUB_WAVE 0
+set SUB_PW 600
+note 43 100 0.9
+at 1.0
+set SUB_WAVE 1
+set SUB_PW 600
+note 43 100 0.9
+at 2.0
+set SUB_WAVE 2
+set SUB_PW 600
+note 43 100 0.9
+at 3.0
+set SUB_WAVE 3
+set SUB_PW 600
+note 43 100 0.9
+at 4.0
+set SUB_WAVE 3
+set LFO1_SHAPE 1
+set LFO1_RATE 120
+set MX1_SRC LFO1
+set MX1_DST SUB_PW
+set MX1_AMT 1000
+set SUB_PW 500
+note 43 100 3.0
+len 8.5

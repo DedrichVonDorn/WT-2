@@ -1,0 +1,7 @@
+# a slow sweep through all 16 BASIC SHAPES frames; render with --morph 0 (waveform crossfade) and --morph 1 (spectral)
+patch sweep
+set MASTER 800
+set LFO1_RATE 90
+at 0.1
+note 43 100 6.5
+len 7.5

@@ -59,7 +59,9 @@ The drums are X0X's TR-909 and TR-808 engines. Press **HOME** until you reach DR
 On the **STEPS** page the 16 white keys are 16 steps and the black keys pick one of 11 patterns:
 
 - **Tap** an empty step: it switches on with the last note played. Tap a step that has a note: on / off.
-- **Hold a step** and turn **K1** note, **K2** velocity, **K3** gate length, **K4** chance (% it plays).
+- **A key is lit when its step has a note**; the step that is playing dims, and the black key of the current pattern glows dim.
+- **Hold a step and press any other key: that key's pitch becomes the step's note** (it sounds, so you can press several to find the one you want; OCT -/+ while holding shifts by an octave). Or hold a step and turn **K1** for the note, **K2** velocity, **K3** gate length, **K4** chance (% it plays).
+- Typing a melody in order: press **REC** (stopped) and play the notes: each key goes into the next step.
 - While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **ARP** tie (hold through to the next), **SAVE** clear the step, **OCT -/+** note down / up an octave.
 - Not holding anything: **OCT -/+** page through steps 17-64 of a longer pattern. Step cells show the note, a velocity bar, an accent bar on top, a slide line, a tie mark and a blue dot when chance < 100%. The blue outline is the playhead.
 - **REC**: stopped, each key played writes the next step; playing, the key writes the nearest step.

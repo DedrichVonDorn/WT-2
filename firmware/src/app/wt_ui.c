@@ -127,6 +127,7 @@ static struct {
 } wui;
 static int8_t dmir[2][WT_DTRACKS][12];            /* the drum pots as the screen knows them (the engines are only written through the queue) */
 static uint8_t dflash[WT_DTRACKS];
+static int8_t slot_key[16], bslot_key[11];     /* the key of grid step j / of pattern j */
 static int8_t white_slot[NKEYS], black_slot[NKEYS];      /* a key's step in the grid (white keys 0..15) or pattern (black keys 0..10); -1 */
 
 static const char *const E_TABLES[3] = {"BASIC SHP", "FOLD-SINE", "ODD-EVEN"};
@@ -440,6 +441,8 @@ static void wui_init(void)
     {   int w = 0, bl = 0;                      /* the 27 keys F3..G5: 16 white ones (the steps), 11 black ones (the patterns) */
         for (i = 0; i < NKEYS; i++) {
             int pc = (53 + i) % 12, white = pc == 0 || pc == 2 || pc == 4 || pc == 5 || pc == 7 || pc == 9 || pc == 11;
+            if (white && w < 16) slot_key[w] = (int8_t)i;
+            if (!white && bl < 11) bslot_key[bl] = (int8_t)i;
             white_slot[i] = (int8_t)(white ? w++ : -1);
             black_slot[i] = (int8_t)(white ? -1 : bl++);
         }
@@ -691,7 +694,17 @@ static void wui_input(void)
             int down = (k >> i) & 1u;
             if (dany && black_slot[i] >= 0) { if (down) dpad(black_slot[i]); continue; }              /* on the drum pages the black keys are the pads */
             if (dpg && white_slot[i] >= 0) { if (down) dstep_press(white_slot[i], b); else if (wui.dheld == wui.dsp * 16 + white_slot[i]) dstep_release(); continue; }
-            if (stepkeys) {                         /* on the STEPS page the keys are the steps (white) and the patterns (black) */
+            if (stepkeys && wui.held >= 0 && down && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) {
+                /* a step is held and another key goes down: that key's pitch is the step's note (it sounds, so you hear what you set) */
+                wt_step_t *hs = &cur_pat()->step[wui.held];
+                int n = 53 + wui.oct * 12 + (int)i;
+                n = n < 0 ? 0 : n > 127 ? 127 : n;
+                hs->note[0] = (uint8_t)n; hs->flags |= SF_ON; wui.last_note = (uint8_t)n; wui.held_used = 1; wui.dirty = 1;
+                wq_put(WC_ON, (uint8_t)n, hs->vel); wui.keynote[i] = (uint8_t)n;
+            } else if (stepkeys && wui.held >= 0 && !down) {
+                if (wui.keynote[i] && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
+                else if (white_slot[i] >= 0 && wui.held == wui.sp * 16 + white_slot[i]) step_release();
+            } else if (stepkeys) {                  /* on the STEPS page the keys are the steps (white) and the patterns (black) */
                 if (white_slot[i] >= 0) { if (down) step_press(white_slot[i], b); else if (wui.held == wui.sp * 16 + white_slot[i]) step_release(); }
                 else if (down && black_slot[i] >= 0 && black_slot[i] < WT_NPAT) { wq_put(WC_QUEUE, (uint8_t)black_slot[i], 0); wui.sp = 0; wui.dirty = 1; }
             } else if (down) {
@@ -791,7 +804,35 @@ static void wui_input(void)
         if (synth.seq.run || drums.run) lit |= 1u << B_PLAY;
         if (wui.rec) lit |= 1u << B_REC;
         if (ui_p[P_ARP_ON]) lit |= 1u << B_ARP;
-        plat_leds(lit, k);
+        {   uint32_t kl = k, kd = 0;                   /* the keys' lights: on the grid pages a key is lit when its step has a note */
+            if (on_steps_page() && !wui.rec) {
+                const wt_pat_t *q = cur_pat();
+                int pos = synth.seq.run ? synth.seq.pos : -1, j;
+                kl = 0;
+                for (j = 0; j < 16; j++) {
+                    int si = wui.sp * 16 + j;
+                    const wt_step_t *st = &q->step[si % WT_NSTEP];
+                    int on = si < q->len && (st->flags & SF_ON) && (st->note[0] || (st->flags & SF_TIE));
+                    if (si == pos) kd |= 1u << slot_key[j];             /* the step playing dips to dim (or shows dim if it is empty) */
+                    else if (on) kl |= 1u << slot_key[j];
+                }
+                if (wui.held >= 0 && wui.held / 16 == wui.sp) kl |= 1u << slot_key[wui.held % 16];
+                if ((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) < 11) kd |= 1u << bslot_key[(synth.seq.next != 255 ? synth.seq.next : synth.seq.cur)];
+            } else if (on_dsteps()) {
+                const wt_dpat_t *q = dpat();
+                int pos = drums.run ? drums.pos : -1, j;
+                kl = 0;
+                for (j = 0; j < 16; j++) {
+                    int si = wui.dsp * 16 + j;
+                    int on = si < q->len && si < WT_DSTEPS && q->st[wui.dtrack][si];
+                    if (si == pos) kd |= 1u << slot_key[j];
+                    else if (on) kl |= 1u << slot_key[j];
+                }
+                kd |= 1u << bslot_key[wui.dtrack % 11];
+            }
+            plat_keys_dim(kd);
+            plat_leds(lit, kl);
+        }
     }
 }
 
@@ -944,8 +985,9 @@ static void wui_steps(void)
         n = 44; cv_text(n, 176, &FONT_S, "VEL", C_GRAY); fmt_int(b, st->vel); cv_text(n + 30, 176, &FONT_S, b, C_HI);
         n = 100; cv_text(n, 176, &FONT_S, "GATE", C_GRAY); fmt_pct(b, st->gate); cv_text(n + 38, 176, &FONT_S, b, C_HI);
         n = 172; cv_text(n, 176, &FONT_S, "CH", C_GRAY); fmt_pct(b, st->prob); cv_text(n + 22, 176, &FONT_S, b, C_HI);
-        cv_text(6, 200, &FONT_XS, "K1 NOTE  K2 VEL  K3 GATE  K4 CHANCE", C_GRAY);
-        cv_text(6, 214, &FONT_XS, "ENV ACCENT  LFO SLIDE  ARP TIE  SAVE CLEAR", C_GRAY);
+        cv_text(6, 194, &FONT_XS, "HOLD A STEP, PRESS A KEY: ITS PITCH", C_HI);
+        cv_text(6, 208, &FONT_XS, "K1 NOTE  K2 VEL  K3 GATE  K4 CHANCE", C_GRAY);
+        cv_text(6, 222, &FONT_XS, "ENV ACCENT  LFO SLIDE  ARP TIE  SAVE CLEAR", C_GRAY);
     } else if (wui.rec) {
         cv_text(6, 176, &FONT_S, "REC", RGB(255, 80, 70));
         cv_text(46, 176, &FONT_S, synth.seq.run ? "LIVE: KEYS WRITE THE NEAREST STEP" : "KEYS WRITE STEP BY STEP", C_HI);

@@ -77,7 +77,9 @@ uint32_t plat_keys(void) { return sim_keys; }
 int32_t plat_enc(int role) { int32_t d = sim_enc[role]; sim_enc[role] = 0; return d; }
 uint32_t plat_cpu_pct(void) { return 37; }
 static uint32_t last_lit;
-void plat_leds(uint32_t buttons, uint32_t keys) { last_lit = buttons; (void)keys; }
+static uint32_t last_keys, last_dim;
+void plat_keys_dim(uint32_t keys) { last_dim = keys; }
+void plat_leds(uint32_t buttons, uint32_t keys) { last_lit = buttons; last_keys = keys; }
 
 static uint8_t fs_obj[OBJ_NOBJ][PLAT_STORE_MAX];      /* the flash store, in memory */
 static int fs_len[OBJ_NOBJ] = {-1, -1, -1, -1, -1, -1, -1};
@@ -535,6 +537,29 @@ int main(int argc, char **argv)
         for (k = 0; k < 30; k++) { int n; wt_synth_render(&synth, buf, 256); for (n = 0; n < 512; n++) { int v = buf[n] < 0 ? -buf[n] : buf[n]; if (v > peak) peak = v; } }
         CHECK(peak > 500, "oscillator B is silent after K1 (peak %d)", peak);
         wt_synth_all_off(&synth);
+    }
+    /* 6j. melody entry: the keys' lights show the steps with notes; hold a step, press a key: that pitch */
+    {
+        int key_of_slot[16], k, kb;
+        for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0; wui.oct = 0;
+        wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.held = -1;
+        synth.seq.cur = 0; wt_seq_clear(cur_pat());
+        for (k = 0; k < 16; k += 3) { sim_keys = 1u << key_of_slot[k]; frame(); sim_keys = 0; frame(); }      /* steps 1, 4, 7, 10, 13, 16 on */
+        for (k = 0; k < 6; k++) frame();
+        { uint32_t want = 0; for (k = 0; k < 16; k += 3) want |= 1u << key_of_slot[k];
+          CHECK((last_keys & ~(1u << bslot_key[0])) == want, "key lights %08x, want %08x", last_keys, want); }
+        sim_keys = 1u << key_of_slot[3]; frame();                                       /* hold step 4 and press the key two places up the keyboard */
+        kb = key_of_slot[3] + 3;
+        sim_keys |= 1u << kb; frame(); frame();
+        CHECK(cur_pat()->step[3].note[0] == 53 + kb, "pitch of a held step: %d (want %d)", cur_pat()->step[3].note[0], 53 + kb);
+        sim_keys &= ~(1u << kb); frame();
+        sim_keys |= 1u << (kb + 2); frame(); sim_keys &= ~(1u << (kb + 2)); frame();
+        CHECK(cur_pat()->step[3].note[0] == 53 + kb + 2, "a second pitch on the same held step");
+        sim_keys = 0; frame(); frame();
+        CHECK(cur_pat()->step[3].flags & SF_ON, "the step went off after its pitch was set");
+        CHECK(cur_pat()->step[6].note[0] != 0 && cur_pat()->step[0].note[0] != 0, "other steps were disturbed");
+        snap("steps_melody");
     }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {

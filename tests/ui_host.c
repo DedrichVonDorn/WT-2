@@ -76,6 +76,8 @@ uint32_t plat_buttons(void) { return sim_buttons; }
 uint32_t plat_keys(void) { return sim_keys; }
 int32_t plat_enc(int role) { int32_t d = sim_enc[role]; sim_enc[role] = 0; return d; }
 uint32_t plat_cpu_pct(void) { return 37; }
+uint32_t plat_cpu_peak_pct(void) { return 55; }
+int plat_cpu2_on(void) { return 1; }
 static uint32_t last_lit;
 static uint32_t last_keys, last_dim;
 void plat_keys_dim(uint32_t keys) { last_dim = keys; }
@@ -124,6 +126,9 @@ static void press(int b) { sim_buttons |= 1u << b; frame(); sim_buttons &= ~(1u 
 static void turn(int role, int n) { sim_enc[role] += n; frame(); }
 static int page_named(const char *t) { int i; for (i = 0; i < NPAGE; i++) if (!strcmp(PAGES[i].title, t)) return i; return -1; }
 
+static int g_ev_k[32], g_ev_n[32]; static uint32_t g_ev_t[32]; static int g_nev;
+void logger(int kind, int note, int vel, int accent, uint32_t t) { (void)vel; (void)accent; if (g_nev < 32) { g_ev_k[g_nev] = kind; g_ev_n[g_nev] = note; g_ev_t[g_nev] = t; g_nev++; } }
+
 int main(int argc, char **argv)
 {
     int i, p;
@@ -154,7 +159,7 @@ int main(int argc, char **argv)
     press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "A WARP"), "EDIT again opens %s", PAGES[wui.page].title);
     for (i = 0; i < 20; i++) press(B_EDIT);
     CHECK(PAGES[wui.page].btn == B_EDIT, "EDIT left its own pages");
-    press(B_FX); CHECK(!strcmp(PAGES[wui.page].title, "DISTORTION"), "FX opens %s", PAGES[wui.page].title);
+    press(B_FX); CHECK(!strcmp(PAGES[wui.page].title, "MASTER FX"), "FX opens %s", PAGES[wui.page].title);
     press(B_ENV); CHECK(!strcmp(PAGES[wui.page].title, "AMP ENV"), "ENV opens %s", PAGES[wui.page].title);
     press(B_ARP); CHECK(!strcmp(PAGES[wui.page].title, "ARP"), "ARP opens %s", PAGES[wui.page].title);
     press(B_ARP); CHECK(!strcmp(PAGES[wui.page].title, "ARP 2"), "ARP again opens %s", PAGES[wui.page].title);
@@ -263,7 +268,7 @@ int main(int argc, char **argv)
         sim_keys = 0; frame();
         { const wt_step_t *st = &cur_pat()->step[4];
           CHECK(st->note[0] == 55, "note %d", st->note[0]);
-          CHECK(st->vel < 100 && st->gate == 70 && st->prob == 85, "vel %d gate %d chance %d", st->vel, st->gate, st->prob);
+          CHECK(st->vel < 100, "vel %d", st->vel);
           CHECK((st->flags & (SF_ACCENT | SF_SLIDE)) == (SF_ACCENT | SF_SLIDE), "flags %x", st->flags);
           CHECK((st->flags & SF_ON) != 0, "the step is off after edits"); }
         sim_keys = 1u << key_of_slot[4]; frame(); press(B_SAVE); sim_keys = 0; frame();      /* SAVE with it held: clear */
@@ -560,6 +565,83 @@ int main(int argc, char **argv)
         CHECK(cur_pat()->step[3].flags & SF_ON, "the step went off after its pitch was set");
         CHECK(cur_pat()->step[6].note[0] != 0 && cur_pat()->step[0].note[0] != 0, "other steps were disturbed");
         snap("steps_melody");
+    }
+    /* 6k. the sequencer's note editing: hold a step, K1 pitch, K2 velocity, K3 length, K4 gate */
+    {
+        int key_of_slot[16], k;
+        for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0; wui.oct = 0;
+        wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.held = -1;
+        synth.seq.cur = 0; wt_seq_clear(cur_pat());
+        sim_keys = 1u << key_of_slot[2]; frame();                                      /* hold step 3: on at once with the last note */
+        CHECK(cur_pat()->step[2].note[0] != 0, "holding an empty step did not put a note on it");
+        for (k = 0; k < 5; k++) turn(EN_K1, 1);                                        /* pitch up five semitones */
+        { int n0 = cur_pat()->step[2].note[0]; for (k = 0; k < 3; k++) turn(EN_K1, -1); CHECK(cur_pat()->step[2].note[0] == n0 - 3, "K1 pitch"); }
+        turn(EN_K2, -1); CHECK(cur_pat()->step[2].vel < 100, "K2 velocity");
+        turn(EN_K3, 1); turn(EN_K3, 1); turn(EN_K3, 1);                                 /* three steps longer */
+        CHECK(step_len(2) == 4, "length %d (want 4)", step_len(2));
+        CHECK((cur_pat()->step[3].flags & SF_TIE) && !cur_pat()->step[3].note[0] && (cur_pat()->step[5].flags & SF_TIE), "the tie steps are not there");
+        turn(EN_K3, -1); CHECK(step_len(2) == 3 && !cur_pat()->step[5].flags, "length down: %d", step_len(2));
+        turn(EN_K4, 1); CHECK(cur_pat()->step[2].gate > 60 && cur_pat()->step[3].gate == cur_pat()->step[2].gate, "K4 gate (carried to the ties)");
+        snap("steps_long_note");
+        sim_keys = 0; frame();
+        /* the next step has a note of its own: the length stops there */
+        cur_pat()->step[7].note[0] = 60; cur_pat()->step[7].flags = SF_ON;
+        sim_keys = 1u << key_of_slot[3]; frame();                                        /* holding a tie step edits its note (step 3) */
+        CHECK(wui.held == 2, "holding a tie step selected step %d, not its note (step 3)", wui.held + 1);
+        for (k = 0; k < 8; k++) turn(EN_K3, 1);
+        CHECK(step_len(2) <= 5, "the note was lengthened into the step that has a note (%d)", step_len(2));
+        sim_keys = 0; frame();
+        /* playing: the note starts on step 3 and ends after its last step */
+        {           static int16_t a[2 * 256];
+          int j, on_t = -1, off_t = -1;
+          wt_seq_clear(&synth.seq.pat[1]); synth.seq.pat[1] = *cur_pat(); synth.seq.cur = 1;
+          wt_seq_log = logger; g_nev = 0;
+          wt_synth_set_param(&synth, P_BPM, 120); wt_seq_play(&synth, 1);
+          for (j = 0; j < 12 * 5512 / 256; j++) wt_synth_render(&synth, a, 256);
+          wt_seq_play(&synth, 0); wt_seq_log = 0;
+          for (j = 0; j < g_nev; j++) { if (g_ev_k[j] == 1 && on_t < 0 && g_ev_n[j] == cur_pat()->step[2].note[0]) on_t = (int)g_ev_t[j]; if (g_ev_k[j] == 0 && off_t < 0 && g_ev_n[j] == cur_pat()->step[2].note[0]) off_t = (int)g_ev_t[j]; }
+          CHECK(on_t >= 0 && off_t > on_t, "long note: on %d off %d", on_t, off_t);
+          { int want = (int)((step_len(2) - 1) * 5512.5 + 5512.5 * cur_pat()->step[2].gate / 100); CHECK(off_t - on_t > want - 40 && off_t - on_t < want + 40, "a 3-step note: on %d off %d, lasted %d samples (about %d)", on_t, off_t, off_t - on_t, want); }
+          synth.seq.cur = 0;
+        }
+    }
+    /* 6l. LFO pages: where it goes, how much; envelopes too */
+    {
+        int sl, before;
+        wui.sel_down = 0; wui.sel_latched = 0;
+        wui_load_patch(0);
+        wui.page = (int8_t)page_named("LFO 1");
+        CHECK(pid[wui.page][2] == VP_MD0 && pid[wui.page][3] == VP_MA0, "LFO 1 page has no GOES TO / AMOUNT");
+        turn(EN_K3, 1);                                                                  /* the first destination after NONE */
+        sl = src_slot(S_LFO1, 0);
+        CHECK(sl >= 0 && ui_p[P_MX(sl, 1)] == D_WTPOS && ui_p[P_MX(sl, 2)] == 500 && synth.p[P_MX(sl, 1)] == D_WTPOS, "LFO 1 GOES TO did not make a slot (slot %d)", sl);
+        before = ui_p[P_MX(sl, 2)]; turn(EN_K4, 1);
+        CHECK(ui_p[P_MX(sl, 2)] > before && synth.p[P_MX(sl, 2)] == ui_p[P_MX(sl, 2)], "LFO 1 AMOUNT");
+        snap("lfo1_goes_to");
+        wui.page = (int8_t)page_named("ENV 2 GOES TO"); turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1);
+        CHECK(src_slot(S_ENV2, 0) >= 0 && ui_p[P_MX(src_slot(S_ENV2, 0), 1)] == D_WARP, "ENV 2 GOES TO");
+        wui.page = (int8_t)page_named("LFO 1"); turn(EN_K1, 3);
+        CHECK(ui_p[P_LFO(0, 0)] >= 3, "LFO shape");
+        { int k2; for (k2 = 0; k2 < 6; k2++) turn(EN_K1, 1); CHECK(ui_p[P_LFO(0, 0)] == 6, "SAW DOWN not reachable (%d)", ui_p[P_LFO(0, 0)]); }
+    }
+    /* 6m. WT POS stops exactly on the SAW (frame 2 of 9 = 125) when the knob passes it, and a fast spin passes through */
+    {
+        int k, hit = 0;
+        wui.page = (int8_t)page_named("OSC A"); ui_p[P_OSC(0, O_TABLE)] = 0; ui_p[P_OSC(0, O_WTPOS)] = 0;
+        for (k = 0; k < 30; k++) { turn(EN_K1, 1); if (ui_p[P_OSC(0, O_WTPOS)] == 125) hit = 1; }
+        CHECK(hit, "WT POS never stopped on the saw (125)");
+        turn(EN_K1, -500); turn(EN_K1, 500);
+        CHECK(ui_p[P_OSC(0, O_WTPOS)] == 1000, "a fast spin did not reach the end (%d)", ui_p[P_OSC(0, O_WTPOS)]);
+    }
+    /* 6n. per-source effects pages */
+    {
+        wui.page = (int8_t)page_named("SYNTH FX"); turn(EN_K1, 1); turn(EN_K1, 1);
+        CHECK(synth.p[P_SYN_DIST] == 2, "SYNTH FX distortion %d", synth.p[P_SYN_DIST]);
+        wui.page = (int8_t)page_named("DRUM FX"); turn(EN_K3, -1);
+        CHECK(synth.p[P_DR_DLSEND] < 127, "DRUM FX delay send");
+        snap("drum_fx"); wui.page = (int8_t)page_named("SYNTH FX"); snap("synth_fx");
+        wq_put(WC_PARAM, P_SYN_DIST, 0); ui_p[P_SYN_DIST] = 0; drain();
     }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {

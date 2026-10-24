@@ -123,7 +123,8 @@ enum {
     /* appended after the first saved patches: new parameters go at the end so stored patches keep their meaning */
     P_ARP_ON, P_ARP_MODE, P_ARP_RATE, P_ARP_OCT, P_ARP_GATE, P_ARP_SWING, P_ARP_LATCH,   /* the arpeggiator */
     P_EQ_ON, P_EQ_LOW, P_EQ_LOWF, P_EQ_MID, P_EQ_MIDF, P_EQ_Q, P_EQ_HIGH, P_EQ_HIGHF,    /* the EQ: gains in 0.1 dB, frequencies in Hz, Q in tenths */
-    P_DR_KIT, P_DR_LEVEL, P_DR_SEQ, P_CORE2,                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
+    P_DR_KIT, P_DR_LEVEL, P_DR_SEQ, P_CORE2,
+    P_SYN_DIST, P_SYN_DRIVE, P_DR_DIST, P_DR_DRIVE, P_DR_RVSEND, P_DR_DLSEND,        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
@@ -224,6 +225,7 @@ typedef struct {
 } wt_arp_t;
 
 /* ---- the EQ: low shelf, one peak, high shelf (RBJ biquads), on the master ---- */
+typedef struct { d9_shape_t sh; float st[2][2]; int16_t key; } wt_sdist_t;     /* a distortion on one source (the synth, or the drums) */
 typedef struct { float b0, b1, b2, a1, a2; } eq_coef_t;
 typedef struct {
     eq_coef_t c[3];
@@ -250,6 +252,8 @@ typedef struct {
     struct wt_drums *dr;                      /* the drum machine (wt_drums.h); null = none */
     int32_t chunkL[256], chunkR[256];         /* the synth voices of one chunk, before the effects */
     wt_eq_t eq;
+    wt_sdist_t sdist[2];                      /* 0 the synth's voices, 1 the drums */
+    uint32_t prof[4];                         /* clock ticks spent: voices, waiting for the drums, effects / EQ / output, control (LFOs, sequencer, arpeggiator); the screen reads and clears them */
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
     int32_t nact;                             /* voices sounding in this block */
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
@@ -284,4 +288,5 @@ void wt_synth_bend(wt_synth_t *s, int v);
 void wt_synth_modwheel(wt_synth_t *s, int v);
 int wt_synth_active_voices(const wt_synth_t *s);
 /* interleaved stereo int16; frames must be a multiple of WT_CTL */
+extern uint32_t (*wt_clock)(void);            /* a free-running tick counter for the performance page (the device sets it; null = off) */
 void wt_synth_render(wt_synth_t *s, int16_t *out, int frames);

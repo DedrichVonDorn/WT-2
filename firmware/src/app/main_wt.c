@@ -317,6 +317,7 @@ static void fm1_main(void)
     plat_cpu2_set(1);                               /* the second core, at power-on before the audio (as X0X does); if it does not answer: one core */
     wt_par_run = wt_par_run_fn;
     wt_par_wait = plat_cpu2_wait;
+    wt_clock = plat_cycles;
     audio_init();
     STAGE("3 AUDIO RUNNING");
     usb_start();

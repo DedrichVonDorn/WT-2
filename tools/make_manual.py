@@ -60,6 +60,7 @@ DESC = {
  'LOW FREQ': 'Low shelf corner, 40-400 Hz.', 'MID FREQ': 'Centre of the peak, 200 Hz - 8 kHz.', 'MID Q': 'Width of the peak (higher = narrower).', 'HIGH FREQ': 'High shelf corner, 2-12 kHz.',
  'KIT': 'The drum machine: 909 or 808.', 'WITH PLAY': 'ON: the drum sequencer starts and stops with PLAY. OFF: only the synth sequencer follows PLAY.',
  '2ND CORE': 'ON: the drums render on the FM-1\'s second processor core (more headroom). OFF: everything on one core.',
+ 'GOES TO': 'Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix.', 'DISTORT': 'Distortion type for this source (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH).', 'SYNTH SEND': 'How much of the synth goes to this effect.', 'DELAY SEND': 'How much of this source goes to the delay.', 'REVERB SEND': 'How much of this source goes to the reverb.',
  'MACRO 2': 'Free macro 2.', 'MACRO 3': 'Free macro 3.', 'MACRO 4': 'Free macro 4.',
 }
 PAGE_NOTE = {
@@ -131,6 +132,11 @@ w('3. **Turn the knob of the parameter** you want to modulate (on any page). Clo
 w('4. Tap **SEL again** to end the mode (if you held it instead, just let go). The blue ring shows the range and the blue dot moves live.\n')
 w('![before](screens/mod_mode_before.png) ![after](screens/mod_mode_after.png) ![live](screens/osc_a_modulated.png)\n')
 w('Destinations: both oscillators\' WT POS, WARP, DETUNE, LEVEL, PAN, pitch (SEMITONE), FM and MORPH; filter CUTOFF, RESONANCE and DRIVE; sub PULSE W. The pages MOD 1-8 (press the LFO button 3+ times) list the 8 matrix slots with source, destination and amount; their knobs edit the slots directly, also in the assign mode.\n')
+w('## Effects: global or per source\n')
+w('- **FX button pages:** MASTER FX (distortion on everything, **compressor**, output), SYNTH FX and DRUM FX (each source has its own distortion type and drive, and its own delay and reverb send), then DELAY, REVERB and EQ. Compress globally; send, distort or leave dry per source. For a global delay or reverb, set both sources\' sends the same.')
+w('- On the DELAY and REVERB pages K1 is the synth\'s send; the drums\' send is on DRUM FX (it scales the per-sound sends of the drum engines, so a track keeps its own REV / DLY pots).\n')
+w('## Modulating with LFOs and envelopes (the easy way)\n')
+w('Open **LFO 1** or **LFO 2** (LFO button): K3 **GOES TO** picks the destination (the first one after NONE is OSC A WT POS), K4 **AMOUNT** sets how much (plus or minus). The ENV button has **ENV 2 GOES TO** and **ENV 3 GOES TO** pages the same way. These use the first free matrix slot; the full list stays on MOD 1-8, and hold-SEL assigning still works. LFO shapes: SINE, TRIANGLE, SAW UP, SQUARE, S&H, SMOOTH, SAW DOWN.\n')
 w('## Saving\n')
 w('Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH / ERASE). Press **SAVE again** to confirm. Saved patches appear after the factory ones when you turn ALGORITHM. Patterns (all 16) are loaded again at power-on.\n')
 w('![armed](screens/save_armed.png) ![done](screens/save_done.png)\n')
@@ -147,14 +153,16 @@ w('![drums](screens/page_DRUMS.png) ![kit](screens/page_DRUM_KIT.png) ![sound](s
 w('## Wavetables: choosing one\n')
 w('- Turn **PRESETS** to change the wavetable of the oscillator you are looking at (OSC B pages change B, everything else changes A). A box shows the table name for a moment. The three tables: **BASIC SHP**, **FOLD-SINE**, **ODD-EVEN**.')
 w('- Or open the **A TABLE / B TABLE** pages (EDIT button): K1 TABLE picks the table, K2 MORPH TO a second table to cross-fade towards, K3 MORPH how far.')
+w('- WT POS snaps to each stored frame as the knob passes it, so the clean SAW, SQUARE and so on are easy to land on; turn faster to pass through.')
 w('- **BASIC SHP** (Serum\'s order): triangle, saw, square, sine, then the pulse width narrowing (37, 25, 17, 10, 5 %). The shape at the current WT POS is named beside the table name.\n')
 w('## The step sequencer (SEQ)\n')
 w('On the **STEPS** page the 16 white keys are 16 steps and the black keys pick one of 11 patterns:\n')
 w('- **Tap** an empty step: it switches on with the last note played. Tap a step that has a note: on / off.')
 w('- **A key is lit when its step has a note**; the step that is playing dims, and the black key of the current pattern glows dim.')
-w('- **Hold a step and press any other key: that key\'s pitch becomes the step\'s note** (it sounds, so you can press several to find the one you want; OCT -/+ while holding shifts by an octave). Or hold a step and turn **K1** for the note, **K2** velocity, **K3** gate length, **K4** chance (% it plays).')
+w('- **Hold a step and press any other key: that key\'s pitch becomes the step\'s note** (it sounds, so you can press several to find the one you want; OCT -/+ while holding shifts by an octave).')
+w('- **Hold a step and use the knobs: K1 pitch, K2 velocity, K3 length, K4 gate.** K3 makes the note last over more steps (clockwise adds a step, anticlockwise takes one off): the extra steps show one bar through them, their keys light dim, and the note sounds without a new attack until the end. The length stops where the next step has its own note. Holding any step of a long note edits the whole note. K4 sets how much of the last step it sounds. **Hold ARP and turn K4** for the chance the step plays (%).')
 w('- Typing a melody in order: press **REC** (stopped) and play the notes: each key goes into the next step.')
-w('- While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **ARP** tie (hold through to the next), **SAVE** clear the step, **OCT -/+** note down / up an octave.')
+w('- While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **SAVE** clear the note and its extra steps, **OCT -/+** pitch down / up an octave.')
 w('- Not holding anything: **OCT -/+** page through steps 17-64 of a longer pattern. Step cells show the note, a velocity bar, an accent bar on top, a slide line, a tie mark and a blue dot when chance < 100%. The blue outline is the playhead.')
 w('- **REC**: stopped, each key played writes the next step; playing, the key writes the nearest step.\n')
 w('![held](screens/steps_held.png) ![playing](screens/steps_playing.png) ![rec](screens/steps_rec.png)\n')

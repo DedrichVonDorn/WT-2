@@ -25,6 +25,15 @@ A Serum-style wavetable synth for the M-Vave FM-1. This page is generated from t
 
 Destinations: both oscillators' WT POS, WARP, DETUNE, LEVEL, PAN, pitch (SEMITONE), FM and MORPH; filter CUTOFF, RESONANCE and DRIVE; sub PULSE W. The pages MOD 1-8 (press the LFO button 3+ times) list the 8 matrix slots with source, destination and amount; their knobs edit the slots directly, also in the assign mode.
 
+## Effects: global or per source
+
+- **FX button pages:** MASTER FX (distortion on everything, **compressor**, output), SYNTH FX and DRUM FX (each source has its own distortion type and drive, and its own delay and reverb send), then DELAY, REVERB and EQ. Compress globally; send, distort or leave dry per source. For a global delay or reverb, set both sources' sends the same.
+- On the DELAY and REVERB pages K1 is the synth's send; the drums' send is on DRUM FX (it scales the per-sound sends of the drum engines, so a track keeps its own REV / DLY pots).
+
+## Modulating with LFOs and envelopes (the easy way)
+
+Open **LFO 1** or **LFO 2** (LFO button): K3 **GOES TO** picks the destination (the first one after NONE is OSC A WT POS), K4 **AMOUNT** sets how much (plus or minus). The ENV button has **ENV 2 GOES TO** and **ENV 3 GOES TO** pages the same way. These use the first free matrix slot; the full list stays on MOD 1-8, and hold-SEL assigning still works. LFO shapes: SINE, TRIANGLE, SAW UP, SQUARE, S&H, SMOOTH, SAW DOWN.
+
 ## Saving
 
 Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH / ERASE). Press **SAVE again** to confirm. Saved patches appear after the factory ones when you turn ALGORITHM. Patterns (all 16) are loaded again at power-on.
@@ -52,6 +61,7 @@ The drums are X0X's TR-909 and TR-808 engines. Press **HOME** until you reach DR
 
 - Turn **PRESETS** to change the wavetable of the oscillator you are looking at (OSC B pages change B, everything else changes A). A box shows the table name for a moment. The three tables: **BASIC SHP**, **FOLD-SINE**, **ODD-EVEN**.
 - Or open the **A TABLE / B TABLE** pages (EDIT button): K1 TABLE picks the table, K2 MORPH TO a second table to cross-fade towards, K3 MORPH how far.
+- WT POS snaps to each stored frame as the knob passes it, so the clean SAW, SQUARE and so on are easy to land on; turn faster to pass through.
 - **BASIC SHP** (Serum's order): triangle, saw, square, sine, then the pulse width narrowing (37, 25, 17, 10, 5 %). The shape at the current WT POS is named beside the table name.
 
 ## The step sequencer (SEQ)
@@ -60,9 +70,10 @@ On the **STEPS** page the 16 white keys are 16 steps and the black keys pick one
 
 - **Tap** an empty step: it switches on with the last note played. Tap a step that has a note: on / off.
 - **A key is lit when its step has a note**; the step that is playing dims, and the black key of the current pattern glows dim.
-- **Hold a step and press any other key: that key's pitch becomes the step's note** (it sounds, so you can press several to find the one you want; OCT -/+ while holding shifts by an octave). Or hold a step and turn **K1** for the note, **K2** velocity, **K3** gate length, **K4** chance (% it plays).
+- **Hold a step and press any other key: that key's pitch becomes the step's note** (it sounds, so you can press several to find the one you want; OCT -/+ while holding shifts by an octave).
+- **Hold a step and use the knobs: K1 pitch, K2 velocity, K3 length, K4 gate.** K3 makes the note last over more steps (clockwise adds a step, anticlockwise takes one off): the extra steps show one bar through them, their keys light dim, and the note sounds without a new attack until the end. The length stops where the next step has its own note. Holding any step of a long note edits the whole note. K4 sets how much of the last step it sounds. **Hold ARP and turn K4** for the chance the step plays (%).
 - Typing a melody in order: press **REC** (stopped) and play the notes: each key goes into the next step.
-- While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **ARP** tie (hold through to the next), **SAVE** clear the step, **OCT -/+** note down / up an octave.
+- While a step is held: **ENV** accent, **LFO** slide (glide into the next step), **SAVE** clear the note and its extra steps, **OCT -/+** pitch down / up an octave.
 - Not holding anything: **OCT -/+** page through steps 17-64 of a longer pattern. Step cells show the note, a velocity bar, an accent bar on top, a slide line, a tie mark and a blue dot when chance < 100%. The blue outline is the playhead.
 - **REC**: stopped, each key played writes the next step; playing, the key writes the nearest step.
 
@@ -350,6 +361,24 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 | K3 | SUSTAIN | Envelope sustain level. |
 | K4 | RELEASE | Envelope release time. |
 
+#### ENV 2 GOES TO
+
+![ENV 2 GOES TO](screens/page_ENV_2_GOES_TO.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
+| K2 | AMOUNT | How far the warp mode is pushed. |
+
+#### ENV 3 GOES TO
+
+![ENV 3 GOES TO](screens/page_ENV_3_GOES_TO.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
+| K2 | AMOUNT | How far the warp mode is pushed. |
+
 ### LFO button
 
 #### LFO 1
@@ -360,6 +389,8 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 |---|---|---|
 | K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
 | K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+| K3 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
+| K4 | AMOUNT | How far the warp mode is pushed. |
 
 #### LFO 2
 
@@ -369,6 +400,8 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 |---|---|---|
 | K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
 | K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
+| K3 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
+| K4 | AMOUNT | How far the warp mode is pushed. |
 
 #### MOD 1
 
@@ -504,16 +537,38 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 
 ### FX button
 
-#### DISTORTION
+#### MASTER FX
 
-![DISTORTION](screens/page_DISTORTION.png)
+![MASTER FX](screens/page_MASTER_FX.png)
 
 | Knob | Control | What it does |
 |---|---|---|
-| K1 | TYPE | Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2). |
+| K1 | DISTORT | Distortion type for this source (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH). |
 | K2 | DRIVE | Drive into the filter / distortion. |
 | K3 | COMPRESS | Compressor amount. |
 | K4 | OUTPUT | Effects output level. |
+
+#### SYNTH FX
+
+![SYNTH FX](screens/page_SYNTH_FX.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DISTORT | Distortion type for this source (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH). |
+| K2 | DRIVE | Drive into the filter / distortion. |
+| K3 | DELAY SEND | How much of this source goes to the delay. |
+| K4 | REVERB SEND | How much of this source goes to the reverb. |
+
+#### DRUM FX
+
+![DRUM FX](screens/page_DRUM_FX.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DISTORT | Distortion type for this source (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH). |
+| K2 | DRIVE | Drive into the filter / distortion. |
+| K3 | DELAY SEND | How much of this source goes to the delay. |
+| K4 | REVERB SEND | How much of this source goes to the reverb. |
 
 #### DELAY
 
@@ -521,7 +576,7 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 
 | Knob | Control | What it does |
 |---|---|---|
-| K1 | SEND | How much of the sound goes to this effect. |
+| K1 | SYNTH SEND | How much of the synth goes to this effect. |
 | K2 | TIME | Delay time as a tempo division. |
 | K3 | FEEDBACK | Delay repeats. |
 | K4 | TEMPO | Tempo in BPM (shared with the delay sync). |
@@ -552,7 +607,7 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 
 | Knob | Control | What it does |
 |---|---|---|
-| K1 | SEND | How much of the sound goes to this effect. |
+| K1 | SYNTH SEND | How much of the synth goes to this effect. |
 | K2 | DECAY | Envelope decay time. |
 | K3 | TONE | Tone of the effect. |
 | K4 | RETURN | Level of the effect returned to the mix. |
@@ -622,6 +677,10 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 | K2 | GLIDE | Portamento time. |
 | K3 | BEND RANGE | Pitch bend range, semitones. |
 | K4 | TUNE | Master tune, cents. |
+
+#### PERFORMANCE
+
+![PERFORMANCE](screens/page_PERFORMANCE.png)
 
 #### LEVELS
 

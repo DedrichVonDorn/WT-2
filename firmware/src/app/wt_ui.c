@@ -20,7 +20,7 @@
 #include "wt_int.h"
 
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF };
 static const wpage_t PAGES[] = {
     {"PERFORM", B_HOME, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
@@ -48,8 +48,10 @@ static const wpage_t PAGES[] = {
     {"AMP ENV 2", B_ENV, K_DIALS, {"AMP_DLY", "AMP_HLD", 0, 0}, {"DELAY", "HOLD", 0, 0}},
     {"ENV 2", B_ENV, K_DIALS, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"ENV 3", B_ENV, K_DIALS, {"ENV3_ATK", "ENV3_DEC", "ENV3_SUS", "ENV3_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
-    {"LFO 1", B_LFO, K_DIALS, {"LFO1_SHAPE", "LFO1_RATE", 0, 0}, {"SHAPE", "RATE", 0, 0}},
-    {"LFO 2", B_LFO, K_DIALS, {"LFO2_SHAPE", "LFO2_RATE", 0, 0}, {"SHAPE", "RATE", 0, 0}},
+    {"ENV 2 GOES TO", B_ENV, K_DIALS, {"VP_MD2", "VP_MA2", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
+    {"ENV 3 GOES TO", B_ENV, K_DIALS, {"VP_MD3", "VP_MA3", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
+    {"LFO 1", B_LFO, K_DIALS, {"LFO1_SHAPE", "LFO1_RATE", "VP_MD0", "VP_MA0"}, {"SHAPE", "RATE", "GOES TO", "AMOUNT"}},
+    {"LFO 2", B_LFO, K_DIALS, {"LFO2_SHAPE", "LFO2_RATE", "VP_MD1", "VP_MA1"}, {"SHAPE", "RATE", "GOES TO", "AMOUNT"}},
     {"MOD 1", B_LFO, K_DIALS, {"MX1_SRC", "MX1_DST", "MX1_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 2", B_LFO, K_DIALS, {"MX2_SRC", "MX2_DST", "MX2_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 3", B_LFO, K_DIALS, {"MX3_SRC", "MX3_DST", "MX3_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
@@ -63,17 +65,20 @@ static const wpage_t PAGES[] = {
     {"PATTERN 2", B_SEQ, K_DIALS, {"VP_PAT", "VP_TRANS", "VP_CLEAR", 0}, {"PATTERN", "TRANSPOSE", "CLEAR", 0}},
     {"PLAY SETUP", B_SEQ, K_DIALS, {"BPM", "ACCENT", "SLIDE", 0}, {"TEMPO", "ACCENT", "SLIDE TIME", 0}},
     {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", 0, 0}, {"SLOT", "WHAT", 0, 0}},
-    {"DISTORTION", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"TYPE", "DRIVE", "COMPRESS", "OUTPUT"}},
-    {"DELAY", B_FX, K_DIALS, {"DL_SEND", "DL_TIME", "DL_FDBK", "BPM"}, {"SEND", "TIME", "FEEDBACK", "TEMPO"}},
+    {"MASTER FX", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"DISTORT", "DRIVE", "COMPRESS", "OUTPUT"}},
+    {"SYNTH FX", B_FX, K_DIALS, {"SYN_DIST", "SYN_DRIVE", "DL_SEND", "RV_SEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
+    {"DRUM FX", B_FX, K_DIALS, {"DR_DIST", "DR_DRIVE", "DR_DLSEND", "DR_RVSEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
+    {"DELAY", B_FX, K_DIALS, {"DL_SEND", "DL_TIME", "DL_FDBK", "BPM"}, {"SYNTH SEND", "TIME", "FEEDBACK", "TEMPO"}},
     {"DELAY 2", B_FX, K_DIALS, {"DL_TONE", "DL_LEVEL", "DL_HPF", "DL_TYPE"}, {"TONE", "RETURN", "HI-PASS", "TYPE"}},
     {"TAPE", B_FX, K_DIALS, {"DL_WEAR", "DL_PING", 0, 0}, {"WEAR", "PING-PONG", 0, 0}},
-    {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_DECAY", "RV_TONE", "RV_LEVEL"}, {"SEND", "DECAY", "TONE", "RETURN"}},
+    {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_DECAY", "RV_TONE", "RV_LEVEL"}, {"SYNTH SEND", "DECAY", "TONE", "RETURN"}},
     {"REVERB 2", B_FX, K_DIALS, {"RV_HPF", 0, 0, 0}, {"HI-PASS", 0, 0, 0}},
     {"EQ", B_FX, K_DIALS, {"EQ_LOW", "EQ_MID", "EQ_HIGH", "EQ_ON"}, {"LOW", "MID", "HIGH", "EQ"}},
     {"EQ 2", B_FX, K_DIALS, {"EQ_LOWF", "EQ_MIDF", "EQ_Q", "EQ_HIGHF"}, {"LOW FREQ", "MID FREQ", "MID Q", "HIGH FREQ"}},
     {"ARP", B_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
     {"ARP 2", B_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
+    {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
 };
 #define NPAGE ((int)(sizeof PAGES / sizeof PAGES[0]))
@@ -88,11 +93,11 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
 /* the pattern's own settings are shown on dials too: "virtual" parameters after the synth's (ids P_COUNT ..), kept in the pattern */
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_END };
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR"};
-static const int8_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3"};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000};
 static int pmin(int id) { return id < P_COUNT ? wt_param_desc[id].min : VP_MIN[id - P_COUNT]; }
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -137,7 +142,7 @@ static const char *const E_FILT[6] = {"OFF", "LP12", "LP24", "HP12", "BP12", "NO
 static const char *const E_VMODE[3] = {"POLY", "MONO", "LEGATO"};
 static const char *const E_ONOFF[2] = {"OFF", "ON"};
 static const char *const E_SMP[5] = {"NONE", "CRACKLE", "AIR", "RUMBLE", "(EMPTY)"};
-static const char *const E_LFO[6] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "S&H", "SMOOTH"};
+static const char *const E_LFO[7] = {"SINE", "TRIANGLE", "SAW UP", "SQUARE", "S&H", "SMOOTH", "SAW DOWN"};
 static const char *const E_WARP[4] = {"OFF", "BEND", "SYNC", "MIRROR"};
 
 static const char *const E_CPU[3] = {"FULL", "AUTO", "SAVE"};
@@ -156,6 +161,8 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == VP_DIR) return E_DIR[v & 3];
     if (id == VP_WHAT) return E_WHAT[v > 4 ? 4 : v];
     if (id == VP_DRATE) return E_RATE[v & 3];
+    if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
+    if (id == P_SYN_DIST || id == P_DR_DIST) return wt_fx_dist_names[v & 7];
     if (id == VP_DCLEAR) return v ? "DONE" : "TURN >";
     if (id == P_DR_KIT) return E_KIT[v & 1];
     if (id == P_DR_SEQ || id == P_CORE2) return E_ONOFF[v & 1];
@@ -171,7 +178,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_F_TYPE) return E_FILT[v % 6];
     if (id == P_VOICEMODE) return E_VMODE[v % 3];
     if (id == P_NOI_SMP) return E_SMP[v > 4 ? 4 : v];
-    if (id == P_LFO(0, 0) || id == P_LFO(1, 0)) return E_LFO[v % 6];
+    if (id == P_LFO(0, 0) || id == P_LFO(1, 0)) return E_LFO[v % 7];
     if (id == P_OSC(0, O_WARPMODE) || id == P_OSC(1, O_WARPMODE)) return E_WARP[v & 3];
     if (id == P_OSC(0, O_ON) || id == P_OSC(1, O_ON) || id == P_SUB_ON || id == P_NOI_ON || id == P_FX0 + FX_DL_PING) return E_ONOFF[v & 1];
     if (id == P_FX0 + FX_DIST) return wt_fx_dist_names[v & 7];
@@ -209,6 +216,8 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     }
     if (id == P_EQ_Q) { fmt_int(b, v / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + v % 10); b[n] = 0; } return; }
     if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING) { fmt_pct(b, v); return; }
+    if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }
+    if (id == P_SYN_DRIVE || id == P_DR_DRIVE || id == P_DR_RVSEND || id == P_DR_DLSEND) { fmt_pct(b, v * 100 / 127); return; }
     if (id == VP_SLOT) { b[0] = 'U'; fmt_int(b + 1, v); return; }
     if (id == P_BPM || id >= P_COUNT) { if (id == VP_SWING) fmt_pct(b, v); else fmt_int(b, v); return; }
     if (id >= P_FX0 && id <= P_FX_DLSEND && wt_param_desc[id].max == 127) {      /* the effects' pots: percent */
@@ -224,6 +233,21 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
 
 static wt_pat_t *cur_pat(void) { return &synth.seq.pat[synth.seq.cur % WT_NPAT]; }
 
+/* the LFOs' and envelopes' own pages: where each one goes and how much, kept in the first matrix slot it is the source of */
+static const uint8_t MSRC[4] = {S_LFO1, S_LFO2, S_ENV2, S_ENV3};
+static int src_slot(int src, int create)
+{
+    int i;
+    for (i = 0; i < 8; i++) if (ui_p[P_MX(i, 0)] == src) return i;
+    if (!create) return -1;
+    for (i = 0; i < 8; i++) if (ui_p[P_MX(i, 0)] == 0 || ui_p[P_MX(i, 2)] == 0 || ui_p[P_MX(i, 1)] == 0) {
+        ui_p[P_MX(i, 0)] = (int16_t)src; ui_p[P_MX(i, 1)] = 0; ui_p[P_MX(i, 2)] = 0;
+        wq_put(WC_PARAM, (uint8_t)P_MX(i, 0), (int16_t)src); wq_put(WC_PARAM, (uint8_t)P_MX(i, 1), 0); wq_put(WC_PARAM, (uint8_t)P_MX(i, 2), 0);
+        return i;
+    }
+    return -1;
+}
+
 /* the pattern's settings into the mirror (a setting just changed here is left alone for a moment: the audio side confirms it later) */
 static void wui_vsync(void)
 {
@@ -236,6 +260,11 @@ static void wui_vsync(void)
     v[7] = (int16_t)(wui.slot + 1); v[8] = wui.what;
     { const wt_dpat_t *dp = &drums.pat[drums.cur % WT_NDPAT];
       v[9] = (int16_t)((drums.next != 255 ? drums.next : drums.cur) + 1); v[10] = dp->len; v[11] = dp->rate; v[12] = dp->swing; v[13] = (int16_t)(wui.dclear ? 1 : 0); }
+    for (i = 0; i < 4; i++) {                       /* where each LFO / envelope goes (the first matrix slot it is the source of) */
+        int sl = src_slot(MSRC[i], 0);
+        v[14 + i] = sl >= 0 ? ui_p[P_MX(sl, 1)] : 0;
+        v[18 + i] = sl >= 0 ? ui_p[P_MX(sl, 2)] : 0;
+    }
     for (i = 0; i < NVP; i++)
         if (fm1_ms - vp_t[i] > 250u && ui_p[P_COUNT + i] != v[i]) { ui_p[P_COUNT + i] = v[i]; wui.dirty = 1; }
 }
@@ -505,6 +534,17 @@ static void wui_vset(int id, int v)
     case VP_DIR: q->dir = (uint8_t)v; break;
     case VP_TRANS: q->trans = (uint8_t)(v + 24); break;
     case VP_PAT: wq_put(WC_QUEUE, (uint8_t)(v - 1), 0); wui.sp = 0; break;
+    case VP_MD0: case VP_MD1: case VP_MD2: case VP_MD3: {
+        int sl = src_slot(MSRC[id - VP_MD0], 1);
+        if (sl < 0) break;                          /* all eight matrix slots are in use */
+        ui_p[P_MX(sl, 1)] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)P_MX(sl, 1), (int16_t)v);
+        if (v && ui_p[P_MX(sl, 2)] == 0) { ui_p[P_MX(sl, 2)] = 500; wq_put(WC_PARAM, (uint8_t)P_MX(sl, 2), 500); }     /* a destination with nothing going to it would be silent */
+        break; }
+    case VP_MA0: case VP_MA1: case VP_MA2: case VP_MA3: {
+        int sl = src_slot(MSRC[id - VP_MA0], 0);
+        if (sl < 0) break;                          /* choose where it goes first */
+        ui_p[P_MX(sl, 2)] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)P_MX(sl, 2), (int16_t)v);
+        break; }
     case VP_DPAT: wq_put(WC_DQUEUE, (uint8_t)(v - 1), 0); wui.dsp = 0; break;
     case VP_DLEN: drums.pat[drums.cur % WT_NDPAT].len = (uint8_t)v; if (wui.dsp * 16 >= v) wui.dsp = (uint8_t)((v - 1) / 16); break;
     case VP_DRATE: drums.pat[drums.cur % WT_NDPAT].rate = (uint8_t)v; break;
@@ -536,6 +576,14 @@ static void wui_knob(int k, int32_t d)
     v = ui_p[id] + (int)d * step;
     if (v < pmin(id)) v = pmin(id);
     if (v > pmax(id)) v = pmax(id);
+    if (id == P_OSC(0, O_WTPOS) || id == P_OSC(1, O_WTPOS)) {   /* WT POS stops on each stored frame (a clean saw, square ...) when the knob passes it */
+        const wt_table_t *tb = &wtab[ui_p[id - O_WTPOS + O_TABLE] % WT_NTABLES];
+        int fi, old = ui_p[id];
+        for (fi = 0; fi < tb->nsrc && tb->nsrc > 1 && (v > old ? v - old : old - v) <= 3 * step; fi++) {        /* (a fast spin passes through) */
+            int fp = fi * 1000 / (tb->nsrc - 1);
+            if ((old < fp && v >= fp) || (old > fp && v <= fp)) { v = fp; break; }
+        }
+    }
     if (v == ui_p[id]) return;
     ui_p[id] = (int16_t)v;
     if (id >= P_COUNT) { vp_t[id - P_COUNT] = fm1_ms; wui_vset(id, v); }
@@ -559,35 +607,83 @@ static void wui_button(int btn)                 /* a button was pressed: its fir
 }
 
 /* ---- the step grid ---- */
+/* A note's length is the run of tie steps after it (SF_ON | SF_TIE, no note): the note sounds through all of them. */
+static int step_root(int i)                     /* the step whose note a tie step continues */
+{
+    wt_pat_t *q = cur_pat();
+    while (i > 0) { const wt_step_t *st = &q->step[i]; if (st->note[0] || !(st->flags & SF_TIE)) break; i--; }
+    return i;
+}
+static int step_len(int r)                      /* steps the note at r lasts: 1 + the ties after it */
+{
+    wt_pat_t *q = cur_pat();
+    int n = 1;
+    while (r + n < q->len && r + n < WT_NSTEP) { const wt_step_t *st = &q->step[r + n]; if ((st->flags & SF_TIE) && !st->note[0]) n++; else break; }
+    return n;
+}
+static void chain_apply(int r)                  /* the root's on / gate / velocity carried to its ties */
+{
+    wt_pat_t *q = cur_pat();
+    int n = step_len(r), k;
+    for (k = 1; k < n; k++) {
+        wt_step_t *t = &q->step[r + k];
+        t->flags = (uint8_t)(SF_TIE | (q->step[r].flags & SF_ON)); t->gate = q->step[r].gate; t->vel = q->step[r].vel; t->prob = q->step[r].prob;
+    }
+}
 static void step_press(int slot, uint32_t b)    /* a white key went down on the STEPS page */
 {
     int i = wui.sp * 16 + slot;
     wt_step_t *st;
     if (i >= WT_NSTEP) return;
+    i = step_root(i);                           /* a tie step is its note: holding it edits the whole note */
     st = &cur_pat()->step[i];
     wui.held = (int8_t)i; wui.held_used = 0;
     if (b & (1u << B_ENV)) { st->flags ^= SF_ACCENT; wui.held_used = 1; }                    /* ENV held: accent */
     else if (b & (1u << B_LFO)) { st->flags ^= SF_SLIDE; wui.held_used = 1; }                /* LFO held: slide */
     else if (!st->note[0] && !(st->flags & SF_TIE)) {                                          /* an empty step: on at once, with the last note */
         st->note[0] = wui.last_note; st->vel = 100; st->gate = 60; st->prob = 100; st->flags = SF_ON; wui.held_used = 1;
+        wq_put(WC_ON, st->note[0], st->vel); wui.keynote[slot_key[slot < 0 ? 0 : slot % 16]] = st->note[0];
     }
     wui.dirty = 1;
 }
 
 static void step_release(void)
 {
-    if (wui.held >= 0 && !wui.held_used) {      /* a tap on a step that had a note: switch it on / off */
+    if (wui.held >= 0 && !wui.held_used) {      /* a tap on a step that had a note: switch it (and its ties) on / off */
         wt_step_t *st = &cur_pat()->step[wui.held];
         st->flags ^= SF_ON;
+        chain_apply(wui.held);
     }
+    if (wui.held >= 0) { int k = slot_key[wui.held % 16]; if (wui.keynote[k]) { wq_put(WC_OFF, wui.keynote[k], 0); wui.keynote[k] = 0; } }
     wui.held = -1; wui.dirty = 1;
 }
 
-static void step_knob(int k, int32_t d)         /* a step is held: K1 note, K2 velocity, K3 gate, K4 chance */
+/* a step is held: K1 pitch, K2 velocity, K3 length (steps the note lasts), K4 gate (how much of its last step it sounds); with ARP held K4 is the chance */
+static void step_knob(int k, int32_t d)
 {
-    wt_step_t *st = &cur_pat()->step[wui.held];
-    int v;
+    wt_pat_t *q = cur_pat();
+    wt_step_t *st = &q->step[wui.held];
+    int v, n;
     wui.held_used = 1;
+    if (k == 2) {                               /* length: clockwise adds a step to the note, anticlockwise takes one off */
+        int dir = d > 0 ? 1 : -1, cnt = (int)(d > 0 ? d : -d);
+        while (cnt--) {
+            n = step_len(wui.held);
+            if (dir > 0) {
+                int j = wui.held + n;
+                wt_step_t *t;
+                if (j >= q->len || j >= WT_NSTEP) break;                                  /* the end of the pattern */
+                t = &q->step[j];
+                if (t->note[0] && (t->flags & SF_ON)) break;                              /* the next step has a note of its own: clear it first */
+                t->note[0] = t->note[1] = t->note[2] = t->note[3] = 0;
+            } else if (n <= 1) break;
+            else q->step[wui.held + n - 1].flags = 0;
+            if (dir > 0) q->step[wui.held + n].flags = SF_TIE;
+            chain_apply(wui.held);
+        }
+        wui.dirty = 1;
+        return;
+    }
     if (d > 1 || d < -1) d *= 2;
     if (k == 0) {
         v = (st->note[0] ? st->note[0] : wui.last_note) + (int)d;
@@ -595,8 +691,9 @@ static void step_knob(int k, int32_t d)         /* a step is held: K1 note, K2 v
         st->flags |= SF_ON; wui.last_note = st->note[0];
         wq_put(WC_ON, st->note[0], st->vel); wq_put(WC_OFF, st->note[0], 0);       /* a blip to hear it */
     } else if (k == 1) { v = st->vel + (int)d * 3; st->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v); }
-    else if (k == 2) { v = st->gate + (int)d * 5; st->gate = (uint8_t)(v < 5 ? 5 : v > 100 ? 100 : v); }
-    else { v = st->prob + (int)d * 5; st->prob = (uint8_t)(v < 5 ? 5 : v > 100 ? 100 : v); }
+    else if ((wui.bprev >> B_ARP) & 1u) { v = st->prob + (int)d * 5; st->prob = (uint8_t)(v < 5 ? 5 : v > 100 ? 100 : v); }
+    else { v = st->gate + (int)d * 5; st->gate = (uint8_t)(v < 5 ? 5 : v > 100 ? 100 : v); }
+    chain_apply(wui.held);
     wui.dirty = 1;
 }
 
@@ -721,8 +818,7 @@ static void wui_input(void)
         wt_step_t *st = &cur_pat()->step[wui.held];
         if (edge & (1u << B_ENV)) { st->flags ^= SF_ACCENT; wui.held_used = 1; wui.dirty = 1; }
         if (edge & (1u << B_LFO)) { st->flags ^= SF_SLIDE; wui.held_used = 1; wui.dirty = 1; }
-        if (edge & (1u << B_ARP)) { st->flags ^= SF_TIE | SF_ON; wui.held_used = 1; wui.dirty = 1; }
-        if (edge & (1u << B_SAVE)) { for (i = 0; i < 4; i++) st->note[i] = 0; st->flags = 0; st->vel = 100; st->gate = 60; st->prob = 100; wui.held_used = 1; wui.dirty = 1; }
+        if (edge & (1u << B_SAVE)) { int n = step_len(wui.held), kk; for (kk = 0; kk < n; kk++) { wt_step_t *c = &cur_pat()->step[wui.held + kk]; for (i = 0; i < 4; i++) c->note[i] = 0; c->flags = 0; c->vel = 100; c->gate = 60; c->prob = 100; } wui.held_used = 1; wui.dirty = 1; }
         if (edge & (1u << B_OCTUP)) { if (st->note[0] && st->note[0] + 12 <= 127) st->note[0] = (uint8_t)(st->note[0] + 12); wui.held_used = 1; wui.dirty = 1; edge &= ~(1u << B_OCTUP); }
         if (edge & (1u << B_OCTDN)) { if (st->note[0] > 12) st->note[0] = (uint8_t)(st->note[0] - 12); wui.held_used = 1; wui.dirty = 1; edge &= ~(1u << B_OCTDN); }
     }
@@ -812,9 +908,10 @@ static void wui_input(void)
                 for (j = 0; j < 16; j++) {
                     int si = wui.sp * 16 + j;
                     const wt_step_t *st = &q->step[si % WT_NSTEP];
-                    int on = si < q->len && (st->flags & SF_ON) && (st->note[0] || (st->flags & SF_TIE));
+                    int on = si < q->len && (st->flags & SF_ON) && st->note[0], tie = si < q->len && (st->flags & SF_ON) && (st->flags & SF_TIE) && !st->note[0];
                     if (si == pos) kd |= 1u << slot_key[j];             /* the step playing dips to dim (or shows dim if it is empty) */
                     else if (on) kl |= 1u << slot_key[j];
+                    else if (tie) kd |= 1u << slot_key[j];              /* a note held over this step: dim */
                 }
                 if (wui.held >= 0 && wui.held / 16 == wui.sp) kl |= 1u << slot_key[wui.held % 16];
                 if ((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) < 11) kd |= 1u << bslot_key[(synth.seq.next != 255 ? synth.seq.next : synth.seq.cur)];
@@ -974,7 +1071,11 @@ static void wui_steps(void)
             }
         }
         if (st->flags & SF_SLIDE) { cv_line(x + 4, y + 57, x + 26, y + 51, C_MODB); cv_line(x + 4, y + 58, x + 26, y + 52, C_MODB); }
-        if (st->flags & SF_TIE) cv_rect(x, y + 28, 4, 6, C_AMB);
+        {   int tie = (st->flags & SF_TIE) && !st->note[0];         /* a note held over several steps: one bar through them */
+            const wt_step_t *nx = &q->step[(i + 1) % WT_NSTEP];
+            int nxtie = i + 1 < len && (nx->flags & SF_TIE) && !nx->note[0] && (nx->flags & SF_ON);
+            if (tie || nxtie) cv_rect(tie ? x : x + 12, y + 26, (tie ? (nxtie ? 30 : 16) : 18), 10, C_AMB);
+        }
         if (st->prob < 100) cv_rect(x + 23, y + 10, 4, 4, C_MODB);
     }
     if (held >= 0) {                                    /* the held step's values */
@@ -984,10 +1085,10 @@ static void wui_steps(void)
         cv_text(6, 176, &FONT_S, b, C_HI);
         n = 44; cv_text(n, 176, &FONT_S, "VEL", C_GRAY); fmt_int(b, st->vel); cv_text(n + 30, 176, &FONT_S, b, C_HI);
         n = 100; cv_text(n, 176, &FONT_S, "GATE", C_GRAY); fmt_pct(b, st->gate); cv_text(n + 38, 176, &FONT_S, b, C_HI);
-        n = 172; cv_text(n, 176, &FONT_S, "CH", C_GRAY); fmt_pct(b, st->prob); cv_text(n + 22, 176, &FONT_S, b, C_HI);
-        cv_text(6, 194, &FONT_XS, "HOLD A STEP, PRESS A KEY: ITS PITCH", C_HI);
-        cv_text(6, 208, &FONT_XS, "K1 NOTE  K2 VEL  K3 GATE  K4 CHANCE", C_GRAY);
-        cv_text(6, 222, &FONT_XS, "ENV ACCENT  LFO SLIDE  ARP TIE  SAVE CLEAR", C_GRAY);
+        n = 172; cv_text(n, 176, &FONT_S, "LEN", C_GRAY); fmt_int(b, step_len(held)); cv_text(n + 30, 176, &FONT_S, b, C_HI);
+        cv_text(6, 194, &FONT_XS, "PRESS A KEY: THAT PITCH", C_HI);
+        cv_text(6, 208, &FONT_XS, "K1 PITCH  K2 VEL  K3 LENGTH  K4 GATE", C_GRAY);
+        cv_text(6, 222, &FONT_XS, "ENV ACCENT   LFO SLIDE   SAVE CLEAR", C_GRAY);
     } else if (wui.rec) {
         cv_text(6, 176, &FONT_S, "REC", RGB(255, 80, 70));
         cv_text(46, 176, &FONT_S, synth.seq.run ? "LIVE: KEYS WRITE THE NEAREST STEP" : "KEYS WRITE STEP BY STEP", C_HI);
@@ -1072,6 +1173,39 @@ static void wui_dsteps(void)
     } else cv_text(6, 214, &FONT_XS, wui.rec ? "REC: HIT THE PADS WHILE IT PLAYS" : "BLACK KEYS: PADS   WHITE KEYS: STEPS", C_GRAY);
 }
 
+/* the performance page: where the audio time goes (the shares are of the time the audio block takes, scaled to the CPU % shown) */
+static void wui_perf(void)
+{
+    static uint32_t acc[4], last_t, cpu_peak;
+    static int pct[4], lanes_shown;
+    char b[24];
+    int i, cpu = (int)plat_cpu_pct();
+    uint32_t tot = 0;
+    if (fm1_ms - last_t > 500u) {                           /* twice a second: what the synth timed since last time */
+        for (i = 0; i < 4; i++) { acc[i] = synth.prof[i]; synth.prof[i] = 0; tot += acc[i]; }
+        for (i = 0; i < 4; i++) pct[i] = tot ? (int)((uint64_t)acc[i] * cpu / tot) : 0;
+        { uint32_t pk = plat_cpu_peak_pct(); cpu_peak = pk > cpu_peak * 7 / 8 ? pk : cpu_peak * 7 / 8; }
+        lanes_shown = (int)synth.lane_budget;
+        last_t = fm1_ms;
+    }
+    {   static const char *const NM[4] = {"VOICES", "DRUMS (WAIT)", "EFFECTS + EQ", "CONTROL"};
+        for (i = 0; i < 4; i++) {
+            int y = 56 + i * 24, w = pct[i] * 120 / 100;
+            cv_text(6, y, &FONT_S, NM[i], C_GRAY);
+            cv_rect(120, y + 3, w > 110 ? 110 : w, 10, i == 0 ? C_AMB : C_DIM);
+            fmt_pct(b, pct[i]); cv_text(236 - text_w(&FONT_S, b), y, &FONT_S, b, C_HI);
+        }
+    }
+    fmt_pct(b, cpu); cv_text(6, 156, &FONT_M, "CPU", C_GRAY); cv_text(66, 156, &FONT_M, b, cpu >= 90 ? RGB(255, 90, 70) : C_HI);
+    fmt_pct(b, (int)cpu_peak); cv_text(134, 160, &FONT_S, "PEAK", C_GRAY); cv_text(180, 160, &FONT_S, b, C_HI);
+    fmt_int(b, synth.nact); cv_text(6, 190, &FONT_S, "VOICES", C_GRAY); cv_text(70, 190, &FONT_S, b, C_HI);
+    fmt_int(b, lanes_shown); { int n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, WT_NVOICES * 2 * WT_MAXUNI); }
+    cv_text(104, 190, &FONT_S, "LANES", C_GRAY); cv_text(150, 190, &FONT_S, b, C_HI);
+    cv_text(6, 214, &FONT_S, "2ND CORE", C_GRAY); cv_text(80, 214, &FONT_S, plat_cpu2_on() && ui_p[P_CORE2] ? "ON" : "OFF", C_HI);
+    cv_text(116, 214, &FONT_S, "MODE", C_GRAY); cv_text(160, 214, &FONT_S, E_CPU[ui_p[P_CPUMODE] % 3], C_HI);
+    wui.anim = 1;
+}
+
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -1091,6 +1225,7 @@ static void wui_content_page(void)
         cv_text(190, 26, &FONT_XS, "CPU", C_DIM); cv_text(212, 26, &FONT_XS, b, C_GRAY);
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
+    if (pg->kind == K_PERF) { wui_perf(); return; }
     if (pg->kind == K_DSTEPS) { wui_dsteps(); if (drums.run) wui.anim = 1; return; }
     if (pg->kind == K_DSOUND) { wui_dsound(); return; }
     if (pg->kind == K_OSC_A || pg->kind == K_OSC_B) {       /* the oscillator's own waveform on every one of its pages, its dials below */

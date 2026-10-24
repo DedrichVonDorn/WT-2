@@ -76,7 +76,7 @@ static void params_init(void)
             pd(P_ENV(i, f), nm, 0, 1000, f == E_DEC ? 500 : f == E_SUS ? (i == 0 ? 1000 : 0) : f == E_REL ? 300 : 0);
         }
     for (i = 0; i < 2; i++) {
-        mkname(nm, "LFO", i + 1, "_SHAPE"); pd(P_LFO(i, 0), nm, 0, 5, 0);
+        mkname(nm, "LFO", i + 1, "_SHAPE"); pd(P_LFO(i, 0), nm, 0, 6, 0);
         mkname(nm, "LFO", i + 1, "_RATE"); pd(P_LFO(i, 1), nm, 0, 1000, 400);
     }
     for (i = 0; i < 4; i++) { mkname(nm, "MACRO", i + 1, ""); pd(P_MAC0 + i, nm, 0, 1000, 0); }
@@ -96,6 +96,8 @@ static void params_init(void)
         pd(P_EQ_MID, "EQ_MID", -120, 120, 0); pd(P_EQ_MIDF, "EQ_MIDF", 200, 8000, 1000); pd(P_EQ_Q, "EQ_Q", 3, 40, 10);
         pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", 2000, 12000, 6000);
         pd(P_DR_KIT, "DR_KIT", 0, 1, 0); pd(P_DR_LEVEL, "DR_LEVEL", 0, 1000, 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_CORE2, "CORE2", 0, 1, 1);
+        pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40); pd(P_DR_DIST, "DR_DIST", 0, 7, 0); pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
+        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -171,14 +173,14 @@ static inline int32_t rd(const int16_t *p, int sh, uint32_t ph, int cubic)
     uint32_t mask = (1u << sh) - 1u, i = ph >> (32 - sh), fr = (ph << sh) >> 16;
     int32_t y0 = p[i], y1 = p[(i + 1) & mask];
     if (!cubic) return y0 + (((y1 - y0) * (int32_t)(fr >> 1)) >> 15);
-    {
-        int64_t ym = p[(i - 1) & mask], y2 = p[(i + 2) & mask], x = fr, t;
-        t = (3 * (y0 - y1) + y2 - ym) * x >> 16;
+    {   /* Catmull-Rom in 32 bits (the fraction in Q10: every product stays under 2^30): the 64-bit version cost three 64-bit multiplies per read */
+        int32_t ym = p[(i - 1) & mask], y2 = p[(i + 2) & mask], x = (int32_t)(fr >> 6), t;
+        t = ((3 * (y0 - y1) + y2 - ym) * x) >> 10;
         t += 2 * ym - 5 * y0 + 4 * y1 - y2;
-        t = t * x >> 16;
+        t = (t * x) >> 10;
         t += y1 - ym;
-        t = t * x >> 16;
-        return (int32_t)(y0 + (t >> 1));
+        t = (t * x) >> 10;
+        return y0 + (t >> 1);
     }
 }
 
@@ -600,6 +602,7 @@ static void lfo_block(wt_synth_t *s)
         case 1: out = t < 32768 ? t * 2 - 32768 : 98303 - t * 2; break;
         case 2: out = t - 32768; break;
         case 3: out = t < 32768 ? 32767 : -32767; break;
+        case 6: out = 32767 - t; break;                 /* SAW DOWN (case 2, SAW UP, keeps its number: patches use it) */
         case 4: out = (int32_t)(s->lfo_rnd[i][1] >> 17) - 16384; out *= 2; break;
         default: {
             int32_t a = (int32_t)(s->lfo_rnd[i][0] >> 17) * 2 - 32768, b = (int32_t)(s->lfo_rnd[i][1] >> 17) * 2 - 32768;
@@ -690,12 +693,16 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
         f0 = (int32_t)(fp >> 16);
         v->o[o].ff = (int32_t)(fp & 0xFFFF);
         if (f0 >= t->nframes - 1) { f0 = t->nframes - 1; v->o[o].ff = 0; }
+        if (v->o[o].ff < 256) v->o[o].ff = 0;                      /* within 0.4 % of a frame: that frame (one read instead of two per lane) */
+        else if (v->o[o].ff > 65536 - 256 && f0 < t->nframes - 1) { f0++; v->o[o].ff = 0; }
         f1 = f0 + 1 < t->nframes ? f0 + 1 : f0;
         if (use2) {
             fp = (int64_t)wtpos * (t2->nframes - 1) * 65536 / 1000;
             g0 = (int32_t)(fp >> 16);
             v->o[o].ff2 = (int32_t)(fp & 0xFFFF);
             if (g0 >= t2->nframes - 1) { g0 = t2->nframes - 1; v->o[o].ff2 = 0; }
+            if (v->o[o].ff2 < 256) v->o[o].ff2 = 0;
+            else if (v->o[o].ff2 > 65536 - 256 && g0 < t2->nframes - 1) { g0++; v->o[o].ff2 = 0; }
             g1 = g0 + 1 < t2->nframes ? g0 + 1 : g0;
         }
         for (u = 0; u < n; u++) {
@@ -898,17 +905,33 @@ void wt_synth_load(wt_synth_t *s, uint32_t pct)
     if (s->lane_budget < 16) s->lane_budget = 16;
 }
 
+/* a source's own distortion: the master's characters and drive curve, applied before the source joins the mix. x is in the effects units (1.0 = the master stage's nominal level) */
+static void sdist_prep(wt_sdist_t *d, int type, int pot)
+{
+    int16_t key = (int16_t)(type * 128 + pot);
+    if (key == d->key && d->sh.k > 0.0f) return;
+    d->key = key;
+    d9_shape_prep(&d->sh, x0x_pot_exp[WT_EXP_DRIVE][pot], type - 1);
+}
+static inline float sdist_one(const wt_sdist_t *d, float x, float *st) { return d9_shape(&d->sh, x * d->sh.k, st) * 0.7f; }
+
+uint32_t (*wt_clock)(void);
+#define TICK() (wt_clock ? wt_clock() : 0u)
+
 static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 {
     wt_drums_t *D = s->dr;
     int b, i, k, started = 0;
+    uint32_t t0, t1;
     if (D) started = wt_drums_chunk_start(s, n);                 /* the drums, on the other core if there is one, while the voices render here */
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         memset(accL, 0, WT_CTL * sizeof(int32_t)); memset(accR, 0, WT_CTL * sizeof(int32_t));
+        t0 = TICK();
         wt_seq_block(s);
         wt_arp_block(s);
         lfo_block(s);
+        t1 = TICK(); s->prof[3] += t1 - t0;
         s->nact = 0;
         for (k = 0; k < WT_NVOICES; k++) s->nact += s->v[k].active != 0;
         for (k = 0; k < WT_NVOICES; k++) {
@@ -918,26 +941,46 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             voice_render(s, v, accL, accR);
             s->cpu_samples += WT_CTL;
         }
+        s->prof[0] += TICK() - t1;
     }
+    t0 = TICK();
     if (D) wt_drums_chunk_finish(s, started);
+    t1 = TICK(); s->prof[1] += t1 - t0;
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         float dr[WT_CTL], dd[WT_CTL];
         int dact = D && D->active;
-        if (dact) {                                              /* the drums into the mix: their level, and their sends in the effects' units */
-            float lv = (float)s->p[P_DR_LEVEL] * (16384.0f / 1000.0f), ls = (float)s->p[P_DR_LEVEL] * (2.0f / 1000.0f);
+        if (s->p[P_SYN_DIST]) {                                  /* the synth's own distortion, before the drums join */
+            wt_sdist_t *sd = &s->sdist[0];
+            sdist_prep(sd, s->p[P_SYN_DIST], s->p[P_SYN_DRIVE]);
             for (i = 0; i < WT_CTL; i++) {
-                accL[i] += (int32_t)(D->L[b + i] * lv);
-                accR[i] += (int32_t)(D->R[b + i] * lv);
-                dr[i] = D->rev[b + i] * ls; dd[i] = D->dly[b + i] * ls;
+                float l = sdist_one(sd, (float)accL[i] * (1.0f / 8192.0f), sd->st[0]) * 8192.0f, r = sdist_one(sd, (float)accR[i] * (1.0f / 8192.0f), sd->st[1]) * 8192.0f;
+                accL[i] = (int32_t)(l > 1.0e8f ? 1.0e8f : l < -1.0e8f ? -1.0e8f : l);
+                accR[i] = (int32_t)(r > 1.0e8f ? 1.0e8f : r < -1.0e8f ? -1.0e8f : r);
             }
         }
+        if (dact) {                                              /* the drums into the mix: their level, and their sends in the effects' units */
+            float lv = (float)s->p[P_DR_LEVEL] * (16384.0f / 1000.0f), ls = (float)s->p[P_DR_LEVEL] * (2.0f / 1000.0f);
+            float rs = ls * (float)s->p[P_DR_RVSEND] * (1.0f / 127.0f), ds = ls * (float)s->p[P_DR_DLSEND] * (1.0f / 127.0f);   /* the drums' own sends */
+            wt_sdist_t *sd = &s->sdist[1];
+            int dd_on = s->p[P_DR_DIST] != 0;
+            if (dd_on) sdist_prep(sd, s->p[P_DR_DIST], s->p[P_DR_DRIVE]);
+            for (i = 0; i < WT_CTL; i++) {
+                float l = D->L[b + i], r = D->R[b + i];
+                if (dd_on) { l = sdist_one(sd, l, sd->st[0]); r = sdist_one(sd, r, sd->st[1]); }     /* the drums' own distortion */
+                accL[i] += (int32_t)(l * lv);
+                accR[i] += (int32_t)(r * lv);
+                dr[i] = D->rev[b + i] * rs; dd[i] = D->dly[b + i] * ds;
+            }
+        }
+        t0 = TICK();
         fx_block(s, accL, accR, dact ? dr : 0, dact ? dd : 0);
         eq_block(s, accL, accR);
         for (i = 0; i < WT_CTL; i++) {
             out[2 * (b + i)] = (int16_t)limiter((int32_t)(((int64_t)accL[i] * g) >> 15));
             out[2 * (b + i) + 1] = (int16_t)limiter((int32_t)(((int64_t)accR[i] * g) >> 15));
         }
+        s->prof[2] += TICK() - t0;
     }
 }
 

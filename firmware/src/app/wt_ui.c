@@ -646,14 +646,14 @@ static void step_release(void)
     wui.held = -1; wui.dirty = 1;
 }
 
-/* a step is held: K1 pitch, K2 velocity, K3 length (steps the note lasts), K4 gate (how much of its last step it sounds); with ARP held K4 is the chance */
+/* a step is held: K1 pitch, K2 velocity, K3 gate (how much of its last step it sounds; with ARP held, the chance), K4 length (steps the note lasts) */
 static void step_knob(int k, int32_t d)
 {
     wt_pat_t *q = cur_pat();
     wt_step_t *st = &q->step[wui.held];
     int v;
     wui.held_used = 1;
-    if (k == 2) {                               /* length: clockwise longer, anticlockwise shorter (1..16 steps) */
+    if (k == 3) {                               /* length: clockwise longer, anticlockwise shorter (1..16 steps) */
         int L = step_len(wui.held) + (d > 0 ? 1 : -1) * (int)(d > 0 ? d : -d);
         L = L < 1 ? 1 : L > 16 ? 16 : L;
         st->flags = (uint8_t)((st->flags & 15) | ((L - 1) << 4));
@@ -1104,7 +1104,7 @@ static void wui_steps(void)
         n = 100; cv_text(n, 176, &FONT_S, "GATE", C_GRAY); fmt_pct(b, st->gate); cv_text(n + 38, 176, &FONT_S, b, C_HI);
         n = 172; cv_text(n, 176, &FONT_S, "LEN", C_GRAY); fmt_int(b, step_len(held)); cv_text(n + 30, 176, &FONT_S, b, C_HI);
         cv_text(6, 194, &FONT_XS, "PRESS A KEY: THAT PITCH", C_HI);
-        cv_text(6, 208, &FONT_XS, "K1 PITCH  K2 VEL  K3 LENGTH  K4 GATE", C_GRAY);
+        cv_text(6, 208, &FONT_XS, "K1 PITCH  K2 VEL  K3 GATE  K4 LENGTH", C_GRAY);
         cv_text(6, 222, &FONT_XS, "ENV ACCENT   LFO SLIDE   SAVE CLEAR", C_GRAY);
     } else if (wui.rec) {
         cv_text(6, 176, &FONT_S, "REC", RGB(255, 80, 70));

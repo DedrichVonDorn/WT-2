@@ -580,11 +580,11 @@ int main(int argc, char **argv)
         for (k = 0; k < 5; k++) turn(EN_K1, 1);
         { int n0 = cur_pat()->step[2].note[0]; for (k = 0; k < 3; k++) turn(EN_K1, -1); CHECK(cur_pat()->step[2].note[0] == n0 - 3, "K1 pitch"); }
         turn(EN_K2, -1); CHECK(cur_pat()->step[2].vel < 100, "K2 velocity");
-        turn(EN_K3, 1); turn(EN_K3, 1); turn(EN_K3, 1);                                 /* three steps longer */
+        turn(EN_K4, 1); turn(EN_K4, 1); turn(EN_K4, 1);                                 /* three steps longer */
         CHECK(step_len(2) == 4 && ((cur_pat()->step[2].flags >> 4) & 15) == 3, "length %d (want 4)", step_len(2));
         CHECK(!(cur_pat()->step[3].flags & SF_ON) && !cur_pat()->step[3].note[0], "a long note must not write anything into the steps after it");
-        turn(EN_K3, -1); CHECK(step_len(2) == 3, "length down: %d", step_len(2));
-        turn(EN_K4, 1); CHECK(cur_pat()->step[2].gate > 60, "K4 gate");
+        turn(EN_K4, -1); CHECK(step_len(2) == 3, "length down: %d", step_len(2));
+        turn(EN_K3, 1); CHECK(cur_pat()->step[2].gate > 60, "K4 gate");
         snap("steps_long_note");
         sim_keys = 0; frame();
         /* poly: steps 4 and 5 have notes of their own while note 3 rings over them: nothing cuts it */

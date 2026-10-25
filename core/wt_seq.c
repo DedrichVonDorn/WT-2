@@ -23,7 +23,7 @@ void wt_seq_clear(wt_pat_t *p)
         st->note[0] = st->note[1] = st->note[2] = st->note[3] = 0;
         st->vel = 100; st->gate = 60; st->flags = 0; st->prob = 100;
     }
-    p->len = 16; p->rate = SR_16; p->swing = 50; p->dir = SD_FWD; p->trans = 24;
+    p->len = 16; p->rate = SR_16; p->swing = 50; p->dir = SD_FWD; p->trans = 24; p->rsv[0] = p->rsv[1] = p->rsv[2] = 0;
 }
 
 void wt_seq_init(wt_seq_t *q)
@@ -102,11 +102,19 @@ static int held_count(const wt_seq_t *q)
 }
 
 /* the step that follows pos is a tie (the note before it is then held through the boundary, as on a 303); only forward and reverse know their next step */
-static int next_is_tie(const wt_pat_t *p, int pos, int len)
+/* the part of the pattern that plays: all of it, or the one bar set to loop (rsv[0] = its first step, rsv[1] = its length; 0 = all) */
+static void loop_range(const wt_pat_t *p, int len, int *lo, int *n)
+{
+    int ls = p->rsv[0], ll = p->rsv[1];
+    if (ll == 0 || ls >= len) { *lo = 0; *n = len; return; }
+    *lo = ls; *n = ll > len - ls ? len - ls : ll;
+}
+
+static int next_is_tie(const wt_pat_t *p, int pos, int lo, int hi)
 {
     int n;
-    if (p->dir == SD_FWD) n = pos + 1 >= len ? 0 : pos + 1;
-    else if (p->dir == SD_REV) n = pos - 1 < 0 ? len - 1 : pos - 1;
+    if (p->dir == SD_FWD) n = pos + 1 >= hi ? lo : pos + 1;
+    else if (p->dir == SD_REV) n = pos - 1 < lo ? hi - 1 : pos - 1;
     else return 0;
     return (p->step[n % WT_NSTEP].flags & (SF_ON | SF_TIE)) == (SF_ON | SF_TIE);
 }
@@ -116,29 +124,36 @@ static void fire_step(wt_synth_t *s)
     wt_seq_t *q = &s->seq;
     const wt_pat_t *p;
     const wt_step_t *st;
-    int len, wrapped = 0, i, played = 0, nnotes = 0, trans, hold_on;
+    int len, lo, nn, hi, wrapped = 0, i, played = 0, nnotes = 0, trans, hold_on;
     int32_t step_samples, gate_samples, dur_samples;
     /* 1. the next step */
     p = &q->pat[q->cur % WT_NPAT];
     len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
+    loop_range(p, len, &lo, &nn);
+    hi = lo + nn;
     if (q->pos < 0) {
-        q->pos = (int16_t)(p->dir == SD_REV ? len - 1 : 0);
+        q->pos = (int16_t)(p->dir == SD_REV ? hi - 1 : lo);
         q->pp = p->dir == SD_REV ? -1 : 1;
     } else {
         int pos = q->pos;
         switch (p->dir) {
-        case SD_REV: pos--; if (pos < 0) { pos = len - 1; wrapped = 1; } break;
+        case SD_REV: pos--; if (pos < lo || pos >= hi) { pos = hi - 1; wrapped = 1; } break;
         case SD_PING:
             pos += q->pp;
-            if (pos >= len) { pos = len > 1 ? len - 2 : 0; q->pp = -1; wrapped = 1; }
-            else if (pos < 0) { pos = len > 1 ? 1 : 0; q->pp = 1; wrapped = 1; }
+            if (pos >= hi) { pos = nn > 1 ? hi - 2 : lo; q->pp = -1; wrapped = 1; }
+            else if (pos < lo) { pos = nn > 1 ? lo + 1 : lo; q->pp = 1; wrapped = 1; }
             break;
-        case SD_RAND: pos = (int)(seq_rand(q) % (uint32_t)len); wrapped = (q->n % (uint32_t)len) == 0; break;
-        default: pos++; if (pos >= len) { pos = 0; wrapped = 1; }
+        case SD_RAND: pos = lo + (int)(seq_rand(q) % (uint32_t)nn); wrapped = (q->n % (uint32_t)nn) == 0; break;
+        default: pos++; if (pos >= hi || pos < lo) { pos = lo; wrapped = 1; }
         }
         q->pos = (int16_t)pos;
     }
-    if (wrapped && q->next != 255) { q->cur = q->next; q->next = 255; p = &q->pat[q->cur % WT_NPAT]; if (q->pos >= p->len) q->pos = 0; }
+    if (wrapped && q->next != 255) {
+        q->cur = q->next; q->next = 255; p = &q->pat[q->cur % WT_NPAT];
+        len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
+        loop_range(p, len, &lo, &nn); hi = lo + nn;
+        q->pos = (int16_t)(p->dir == SD_REV ? hi - 1 : lo);                    /* the queued pattern starts at the start of its loop */
+    }
     st = &p->step[q->pos % WT_NSTEP];
     q->len_q8 = step_len_q8(s, p, q->n);                           /* how long until the next step fires: this step's length */
     step_samples = (int32_t)(q->len_q8 >> 8);
@@ -152,7 +167,7 @@ static void fire_step(wt_synth_t *s)
         }
     }
     trans = (int)p->trans - 24;
-    hold_on = (st->flags & SF_SLIDE) || next_is_tie(p, q->pos, len);          /* held until the next step starts */
+    hold_on = (st->flags & SF_SLIDE) || next_is_tie(p, q->pos, lo, hi);          /* held until the next step starts */
     /* 2. what this step does */
     for (i = 0; i < 4; i++) nnotes += st->note[i] != 0;
     if ((st->flags & SF_ON) && st->prob < 100 && (int)(seq_rand(q) % 100u) >= (int)st->prob) { nnotes = 0; }   /* the dice: a rest */
@@ -625,4 +640,54 @@ static void clk_msg(wt_synth_t *s, uint32_t st)
         wt_seq_play(s, 0);
         if (s->dr) wt_drums_play(s, 0);
     }
+}
+
+/* ============================================================ pattern editing: double, halve, remove bars, loop a bar (a bar is 16 steps) */
+int wt_pat_double(wt_pat_t *p)                 /* the length doubled (up to 64 steps), the notes copied into the new half; the new length, or 0 when it is already at the most */
+{
+    int len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len, nl, i;
+    if (len >= WT_NSTEP) return 0;
+    nl = len * 2 > WT_NSTEP ? WT_NSTEP : len * 2;
+    for (i = len; i < nl; i++) p->step[i] = p->step[i - len];
+    p->len = (uint8_t)nl;
+    p->rsv[0] = p->rsv[1] = 0;                                    /* a loop of the old length would no longer fit */
+    return nl;
+}
+
+int wt_pat_halve(wt_pat_t *p, int keep_second) /* half the length (at least 1 step): the first half stays, or the second half moves to the start; the new length */
+{
+    int len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len, h = len / 2, i;
+    if (h < 1) h = 1;
+    if (keep_second) for (i = 0; i < h; i++) p->step[i] = p->step[len - h + i];
+    for (i = h; i < WT_NSTEP; i++) { wt_step_t *st = &p->step[i]; int k; for (k = 0; k < 4; k++) st->note[k] = 0; st->vel = 100; st->gate = 60; st->flags = 0; st->prob = 100; }
+    p->len = (uint8_t)h;
+    p->rsv[0] = p->rsv[1] = 0;
+    return h;
+}
+
+int wt_pat_remove(wt_pat_t *p, int from_bar, int nbars)   /* take nbars bars out starting at from_bar (1 = the first); what follows moves up; the new length, or 0 if it would leave nothing */
+{
+    int len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len, s = (from_bar - 1) * 16, c = nbars * 16, i;
+    if (from_bar < 1 || nbars < 1 || s >= len) return 0;
+    if (c > len - s) c = len - s;
+    if (len - c < 1) return 0;
+    for (i = s; i + c < len; i++) p->step[i] = p->step[i + c];
+    for (i = len - c; i < len; i++) { wt_step_t *st = &p->step[i]; int k; for (k = 0; k < 4; k++) st->note[k] = 0; st->vel = 100; st->gate = 60; st->flags = 0; st->prob = 100; }
+    p->len = (uint8_t)(len - c);
+    p->rsv[0] = p->rsv[1] = 0;
+    return len - c;
+}
+
+int wt_pat_loop(wt_pat_t *p, int bar)          /* loop just this bar (1..4) of the pattern, or all of it (0); 1 if the bar exists */
+{
+    int len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len, s;
+    if (bar <= 0) { p->rsv[0] = p->rsv[1] = 0; return 1; }
+    s = (bar - 1) * 16;
+    if (s >= len) return 0;
+    p->rsv[0] = (uint8_t)s; p->rsv[1] = (uint8_t)(len - s < 16 ? len - s : 16);
+    return 1;
+}
+int wt_pat_loop_bar(const wt_pat_t *p)         /* the bar being looped (1..4), 0 = all */
+{
+    return p->rsv[1] ? p->rsv[0] / 16 + 1 : 0;
 }

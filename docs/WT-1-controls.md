@@ -14,8 +14,8 @@ Hold a page button and the white keys light: each one is a shortcut to a page of
 | **FX** | MASTER FX | SYNTH FX | DRUM FX | SIDECHAIN | DELAY | REVERB | EQ |
 | **ENV** | AMP ENV | ENV 2 | ENV 3 | ENV 2 GOES TO | | | |
 | **LFO** | LFO 1 | LFO 2 | MOD 1 | | | | |
-| **HOME** | PERFORM | MIXER | DRUMS | DRUM KIT | SOUND 1 | DRUM GENERATE | |
-| **SEQ** | STEPS | PATTERN | GENERATE | PLAY SETUP | | | |
+| **HOME** | PERFORM | MIXER | DRUMS | DRUM KIT | SOUND 1 | DRUM GENERATE | DRUM LENGTH |
+| **SEQ** | STEPS | PATTERN | PATTERN LENGTH | REMOVE BARS | GENERATE | PLAY SETUP | |
 | **GLOBAL** | VOICE | LEVELS | SCALE | MIDI | SYNC | PERFORMANCE | |
 
 Pressing EDIT five times also gets to the FILTER (it comes right after OSC A's four pages).
@@ -61,6 +61,20 @@ Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH
 Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time with the tempo (set on PLAY SETUP). Pages: ARP (on, mode, rate, octaves) and ARP 2 (gate, swing, latch). With ARP on, the keys feed the arpeggiator; the step sequencer is unaffected. The EQ pages follow the reverb pages on the FX button.
 
 ![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)
+
+## Pattern length: double, halve, loop a bar, remove bars (up to 4 bars = 64 steps)
+
+A bar is 16 steps and a pattern is at most 4 bars (64 steps), for the synth sequencer and for the drums. On **SEQ > PATTERN LENGTH** (synth) or **HOME > DRUM LENGTH** (drums):
+
+- **K1 DOUBLE:** turn clockwise to double the length (1 bar to 2, 2 to 4) **and copy the notes** into the new half, so the pattern repeats across the longer length. At 64 steps it says it is already the most.
+- **K2 HALVE:** turn clockwise to cut the pattern in half and **keep the first half**, anticlockwise to keep the **second half** (it moves to the start).
+- **K3 LOOP BAR:** play just one bar of the pattern over and over (OFF, or BAR 1 to 4), for example to isolate bar 3 of a 4 bar loop. Nothing is deleted: the other bars wait, greyed out on the grid, and OFF plays everything again. The grid shows LOOPING BAR n. (Doubling, halving or removing bars switches the loop off.)
+
+On **SEQ > REMOVE BARS** (or **HOME > DRUM REMOVE BARS**): **K1 FROM BAR** (1-4), **K2 HOW MANY** (1-3), then turn **K3 REMOVE** clockwise: those bars are taken out and what follows moves up, so "start at bar 1 and remove 2 bars" of a 4 bar pattern leaves bars 3 and 4 as a 2 bar pattern. It will not remove everything. There is no undo, so SAVE first if you want the old version.
+
+![length](screens/page_PATTERN_LENGTH.png) ![remove](screens/remove_bars.png) ![loop](screens/steps_loop_bar3.png)
+
+The web editor has the same: Double, Halve (keep 1st / keep 2nd), Loop (all, bar 1-4) and Remove (from bar, count) under the step grids of the Sequencer and the Drums panels.
 
 ## Sync: slaving the sequencers to a MIDI clock (GLOBAL, SYNC page)
 
@@ -165,6 +179,26 @@ The drum grid: 11 tracks x 16 steps (see Drums below).
 | K2 | LEVEL | Output level of this oscillator (it can be 0 and still modulate the other one with FM / PD). |
 | K3 | WITH PLAY | ON: the drum sequencer starts and stops with PLAY. OFF: only the synth sequencer follows PLAY. |
 | K4 | PATTERN | Which of the 16 patterns is edited / plays (changes at the end of the playing pattern). |
+
+#### DRUM LENGTH
+
+![DRUM LENGTH](screens/page_DRUM_LENGTH.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DOUBLE |  |
+| K2 | HALVE |  |
+| K3 | LOOP BAR |  |
+
+#### DRUM REMOVE BARS
+
+![DRUM REMOVE BARS](screens/page_DRUM_REMOVE_BARS.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | FROM BAR |  |
+| K2 | HOW MANY |  |
+| K3 | REMOVE |  |
 
 #### DRUM PATTERN
 
@@ -591,6 +625,26 @@ The step grid (see below).
 | K2 | RANGE |  |
 | K3 | SPICE |  |
 | K4 | ROLL |  |
+
+#### PATTERN LENGTH
+
+![PATTERN LENGTH](screens/page_PATTERN_LENGTH.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DOUBLE |  |
+| K2 | HALVE |  |
+| K3 | LOOP BAR |  |
+
+#### REMOVE BARS
+
+![REMOVE BARS](screens/page_REMOVE_BARS.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | FROM BAR |  |
+| K2 | HOW MANY |  |
+| K3 | REMOVE |  |
 
 #### PATTERN 2
 

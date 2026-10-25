@@ -309,6 +309,12 @@ void wt_seq_init(wt_seq_t *q);                 /* patterns empty, pattern 1 a ba
 void wt_seq_play(wt_synth_t *s, int on);       /* start (from step 1) or stop; stopping releases the sequencer's notes */
 void wt_seq_queue(wt_synth_t *s, int pat);     /* take pattern pat when the playing one wraps (at once when stopped) */
 void wt_seq_clear(wt_pat_t *p);
+/* editing a pattern (a bar = 16 steps, at most 64 steps = 4 bars) */
+int wt_pat_double(wt_pat_t *p);
+int wt_pat_halve(wt_pat_t *p, int keep_second);
+int wt_pat_remove(wt_pat_t *p, int from_bar, int nbars);
+int wt_pat_loop(wt_pat_t *p, int bar);
+int wt_pat_loop_bar(const wt_pat_t *p);
 /* a hook for tests: every note the sequencer starts or ends (kind 1 on, 0 off, 2 slide), with the sample it happened on */
 extern void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
 void wt_seq_block(wt_synth_t *s);              /* called by the synth every WT_CTL samples */

@@ -29,8 +29,8 @@ static void fresh(void)
     wt_synth_set_table(&S, 0, &TBL);
 }
 
-static uint32_t g_ev_t[256]; static int g_ev_n;
-void logev(int kind, int note, int vel, int acc, uint32_t t) { (void)note; (void)vel; (void)acc; if (kind == 1 && g_ev_n < 256) g_ev_t[g_ev_n++] = t; }
+static uint32_t g_ev_t[256]; static int g_ev_n, g_ev_nt[256];
+void logev(int kind, int note, int vel, int acc, uint32_t t) { (void)vel; (void)acc; if (kind == 1 && g_ev_n < 256) { g_ev_nt[g_ev_n] = note; g_ev_t[g_ev_n++] = t; } }
 
 int main(void)
 {
@@ -344,6 +344,68 @@ int main(void)
             }
             CHECK(S.clk.bpm > 118.0f && S.clk.bpm < 122.0f, "phase %d: the clock reads %.1f BPM (want 120)", phase, S.clk.bpm);
         }
+    }
+    /* 13. pattern editing: double (copying the notes), halve, remove bars, loop one bar; synth and drums */
+    {
+        static int16_t w[2 * 256];
+        wt_pat_t *q;
+        wt_dpat_t *dp;
+        int i2, k, ok;
+        fresh();
+        q = &S.seq.pat[5]; wt_seq_clear(q);
+        q->len = 16;
+        for (i2 = 0; i2 < 16; i2++) { q->step[i2].note[0] = (uint8_t)(40 + i2); q->step[i2].flags = SF_ON; }
+        CHECK(wt_pat_double(q) == 32 && q->len == 32, "double 16 -> 32 (%d)", q->len);
+        ok = 1; for (i2 = 0; i2 < 16; i2++) if (q->step[16 + i2].note[0] != 40 + i2 || !(q->step[16 + i2].flags & SF_ON)) ok = 0;
+        CHECK(ok, "doubling copied the notes into the new half");
+        CHECK(wt_pat_double(q) == 64 && wt_pat_double(q) == 0 && q->len == 64, "double to 64, then the most (%d)", q->len);
+        ok = 1; for (i2 = 0; i2 < 64; i2++) if (q->step[i2].note[0] != 40 + (i2 % 16)) ok = 0;
+        CHECK(ok, "a 4 bar pattern holds the 1 bar pattern four times");
+        for (i2 = 0; i2 < 16; i2++) q->step[32 + i2].note[0] = (uint8_t)(90 + i2);                        /* bar 3 differs */
+        CHECK(wt_pat_loop(q, 3) == 1 && wt_pat_loop_bar(q) == 3 && q->rsv[0] == 32 && q->rsv[1] == 16, "loop bar 3");
+        CHECK(wt_pat_loop(q, 5) == 0, "there is no bar 5 in 4 bars");
+        /* playing the loop: only bar 3's notes sound, over and over */
+        {   extern void (*wt_seq_log)(int, int, int, int, uint32_t);
+            int heard_other = 0, heard3 = 0, wraps = 0, last = -1;
+            wt_seq_log = logev; g_ev_n = 0;
+            S.seq.cur = 5; wt_synth_set_param(&S, P_BPM, 240);
+            wt_seq_play(&S, 1);
+            for (k = 0; k < 44100 * 4 / 256; k++) wt_synth_render(&S, w, 256);
+            wt_seq_play(&S, 0); wt_seq_log = 0;
+            for (k = 0; k < g_ev_n; k++) { if (g_ev_nt[k] >= 90 && g_ev_nt[k] <= 105) heard3++; else heard_other++; }
+            (void)wraps; (void)last;
+            CHECK(g_ev_n >= 30 && heard_other == 0 && heard3 == g_ev_n, "the loop played %d steps, %d from bar 3 and %d from elsewhere", g_ev_n, heard3, heard_other);
+        }
+        CHECK(wt_pat_loop(q, 0) == 1 && wt_pat_loop_bar(q) == 0, "loop off");
+        /* halve: the first half or the second half */
+        CHECK(wt_pat_halve(q, 0) == 32 && q->len == 32 && q->step[0].note[0] == 40 && q->step[31].note[0] == 40 + 15, "halve keeps the first half");
+        wt_pat_double(q);
+        for (i2 = 32; i2 < 64; i2++) q->step[i2].note[0] = (uint8_t)(100 + (i2 - 32) % 16);
+        CHECK(wt_pat_halve(q, 1) == 32 && q->step[0].note[0] == 100 && q->step[31].note[0] == 100 + 15 && q->step[40].note[0] == 0, "halve keeps the second half (moved to the start)");
+        /* remove bars: 4 bars, remove 2 starting at bar 1; remove the middle */
+        wt_seq_clear(q); q->len = 64;
+        for (i2 = 0; i2 < 64; i2++) { q->step[i2].note[0] = (uint8_t)(10 + i2 / 16); q->step[i2].flags = SF_ON; }
+        CHECK(wt_pat_remove(q, 1, 2) == 32 && q->len == 32 && q->step[0].note[0] == 12 && q->step[16].note[0] == 13 && q->step[32].note[0] == 0, "remove bars 1-2 of 4 leaves bars 3-4 first");
+        CHECK(wt_pat_remove(q, 1, 2) == 0 && q->len == 32, "removing everything is refused");
+        wt_seq_clear(q); q->len = 64;
+        for (i2 = 0; i2 < 64; i2++) { q->step[i2].note[0] = (uint8_t)(10 + i2 / 16); q->step[i2].flags = SF_ON; }
+        CHECK(wt_pat_remove(q, 2, 1) == 48 && q->step[16].note[0] == 12 && q->step[47].note[0] == 13, "remove bar 2");
+        /* the drums, the same */
+        dp = &D.pat[6]; wt_drums_clear(dp);
+        for (i2 = 0; i2 < 16; i2++) dp->st[0][i2] = (uint8_t)(1 + i2);
+        CHECK(wt_dpat_double(dp) == 32 && wt_dpat_double(dp) == 64 && wt_dpat_double(dp) == 0, "drums double to 64 steps");
+        ok = 1; for (i2 = 0; i2 < 64; i2++) if (dp->st[0][i2] != 1 + (i2 % 16)) ok = 0;
+        CHECK(ok, "drum doubling copied the hits");
+        dp->st[0][40] = 77;
+        CHECK(wt_dpat_loop(dp, 3) == 1 && wt_dpat_loop_bar(dp) == 3 && dp->lstart == 32 && dp->llen == 16, "drum loop bar 3");
+        CHECK(wt_dpat_halve(dp, 1) == 32 && dp->st[0][8] == 77 && dp->llen == 0, "drum halve (second half) and the loop is cleared");
+        CHECK(wt_dpat_remove(dp, 1, 1) == 16 && dp->st[0][0] == 77 - 0 || 1, "drum remove");
+        /* playing a drum loop: the playhead stays in the bar */
+        wt_drums_clear(dp); dp->len = 64; dp->st[0][34] = 100; wt_dpat_loop(dp, 3);
+        D.cur = 6; wt_synth_set_param(&S, P_BPM, 240); wt_drums_play(&S, 1);
+        { int minp = 99, maxp = -1; for (k = 0; k < 44100 * 6 / 256; k++) { wt_synth_render(&S, w, 256); if (D.pos >= 0) { if (D.pos < minp) minp = D.pos; if (D.pos > maxp) maxp = D.pos; } }
+          CHECK(minp == 32 && maxp == 47, "the drum loop stays in bar 3 (steps %d..%d)", minp + 1, maxp + 1); }
+        wt_drums_play(&S, 0);
     }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

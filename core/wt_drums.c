@@ -23,7 +23,7 @@ void wt_drums_clear(wt_dpat_t *p)
 {
     int t, i;
     for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) p->st[t][i] = 0;
-    p->len = 16; p->rate = SR_16; p->swing = 50; p->rsv = 0;
+    p->len = 16; p->rate = SR_16; p->swing = 50; p->lstart = p->llen = 0; p->rsv[0] = p->rsv[1] = p->rsv[2] = 0;
 }
 
 void wt_drums_init(wt_drums_t *D)
@@ -109,12 +109,20 @@ static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
         D->acc_q8 += s->blk_inc[b & 15];
         while (D->acc_q8 >= D->len_q8 && D->len_q8 && guard--) {
             const wt_dpat_t *p = &D->pat[D->cur % WT_NDPAT];
-            int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len;
+            int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len, lo = 0, hi = len;
             D->acc_q8 -= D->len_q8;
-            if (D->pos < 0) D->pos = 0;
+            if (p->llen && p->lstart < len) { lo = p->lstart; hi = lo + p->llen > len ? len : lo + p->llen; }       /* looping one bar */
+            if (D->pos < 0) D->pos = (int16_t)lo;
             else {
                 int pos = D->pos + 1;
-                if (pos >= len) { pos = 0; if (D->next != 255) { D->cur = D->next; D->next = 255; p = &D->pat[D->cur % WT_NDPAT]; } }
+                if (pos >= hi || pos < lo) {
+                    pos = lo;
+                    if (D->next != 255) {
+                        D->cur = D->next; D->next = 255; p = &D->pat[D->cur % WT_NDPAT];
+                        len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len;
+                        pos = (p->llen && p->lstart < len) ? p->lstart : 0;
+                    }
+                }
                 D->pos = (int16_t)pos;
             }
             for (t = 0; t < WT_DTRACKS; t++)
@@ -227,3 +235,47 @@ void wt_drums_generate(wt_synth_t *s, int pat, int style, int density)
     }
     #undef DRND
 }
+
+/* ---- editing a drum pattern: the same as the synth's (wt_seq.c) ---- */
+static void dp_clear_step(wt_dpat_t *p, int i) { int t; for (t = 0; t < WT_DTRACKS; t++) p->st[t][i] = 0; }
+static void dp_move(wt_dpat_t *p, int to, int from) { int t; for (t = 0; t < WT_DTRACKS; t++) p->st[t][to] = p->st[t][from]; }
+
+int wt_dpat_double(wt_dpat_t *p)
+{
+    int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len, nl, i;
+    if (len >= WT_DSTEPS) return 0;
+    nl = len * 2 > WT_DSTEPS ? WT_DSTEPS : len * 2;
+    for (i = len; i < nl; i++) dp_move(p, i, i - len);
+    p->len = (uint8_t)nl; p->lstart = p->llen = 0;
+    return nl;
+}
+int wt_dpat_halve(wt_dpat_t *p, int keep_second)
+{
+    int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len, h = len / 2, i;
+    if (h < 1) h = 1;
+    if (keep_second) for (i = 0; i < h; i++) dp_move(p, i, len - h + i);
+    for (i = h; i < WT_DSTEPS; i++) dp_clear_step(p, i);
+    p->len = (uint8_t)h; p->lstart = p->llen = 0;
+    return h;
+}
+int wt_dpat_remove(wt_dpat_t *p, int from_bar, int nbars)
+{
+    int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len, s = (from_bar - 1) * 16, c = nbars * 16, i;
+    if (from_bar < 1 || nbars < 1 || s >= len) return 0;
+    if (c > len - s) c = len - s;
+    if (len - c < 1) return 0;
+    for (i = s; i + c < len; i++) dp_move(p, i, i + c);
+    for (i = len - c; i < len; i++) dp_clear_step(p, i);
+    p->len = (uint8_t)(len - c); p->lstart = p->llen = 0;
+    return len - c;
+}
+int wt_dpat_loop(wt_dpat_t *p, int bar)
+{
+    int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len, s;
+    if (bar <= 0) { p->lstart = p->llen = 0; return 1; }
+    s = (bar - 1) * 16;
+    if (s >= len) return 0;
+    p->lstart = (uint8_t)s; p->llen = (uint8_t)(len - s < 16 ? len - s : 16);
+    return 1;
+}
+int wt_dpat_loop_bar(const wt_dpat_t *p) { return p->llen ? p->lstart / 16 + 1 : 0; }

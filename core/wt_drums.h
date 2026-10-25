@@ -8,12 +8,13 @@
 #include "drums/drum808.h"
 
 #define WT_DTRACKS 11
-#define WT_DSTEPS 32
+#define WT_DSTEPS 64
 #define WT_NDPAT 8
 #define DS_ACCENT 0x80                  /* a drum step: 0 = off, 1..127 = velocity, + DS_ACCENT = accented */
 typedef struct {
     uint8_t st[WT_DTRACKS][WT_DSTEPS];
-    uint8_t len, rate, swing, rsv;      /* 1..32; SR_*; 50..75 */
+    uint8_t len, rate, swing;           /* 1..64; SR_*; 50..75 */
+    uint8_t lstart, llen, rsv[3];       /* the bar being looped: its first step and length (llen 0 = the whole pattern) */
 } wt_dpat_t;
 
 struct wt_drums {
@@ -44,6 +45,11 @@ void wt_drums_generate(wt_synth_t *s, int pat, int style, int density);   /* sty
 void wt_drums_panic(wt_synth_t *s);                       /* stop the sequencer and drop the queued hits */
 void wt_drums_queue(wt_synth_t *s, int pat);
 void wt_drums_clear(wt_dpat_t *p);
+int wt_dpat_double(wt_dpat_t *p);               /* the same edits as the synth patterns (wt_pat_*): a bar is 16 steps, 4 bars at most */
+int wt_dpat_halve(wt_dpat_t *p, int keep_second);
+int wt_dpat_remove(wt_dpat_t *p, int from_bar, int nbars);
+int wt_dpat_loop(wt_dpat_t *p, int bar);
+int wt_dpat_loop_bar(const wt_dpat_t *p);
 const char *wt_drums_track_name(int kit, int track);
 /* the engine's pots of a track in the kit, as the screen shows them */
 int wt_drums_nparams(int kit, int track);

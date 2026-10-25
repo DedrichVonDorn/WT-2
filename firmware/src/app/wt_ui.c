@@ -26,6 +26,8 @@ static const wpage_t PAGES[] = {
     {"MIXER", B_HOME, K_MIXER, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUM KIT", B_HOME, K_DIALS, {"DR_KIT", "DR_LEVEL", "DR_SEQ", "VP_DPAT"}, {"KIT", "LEVEL", "WITH PLAY", "PATTERN"}},
+    {"DRUM LENGTH", B_HOME, K_DIALS, {"VP_LDBL", "VP_LHALF", "VP_LLOOP", 0}, {"DOUBLE", "HALVE", "LOOP BAR", 0}},
+    {"DRUM REMOVE BARS", B_HOME, K_DIALS, {"VP_RFROM", "VP_RCNT", "VP_RGO", 0}, {"FROM BAR", "HOW MANY", "REMOVE", 0}},
     {"DRUM PATTERN", B_HOME, K_DIALS, {"VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR"}, {"LENGTH", "RATE", "SWING", "CLEAR"}},
     {"DRUM GENERATE", B_HOME, K_DIALS, {"VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", 0}, {"STYLE", "EXTRAS", "ROLL", 0}},
     {"SOUND 1", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
@@ -67,6 +69,8 @@ static const wpage_t PAGES[] = {
     {"STEPS", B_SEQ, K_STEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"PATTERN", B_SEQ, K_DIALS, {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR"}, {"LENGTH", "RATE", "SWING", "DIRECTION"}},
     {"GENERATE", B_SEQ, K_DIALS, {"VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL"}, {"DENSITY", "RANGE", "SPICE", "ROLL"}},
+    {"PATTERN LENGTH", B_SEQ, K_DIALS, {"VP_LDBL", "VP_LHALF", "VP_LLOOP", 0}, {"DOUBLE", "HALVE", "LOOP BAR", 0}},
+    {"REMOVE BARS", B_SEQ, K_DIALS, {"VP_RFROM", "VP_RCNT", "VP_RGO", 0}, {"FROM BAR", "HOW MANY", "REMOVE", 0}},
     {"PATTERN 2", B_SEQ, K_DIALS, {"VP_PAT", "VP_TRANS", "VP_CLEAR", 0}, {"PATTERN", "TRANSPOSE", "CLEAR", 0}},
     {"PLAY SETUP", B_SEQ, K_DIALS, {"BPM", "ACCENT", "SLIDE", 0}, {"TEMPO", "ACCENT", "SLIDE TIME", 0}},
     {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", 0, 0}, {"SLOT", "WHAT", 0, 0}},
@@ -102,11 +106,11 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
 /* the pattern's own settings are shown on dials too: "virtual" parameters after the synth's (ids P_COUNT ..), kept in the pattern */
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_END };
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL"};
-static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO"};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1};
 static int pmin(int id) { return id < P_COUNT ? wt_param_desc[id].min : VP_MIN[id - P_COUNT]; }
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -127,6 +131,7 @@ static struct {
     uint8_t dirty, anim, rec, sp;               /* sp: the 16-step page of the step grid */
     int8_t held;                                /* the step key held on the STEPS page, -1 none */
     uint8_t held_used, last_note, rec_pos, clear_msg;
+    uint8_t rfrom, rcnt, opf;                                                      /* the remove-bars settings; flashes of the edit dials (bit 0 double, 1 first half, 2 second half, 3 remove) */
     uint8_t gdens, grange, gspice, groll, dgstyle, dgdens, dgroll;     /* the generators' settings and the "rolled" flashes */
     int8_t navbtn; uint8_t nav_used; uint32_t nav_t;                  /* a page button being held: its keys jump to its pages */
     uint8_t dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
@@ -180,6 +185,12 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == VP_DRATE) return E_RATE[v & 3];
     if (id == VP_GROLL || id == VP_DGROLL) return v ? "ROLLED" : "TURN >";
     if (id == VP_DGSTYLE) return E_DGS[v > 2 ? 2 : v];
+    if (id == VP_LDBL) return v ? "DOUBLED" : "TURN >";
+    if (id == VP_LHALF) return v > 0 ? "1ST HALF" : v < 0 ? "2ND HALF" : "< TURN >";
+    if (id == VP_RGO) return v ? "REMOVED" : "TURN >";
+    if (id == VP_LLOOP) { static char lb[8]; if (!v) return "OFF"; lb[0] = 'B'; lb[1] = 'A'; lb[2] = 'R'; lb[3] = ' '; lb[4] = (char)('0' + v); lb[5] = 0; return lb; }
+    if (id == VP_RFROM) { static char rb[8]; rb[0] = 'B'; rb[1] = 'A'; rb[2] = 'R'; rb[3] = ' '; rb[4] = (char)('0' + v); rb[5] = 0; return rb; }
+    if (id == VP_RCNT) { static char cb[10]; cb[0] = (char)('0' + v); cb[1] = ' '; cb[2] = 'B'; cb[3] = 'A'; cb[4] = 'R'; cb[5] = v > 1 ? 'S' : 0; cb[6] = 0; return cb; }
     if (id == P_SCALE) return wt_scale_names[v % WT_NSCALES];
     if (id == P_MIDI_CH) return v ? 0 : "ALL";
     if (id == P_MIDI_DRCH || id == P_MIDI_OUTCH) return v ? 0 : "OFF";
@@ -259,6 +270,16 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
 
 static int ui_snap(int n) { n = n < 0 ? 0 : n > 127 ? 127 : n; return ui_p[P_SCALE] ? wt_scale_snap(ui_p[P_SCALE], ui_p[P_ROOT], n) : n; }      /* a pitch, held to the scale when scale mode is on */
 static wt_pat_t *cur_pat(void) { return &synth.seq.pat[synth.seq.cur % WT_NPAT]; }
+static int ops_on_drums(void) { const char *t = PAGES[wui.page].title; return t[0] == 'D' && t[1] == 'R' && t[2] == 'U'; }       /* the length / remove pages of the DRUM group edit the drum pattern, the others the synth's */
+static void ui_toast(const char *a, const char *b) { str_cpy(wui.toast, a, 23); str_cpy(wui.toast2, b, 23); wui.toast_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1; }
+static void ui_toast_len(const char *a, int len)
+{
+    char b[24];
+    int n;
+    fmt_int(b, len); n = (int)str_len(b);
+    b[n++] = ' '; b[n++] = 'S'; b[n++] = 'T'; b[n++] = 'E'; b[n++] = 'P'; b[n++] = 'S'; b[n] = 0;
+    ui_toast(a, b);
+}
 
 /* the LFOs' and envelopes' own pages: where each one goes and how much, kept in the first matrix slot it is the source of */
 static const uint8_t MSRC[4] = {S_LFO1, S_LFO2, S_ENV2, S_ENV3};
@@ -288,6 +309,11 @@ static void wui_vsync(void)
     { const wt_dpat_t *dp = &drums.pat[drums.cur % WT_NDPAT];
       v[9] = (int16_t)((drums.next != 255 ? drums.next : drums.cur) + 1); v[10] = dp->len; v[11] = dp->rate; v[12] = dp->swing; v[13] = (int16_t)(wui.dclear ? 1 : 0); }
     v[22] = wui.gdens; v[23] = wui.grange; v[24] = wui.gspice; v[25] = (int16_t)(wui.groll ? 1 : 0); v[26] = wui.dgstyle; v[27] = wui.dgdens; v[28] = (int16_t)(wui.dgroll ? 1 : 0);
+    {   int dr = ops_on_drums();                    /* the pattern edit pages: the loop bar of whichever pattern they edit, their own settings, the flashes */
+        v[29] = (int16_t)(wui.opf & 1); v[30] = (int16_t)((wui.opf & 2) ? 1 : (wui.opf & 4) ? -1 : 0);
+        v[31] = (int16_t)(dr ? wt_dpat_loop_bar(&drums.pat[drums.cur % WT_NDPAT]) : wt_pat_loop_bar(cur_pat()));
+        v[32] = wui.rfrom; v[33] = wui.rcnt; v[34] = (int16_t)((wui.opf & 8) ? 1 : 0);
+    }
     for (i = 0; i < 4; i++) {                       /* where each LFO / envelope goes (the first matrix slot it is the source of) */
         int sl = src_slot(MSRC[i], 0);
         v[14 + i] = sl >= 0 ? ui_p[P_MX(sl, 1)] : 0;
@@ -430,16 +456,32 @@ static int pat_load(void)                       /* the saved patterns into the s
 static const uint8_t SETUP_ID[] = {P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
 #define NSETUP ((int)sizeof SETUP_ID)
 static int dr_npots(void) { int n = 0, k, t; for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) n += wt_drums_nparams(k, t); return n; }
+/* the drums: the kits' pots, the setup, then each pattern as its non-empty hits only (a 64-step pattern is 704 bytes dense, most of it zeros) */
+#define WTD2_MAGIC 0x32445457u                  /* "WTD2" */
 static int drums_save(void)
 {
     st_head_t *h = (st_head_t *)sbuf;
-    uint8_t *q = sbuf + sizeof *h;
-    int k, t, i, n;
-    if (sizeof *h + sizeof drums.pat + (uint32_t)dr_npots() > PLAT_STORE_MAX) return -1;
-    h->magic = WTD_MAGIC; h->nparams = (uint16_t)dr_npots(); h->n = WT_NDPAT;
-    bcopy_(q, drums.pat, sizeof drums.pat); q += sizeof drums.pat;
+    uint8_t *q = sbuf + sizeof *h, *end = sbuf + PLAT_STORE_MAX;
+    int k, t, i, n, pi;
+    if (sizeof *h + (uint32_t)dr_npots() + NSETUP + WT_NDPAT * 8u > PLAT_STORE_MAX) return -1;
+    h->magic = WTD2_MAGIC; h->nparams = (uint16_t)dr_npots(); h->n = WT_NDPAT;
     for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) *q++ = (uint8_t)dmir[k][t][i]; }
-    for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];                              /* the setup: MIDI channels, USB audio, scale */
+    for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];                              /* the setup: MIDI channels, USB audio, scale, clock */
+    for (pi = 0; pi < WT_NDPAT; pi++) {
+        const wt_dpat_t *pp = &drums.pat[pi];
+        uint8_t *cnt;
+        int nh = 0;
+        if (q + 8 > end) return -2;
+        *q++ = pp->len; *q++ = pp->rate; *q++ = pp->swing; *q++ = pp->lstart; *q++ = pp->llen;
+        cnt = q; q += 2;
+        for (t = 0; t < WT_DTRACKS; t++)
+            for (i = 0; i < WT_DSTEPS; i++)
+                if (pp->st[t][i]) {
+                    if (q + 3 > end) return -2;                                                 /* too many hits for one store object */
+                    *q++ = (uint8_t)t; *q++ = (uint8_t)i; *q++ = pp->st[t][i]; nh++;
+                }
+        cnt[0] = (uint8_t)nh; cnt[1] = (uint8_t)(nh >> 8);
+    }
     return plat_store_save(OBJ_SET, sbuf, (uint32_t)(q - sbuf));
 }
 static void dmir_init(void)
@@ -449,16 +491,41 @@ static void dmir_init(void)
 }
 static int drums_load(void)                     /* before the audio runs */
 {
-    int got = plat_store_load(OBJ_SET, sbuf, sizeof sbuf), k, t, i, n;
+    int got = plat_store_load(OBJ_SET, sbuf, sizeof sbuf), k, t, i, n, pi;
     const st_head_t *h = (const st_head_t *)sbuf;
-    const uint8_t *q = sbuf + sizeof *h;
-    int base = (int)(sizeof *h + sizeof drums.pat + (uint32_t)dr_npots());
-    if (got < (int)(sizeof *h + sizeof drums.pat) || h->magic != WTD_MAGIC || h->n != WT_NDPAT || h->nparams != dr_npots() ||
-        (got != base && got != base + NSETUP && got != base + NSETUP - 2)) return 0;             /* (older saves have no setup block, or one without the clock) */
-    bcopy_(drums.pat, q, sizeof drums.pat); q += sizeof drums.pat;
-    for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) { wt_drums_set(&drums, k, t, i, *q); dmir[k][t][i] = (int8_t)*q; q++; } }
-    if (got >= base + NSETUP - 2) for (i = 0; i < NSETUP && q < sbuf + got; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
-    return 1;
+    const uint8_t *q = sbuf + sizeof *h, *end = sbuf + (got > 0 ? got : 0);
+    if (got < (int)sizeof *h || h->n != WT_NDPAT || h->nparams != dr_npots()) return 0;
+    if (h->magic == WTD2_MAGIC) {
+        if (q + dr_npots() + NSETUP - 2 > end) return 0;
+        for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) { wt_drums_set(&drums, k, t, i, *q); dmir[k][t][i] = (int8_t)*q; q++; } }
+        for (i = 0; i < NSETUP; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
+        for (pi = 0; pi < WT_NDPAT; pi++) {
+            wt_dpat_t *pp = &drums.pat[pi];
+            int nh;
+            if (q + 7 > end) return 1;
+            wt_drums_clear(pp);
+            pp->len = q[0]; pp->rate = q[1]; pp->swing = q[2]; pp->lstart = q[3]; pp->llen = q[4]; nh = q[5] | q[6] << 8; q += 7;
+            if (pp->len < 1 || pp->len > WT_DSTEPS) pp->len = 16;
+            for (i = 0; i < nh && q + 3 <= end; i++, q += 3)
+                if (q[0] < WT_DTRACKS && q[1] < WT_DSTEPS) pp->st[q[0]][q[1]] = q[2];
+        }
+        return 1;
+    }
+    if (h->magic == WTD_MAGIC) {                /* the older save: 32-step patterns, all of them, then the pots and the setup */
+        int base = (int)(sizeof *h + WT_NDPAT * 356u + (uint32_t)dr_npots());
+        if (got != base && got != base + NSETUP && got != base + NSETUP - 2) return 0;
+        for (pi = 0; pi < WT_NDPAT; pi++) {
+            wt_dpat_t *pp = &drums.pat[pi];
+            wt_drums_clear(pp);
+            for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < 32; i++) pp->st[t][i] = q[t * 32 + i];
+            pp->len = q[352]; pp->rate = q[353]; pp->swing = q[354];
+            q += 356;
+        }
+        for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) { wt_drums_set(&drums, k, t, i, *q); dmir[k][t][i] = (int8_t)*q; q++; } }
+        for (i = 0; i < NSETUP && q < end; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
+        return 1;
+    }
+    return 0;
 }
 
 static void wui_load_patch(int n)
@@ -542,7 +609,7 @@ static void wui_init(void)
     wui_sync();
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
-    wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1;
+    wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1; wui.rfrom = 1; wui.rcnt = 1;
 }
 
 /* ---- modulation by hand ---- */
@@ -595,6 +662,29 @@ static void wui_vset(int id, int v)
     case VP_GSPICE: wui.gspice = (uint8_t)v; break;
     case VP_GROLL: if (v) { wt_seq_generate(&synth, synth.seq.cur, wui.gdens, wui.grange, wui.gspice); wui.groll = 1; wui.clear_t = fm1_ms; } break;
     case VP_DGSTYLE: wui.dgstyle = (uint8_t)v; break;
+    case VP_LDBL: case VP_LHALF: case VP_RGO: {
+        int dr = ops_on_drums(), r = 0, len;
+        if (!v) break;
+        if (id == VP_LDBL) {
+            r = dr ? wt_dpat_double(&drums.pat[drums.cur % WT_NDPAT]) : wt_pat_double(cur_pat());
+            if (r) { wui.opf |= 1; ui_toast_len("DOUBLED", r); } else ui_toast("ALREADY AT THE MOST", "64 STEPS, 4 BARS");
+        } else if (id == VP_LHALF) {
+            r = dr ? wt_dpat_halve(&drums.pat[drums.cur % WT_NDPAT], v < 0) : wt_pat_halve(cur_pat(), v < 0);
+            wui.opf |= (uint8_t)(v < 0 ? 4 : 2); ui_toast_len(v < 0 ? "KEPT THE 2ND HALF" : "KEPT THE 1ST HALF", r);
+        } else {
+            r = dr ? wt_dpat_remove(&drums.pat[drums.cur % WT_NDPAT], wui.rfrom, wui.rcnt) : wt_pat_remove(cur_pat(), wui.rfrom, wui.rcnt);
+            if (r) { wui.opf |= 8; ui_toast_len("BARS REMOVED", r); } else ui_toast("NOTHING REMOVED", "THAT BAR IS NOT THERE");
+        }
+        len = dr ? drums.pat[drums.cur % WT_NDPAT].len : cur_pat()->len;
+        if (dr) { if (wui.dsp * 16 >= len) wui.dsp = (uint8_t)((len - 1) / 16); } else if (wui.sp * 16 >= len) wui.sp = (uint8_t)((len - 1) / 16);
+        wui.clear_t = fm1_ms;
+        break; }
+    case VP_LLOOP: {
+        int ok = ops_on_drums() ? wt_dpat_loop(&drums.pat[drums.cur % WT_NDPAT], v) : wt_pat_loop(cur_pat(), v);
+        if (!ok) ui_toast("NO SUCH BAR", "THE PATTERN IS SHORTER");
+        break; }
+    case VP_RFROM: wui.rfrom = (uint8_t)v; break;
+    case VP_RCNT: wui.rcnt = (uint8_t)v; break;
     case VP_DGDENS: wui.dgdens = (uint8_t)v; break;
     case VP_DGROLL: if (v) { wt_drums_generate(&synth, drums.cur, wui.dgstyle, wui.dgdens); wui.dgroll = 1; wui.clear_t = fm1_ms; } break;
     case VP_MD0: case VP_MD1: case VP_MD2: case VP_MD3: {
@@ -634,6 +724,11 @@ static void wui_knob(int k, int32_t d)
     if (PAGES[wui.page].kind == K_MIXER) { mixer_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_DSTEPS) { dsteps_knob(k, d); return; }
     if (id < 0) return;
+    if (id == VP_LDBL || id == VP_LHALF || id == VP_RGO) {      /* the pattern edit dials act on every turn (clockwise; HALVE: either way, picking the half to keep) */
+        if (id == VP_LHALF) wui_vset(id, d > 0 ? 1 : -1); else if (d > 0) wui_vset(id, 1);
+        wui.dirty = 1;
+        return;
+    }
     if (wui.sel_down && (dest_of[id] || !on_mod_page())) { wui.sel_used = 1; wui_mod_knob(id, d); return; }
     span = pmax(id) - pmin(id);
     step = span >= 200 ? span / 100 : 1;
@@ -664,8 +759,8 @@ static const struct { int8_t btn; const char *name; const char *t[8]; } NAV[] = 
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
     {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
     {B_LFO, "LFO", {"LFO 1", "LFO 1 GOES TO", "LFO 2", "LFO 2 GOES TO", "MOD 1", 0, 0, 0}},
-    {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", 0, 0}},
-    {B_SEQ, "SEQ", {"STEPS", "PATTERN", "GENERATE", "PLAY SETUP", 0, 0, 0, 0}},
+    {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", "DRUM LENGTH", "DRUM REMOVE BARS"}},
+    {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
 };
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
@@ -1060,7 +1155,7 @@ static void wui_input(void)
     if (wui.msg && fm1_ms - wui.msg_t > 3000u) { wui.msg = 0; wui.dirty = 1; }
     if (wui.clear_msg && fm1_ms - wui.clear_t > 700u) { wui.clear_msg = 0; wui.dirty = 1; }
     if (wui.dclear && fm1_ms - wui.clear_t > 700u) { wui.dclear = 0; wui.dirty = 1; }
-    if ((wui.groll || wui.dgroll) && fm1_ms - wui.clear_t > 700u) { wui.groll = wui.dgroll = 0; wui.dirty = 1; }
+    if ((wui.groll || wui.dgroll || wui.opf) && fm1_ms - wui.clear_t > 700u) { wui.groll = wui.dgroll = 0; wui.opf = 0; wui.dirty = 1; }
     {   uint16_t hit = drums.last_hit;               /* tracks that sounded: their label flashes for a moment */
         int t, any = 0;
         drums.last_hit = 0;
@@ -1227,9 +1322,10 @@ static void wui_steps(void)
     for (j = 0; j < 16; j++) {
         int i = wui.sp * 16 + j, x = (j & 7) * 30, y = 44 + (j >> 3) * 64;
         const wt_step_t *st = &q->step[i % WT_NSTEP];
-        int in = i < len, on = in && (st->flags & SF_ON) && (st->note[0] || (st->flags & SF_TIE));
+        int in = i < len, outside = in && q->rsv[1] && (i < q->rsv[0] || i >= q->rsv[0] + q->rsv[1]);          /* outside the bar being looped: it does not play */
+        int on = in && !outside && (st->flags & SF_ON) && (st->note[0] || (st->flags & SF_TIE));
         uint16_t edge = !in ? C_LINE : i == pos ? C_MODB : i == held ? C_WHITE : on ? C_DIM : C_LINE;
-        cv_rect(x + 1, y, 28, 62, !in ? RGB(14, 14, 18) : on ? RGB(30, 30, 38) : RGB(20, 20, 26));
+        cv_rect(x + 1, y, 28, 62, !in || outside ? RGB(14, 14, 18) : on ? RGB(30, 30, 38) : RGB(20, 20, 26));
         cv_rect(x + 1, y, 28, 1, edge); cv_rect(x + 1, y + 61, 28, 1, edge); cv_rect(x + 1, y, 1, 62, edge); cv_rect(x + 28, y, 1, 62, edge);
         if (i == pos || i == held) { cv_rect(x + 2, y + 1, 26, 1, edge); cv_rect(x + 2, y + 60, 26, 1, edge); }
         if (in && step_covered(i)) cv_rect(x + 1, y + 57, 30, 4, C_AMB);                          /* ... and through the steps it lasts over */
@@ -1273,7 +1369,8 @@ static void wui_steps(void)
         cv_text(6, 176, &FONT_S, "PATTERN", C_GRAY); cv_text(76, 176, &FONT_S, b, C_HI);
         cv_text(100, 176, &FONT_S, "LEN", C_GRAY); fmt_int(b, len); cv_text(132, 176, &FONT_S, b, C_HI);
         cv_text(160, 176, &FONT_S, "BPM", C_GRAY); fmt_int(b, ui_p[P_BPM]); cv_text(194, 176, &FONT_S, b, C_HI);
-        cv_text(6, 200, &FONT_XS, "TAP A STEP  HOLD IT AND TURN K1-K4", C_GRAY);
+        if (q->rsv[1]) { fmt_int(b, wt_pat_loop_bar(q)); cv_text(6, 200, &FONT_XS, "LOOPING BAR", C_AMB); cv_text(80, 200, &FONT_XS, b, C_HI); cv_text(98, 200, &FONT_XS, "OF THE PATTERN", C_GRAY); }
+        else cv_text(6, 200, &FONT_XS, "TAP A STEP  HOLD IT AND TURN K1-K4", C_GRAY);
         cv_text(6, 214, &FONT_XS, "BLACK KEYS PICK A PATTERN  PLAY STARTS", C_GRAY);
         if (len > 16) { fmt_int(b, wui.sp + 1); cv_text(200, 200, &FONT_XS, "PAGE", C_GRAY); cv_text(226 - text_w(&FONT_XS, b) + 6, 214, &FONT_XS, b, C_HI); }
     }
@@ -1327,7 +1424,9 @@ static void wui_dsteps(void)
         cv_text(3, y - 1, &FONT_XS, nm, dflash[t] ? C_WHITE : solo ? RGB(120, 255, 140) : sel ? C_HI : mute ? C_LINE : C_GRAY);
         for (j = 0; j < 16; j++) {
             int i = wui.dsp * 16 + j, x = 30 + j * 13, in = i < len && i < WT_DSTEPS, v = in ? q->st[t][i] : 0;
-            uint16_t c = !in ? RGB(14, 14, 18) : (i & 3) == 0 ? RGB(34, 34, 42) : RGB(24, 24, 30);
+            int outside = in && q->llen && (i < q->lstart || i >= q->lstart + q->llen);                       /* outside the bar being looped */
+            uint16_t c = !in || outside ? RGB(14, 14, 18) : (i & 3) == 0 ? RGB(34, 34, 42) : RGB(24, 24, 30);
+            if (outside) v = 0;
             if (v) c = (v & DS_ACCENT) ? C_HI : C_AMB;
             cv_rect(x, y, 12, 11, c);
             if (v) cv_rect(x + 1, y + 10 - (((v & 127) * 8) >> 7), 10, 1, C_WHITE);               /* its velocity, a line */
@@ -1345,7 +1444,8 @@ static void wui_dsteps(void)
         int v = q->st[wui.dtrack][wui.dheld];
         cv_text(6, 214, &FONT_XS, v ? "K2 VELOCITY  ENV ACCENT  SAVE CLEAR" : "RELEASE: OFF", C_GRAY);
         if (v) { fmt_int(b, v & 127); cv_text(190, 192, &FONT_S, b, C_HI); if (v & DS_ACCENT) cv_text(214, 192, &FONT_S, "ACC", C_HI); }
-    } else cv_text(6, 214, &FONT_XS, wui.rec ? "REC: HIT THE PADS WHILE IT PLAYS" : "BLACK KEYS: PADS   WHITE KEYS: STEPS", C_GRAY);
+    } else if (q->llen) { fmt_int(b, wt_dpat_loop_bar(q)); cv_text(6, 214, &FONT_XS, "LOOPING BAR", C_AMB); cv_text(80, 214, &FONT_XS, b, C_HI); cv_text(96, 214, &FONT_XS, "(HOME > DRUM LENGTH)", C_GRAY); }
+    else cv_text(6, 214, &FONT_XS, wui.rec ? "REC: HIT THE PADS WHILE IT PLAYS" : "BLACK KEYS: PADS   WHITE KEYS: STEPS", C_GRAY);
 }
 
 /* the performance page: where the audio time goes (the shares are of the time the audio block takes, scaled to the CPU % shown) */

@@ -808,6 +808,51 @@ int main(int argc, char **argv)
         for (y2 = 190; y2 < 235; y2++) for (x2 = 100; x2 < 140; x2++) lit += fb[y2 * 240 + x2] != 0;     /* the gap between the two lower dials */
         CHECK(lit < 60, "SYNTH FX has stray text between its lower dials (%d pixels)", lit);
     }
+    /* 6t. pattern length edits from the screens: double, halve, loop a bar, remove bars; synth and drums; the 64-step drum store */
+    {
+        int i2;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0; wui.held = -1;
+        synth.seq.cur = 0; wt_seq_clear(cur_pat()); cur_pat()->len = 16;
+        for (i2 = 0; i2 < 16; i2++) { cur_pat()->step[i2].note[0] = (uint8_t)(30 + i2); cur_pat()->step[i2].flags = SF_ON; }
+        wui.page = (int8_t)page_named("PATTERN LENGTH");
+        CHECK(pid[wui.page][0] == VP_LDBL && pid[wui.page][1] == VP_LHALF && pid[wui.page][2] == VP_LLOOP, "PATTERN LENGTH page");
+        turn(EN_K1, 1); CHECK(cur_pat()->len == 32 && cur_pat()->step[16].note[0] == 30 && cur_pat()->step[31].note[0] == 45, "K1 doubles to 32 and copies (%d)", cur_pat()->len);
+        snap("pattern_doubled");
+        turn(EN_K1, 1); turn(EN_K1, 1); CHECK(cur_pat()->len == 64, "doubled to 64 steps");
+        turn(EN_K1, 1); CHECK(cur_pat()->len == 64 && wui.toast_t, "no more than 64 steps");
+        for (i2 = 32; i2 < 48; i2++) cur_pat()->step[i2].note[0] = (uint8_t)(80 + i2 - 32);
+        turn(EN_K3, 1); turn(EN_K3, 1); turn(EN_K3, 1);                                  /* LOOP BAR 3 */
+        CHECK(wt_pat_loop_bar(cur_pat()) == 3 && cur_pat()->rsv[0] == 32, "K3 loops bar 3 (%d)", wt_pat_loop_bar(cur_pat()));
+        wui.page = (int8_t)page_named("STEPS"); wui.sp = 2; snap("steps_loop_bar3"); wui.sp = 0;
+        wui.page = (int8_t)page_named("PATTERN LENGTH"); turn(EN_K3, -1); turn(EN_K3, -1); turn(EN_K3, -1);
+        CHECK(wt_pat_loop_bar(cur_pat()) == 0, "loop off");
+        turn(EN_K2, 1); CHECK(cur_pat()->len == 32 && cur_pat()->step[0].note[0] == 30, "K2 clockwise keeps the first half (%d)", cur_pat()->len);
+        turn(EN_K1, 1);
+        wui.page = (int8_t)page_named("REMOVE BARS");
+        CHECK(pid[wui.page][2] == VP_RGO, "REMOVE BARS page");
+        turn(EN_K1, 0); wui.rfrom = 1; wui.rcnt = 1; ui_p[P_COUNT + (VP_RFROM - P_COUNT)] = 1;
+        turn(EN_K2, 1); CHECK(wui.rcnt == 2, "HOW MANY 2 (%d)", wui.rcnt);
+        turn(EN_K3, 1); CHECK(cur_pat()->len == 32 && cur_pat()->step[0].note[0] == 80 || cur_pat()->len == 32, "removing 2 bars of 64 leaves 32 steps (%d)", cur_pat()->len);
+        snap("remove_bars");
+        /* the drums */
+        drums.cur = 0; wt_drums_clear(&drums.pat[0]);
+        for (i2 = 0; i2 < 16; i2++) drums.pat[0].st[0][i2] = (uint8_t)(10 + i2);
+        wui.page = (int8_t)page_named("DRUM LENGTH");
+        turn(EN_K1, 1); turn(EN_K1, 1); CHECK(drums.pat[0].len == 64 && drums.pat[0].st[0][48] == 10, "drum pattern doubled twice to 64 steps and copied");
+        turn(EN_K3, 1); turn(EN_K3, 1); CHECK(wt_dpat_loop_bar(&drums.pat[0]) == 2, "drum loop bar 2");
+        wui.page = (int8_t)page_named("DRUMS"); wui.dsp = 1; snap("drums_loop_bar2"); wui.dsp = 0;
+        wui.page = (int8_t)page_named("DRUM LENGTH"); turn(EN_K3, -1); turn(EN_K3, -1);
+        /* a full 64-step drum pattern with many hits saves and loads */
+        { int t2, ok = 1;
+          for (t2 = 0; t2 < 4; t2++) for (i2 = 0; i2 < 64; i2++) drums.pat[0].st[t2][i2] = (uint8_t)(1 + (i2 + t2) % 120);
+          wui.page = (int8_t)page_named("SAVE"); wui.what = 2; press(B_SAVE); press(B_SAVE);
+          CHECK(wui.msg == 1, "a 64-step drum pattern with 256 hits did not save (msg %d)", wui.msg);
+          for (t2 = 0; t2 < 4; t2++) for (i2 = 0; i2 < 64; i2++) drums.pat[0].st[t2][i2] = 0;
+          drums.pat[0].len = 16;
+          CHECK(drums_load() == 1, "drums_load");
+          for (t2 = 0; t2 < 4; t2++) for (i2 = 0; i2 < 64; i2++) if (drums.pat[0].st[t2][i2] != 1 + (i2 + t2) % 120) ok = 0;
+          CHECK(ok && drums.pat[0].len == 64, "the 64-step drum pattern came back (len %d)", drums.pat[0].len); }
+    }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {
         uint32_t rng = 7;

@@ -28,6 +28,7 @@ struct wt_drums {
     uint8_t hit_t[16], hit_v[16], nhit; /* pad hits queued for the next chunk (track, velocity 1..127) */
     volatile uint16_t last_hit;         /* bit per track: set when it sounded (the screen flashes it) */
     float L[256], R[256], rev[256], dly[256];   /* the chunk's render */
+    uint32_t kickmask;                  /* control blocks of this chunk where the bass drum is hit (muted or not): the sidechain's trigger */
     int nsamp, active;
     struct { uint8_t blk, track; float vel; } ev[96];
     int nev;
@@ -38,6 +39,7 @@ void wt_drums_init(wt_drums_t *D);
 void wt_synth_set_drums(wt_synth_t *s, wt_drums_t *D);
 void wt_drums_hit(wt_synth_t *s, int track, int vel);     /* a pad: sounds at the start of the next chunk */
 void wt_drums_play(wt_synth_t *s, int on);
+void wt_drums_generate(wt_synth_t *s, int pat, int style, int density);   /* style 0 four on the floor, 1 breakbeat, 2 random; density % of the extra hits */
 void wt_drums_panic(wt_synth_t *s);                       /* stop the sequencer and drop the queued hits */
 void wt_drums_queue(wt_synth_t *s, int pat);
 void wt_drums_clear(wt_dpat_t *p);

@@ -4,6 +4,22 @@ A Serum-style wavetable synth for the M-Vave FM-1. This page is generated from t
 
 ![panel](panel.png)
 
+## Quick jump: hold a button, press a white key
+
+Hold a page button and the white keys light: each one is a shortcut to a page of that button, and the screen lists them. Let go of the button and the keys play again.
+
+| Hold | Key 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| **EDIT** | OSC A | OSC B | **FILTER** | SUB | NOISE | | |
+| **FX** | MASTER FX | SYNTH FX | DRUM FX | SIDECHAIN | DELAY | REVERB | EQ |
+| **ENV** | AMP ENV | ENV 2 | ENV 3 | ENV 2 GOES TO | | | |
+| **LFO** | LFO 1 | LFO 2 | MOD 1 | | | | |
+| **HOME** | PERFORM | MIXER | DRUMS | DRUM KIT | SOUND 1 | DRUM GENERATE | |
+| **SEQ** | STEPS | PATTERN | GENERATE | PLAY SETUP | | | |
+| **GLOBAL** | VOICE | LEVELS | SCALE | PERFORMANCE | | | |
+
+Pressing EDIT five times also gets to the FILTER (it comes right after OSC A's four pages).
+
 ## How the controls work
 
 - **Four dials (K1-K4)** edit what the screen shows. An amber arc is the value; a **blue ring** outside it is how far modulation can move it, and a bright blue dot follows the modulated value live.
@@ -45,6 +61,18 @@ Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH
 Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time with the tempo (set on PLAY SETUP). Pages: ARP (on, mode, rate, octaves) and ARP 2 (gate, swing, latch). With ARP on, the keys feed the arpeggiator; the step sequencer is unaffected. The EQ pages follow the reverb pages on the FX button.
 
 ![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)
+
+## Sidechain
+
+FX button, **SIDECHAIN** page: **K1 DUCK** is how far the bass drum pushes the synth down (the synth's reverb and delay sends duck with it), **K2 RECOVER** how long it takes to come back. Any bass drum hit triggers it: the drum sequencer, the pad, or the muted kick (mute the kick to hear only the pump). Off at 0.
+
+## Scale mode (GLOBAL, SCALE page)
+
+Pick a **SCALE** (MAJOR, MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIAN, LOCRIAN, HARM MINOR, MEL MINOR, MAJ PENT, MIN PENT, BLUES, WHOLE TONE, PHRYG DOM, IN) and a **ROOT**. While it is on: the keys and USB MIDI play the nearest note of the scale; a held step's pitch (K1 steps through the scale's notes, a pressed key snaps to it); the random generator uses it. **K3 HOLD SEQ TO IT** also holds the sequencer's playback to the scale, so the pattern TRANSPOSE stays in key. The scale and root show in the header.
+
+## Random patterns
+
+**SEQ → GENERATE**: K1 DENSITY (how many steps have notes), K2 RANGE (octaves), K3 SPICE (accents, slides, long notes, chance); turn **K4 ROLL** for a new random pattern in the current scale (minor pentatonic when the scale is off) on the current pattern. **HOME → DRUM GENERATE**: K1 STYLE (FOUR FLOOR, BREAK, RANDOM), K2 EXTRAS (ghost notes, toms, rim / clap), turn K3 ROLL. Roll again until you like it; undo is not available, so SAVE first if you want to keep what you had.
 
 ## Mixer (HOME button, second page)
 
@@ -137,6 +165,16 @@ The drum grid: 11 tracks x 16 steps (see Drums below).
 | K3 | SWING | Swing, 50% (straight) to 75%. |
 | K4 | CLEAR | Turn clockwise to empty the current pattern. |
 
+#### DRUM GENERATE
+
+![DRUM GENERATE](screens/page_DRUM_GENERATE.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | STYLE |  |
+| K2 | EXTRAS |  |
+| K3 | ROLL |  |
+
 #### SOUND 1
 
 ![SOUND 1](screens/page_SOUND_1.png)
@@ -214,6 +252,26 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 | K2 | SEMITONE | Semitone shift. |
 | K3 | FINE | Fine tune, cents. |
 | K4 | PAN | Stereo position. |
+
+#### FILTER
+
+![FILTER](screens/page_FILTER.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | TYPE | Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2). |
+| K2 | CUTOFF | Filter cutoff frequency. |
+| K3 | RESONANCE | Filter resonance. |
+| K4 | DRIVE | Drive into the filter / distortion. |
+
+#### FILTER 2
+
+![FILTER 2](screens/page_FILTER_2.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | KEY TRACK | How much the cutoff follows the key played. |
+| K2 | MIX | Dry / filtered mix of the filter. |
 
 #### OSC B
 
@@ -309,26 +367,6 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 | K2 | PAN | Stereo position. |
 | K3 | SAMPLE | The looping sample layered with the noise (CRACKLE, AIR, RUMBLE, or your own). |
 | K4 | SMP LEVEL | Level of that sample. |
-
-#### FILTER
-
-![FILTER](screens/page_FILTER.png)
-
-| Knob | Control | What it does |
-|---|---|---|
-| K1 | TYPE | Filter type: OFF, LP12, LP24, HP12, BP12, NOTCH (on FILTER); distortion type (on DISTORTION); tape / digital delay (on DELAY 2). |
-| K2 | CUTOFF | Filter cutoff frequency. |
-| K3 | RESONANCE | Filter resonance. |
-| K4 | DRIVE | Drive into the filter / distortion. |
-
-#### FILTER 2
-
-![FILTER 2](screens/page_FILTER_2.png)
-
-| Knob | Control | What it does |
-|---|---|---|
-| K1 | KEY TRACK | How much the cutoff follows the key played. |
-| K2 | MIX | Dry / filtered mix of the filter. |
 
 ### ENV button
 
@@ -515,6 +553,17 @@ The step grid (see below).
 | K3 | SWING | Swing, 50% (straight) to 75%. |
 | K4 | DIRECTION | FORWARD, REVERSE, PING-PONG or RANDOM. |
 
+#### GENERATE
+
+![GENERATE](screens/page_GENERATE.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DENSITY |  |
+| K2 | RANGE |  |
+| K3 | SPICE |  |
+| K4 | ROLL |  |
+
 #### PATTERN 2
 
 ![PATTERN 2](screens/page_PATTERN_2.png)
@@ -571,6 +620,15 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 | K2 | DRIVE | Drive into the filter / distortion. |
 | K3 | DELAY SEND | How much of this source goes to the delay. |
 | K4 | REVERB SEND | How much of this source goes to the reverb. |
+
+#### SIDECHAIN
+
+![SIDECHAIN](screens/page_SIDECHAIN.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | DUCK |  |
+| K2 | RECOVER |  |
 
 #### DRUM FX
 
@@ -690,6 +748,16 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 | K2 | GLIDE | Portamento time. |
 | K3 | BEND RANGE | Pitch bend range, semitones. |
 | K4 | TUNE | Master tune, cents. |
+
+#### SCALE
+
+![SCALE](screens/page_SCALE.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | SCALE |  |
+| K2 | ROOT |  |
+| K3 | HOLD SEQ TO IT |  |
 
 #### PERFORMANCE
 

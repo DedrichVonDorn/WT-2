@@ -27,6 +27,7 @@ static const wpage_t PAGES[] = {
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUM KIT", B_HOME, K_DIALS, {"DR_KIT", "DR_LEVEL", "DR_SEQ", "VP_DPAT"}, {"KIT", "LEVEL", "WITH PLAY", "PATTERN"}},
     {"DRUM PATTERN", B_HOME, K_DIALS, {"VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR"}, {"LENGTH", "RATE", "SWING", "CLEAR"}},
+    {"DRUM GENERATE", B_HOME, K_DIALS, {"VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", 0}, {"STYLE", "EXTRAS", "ROLL", 0}},
     {"SOUND 1", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"SOUND 2", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"SOUND 3", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
@@ -35,6 +36,8 @@ static const wpage_t PAGES[] = {
     {"A WARP", B_EDIT, K_OSC_A, {"A_WARPMODE", "A_WARP", "A_FM", "A_PD"}, {"WARP", "AMOUNT", "FM FROM B", "PD FROM B"}},
     {"A TABLE", B_EDIT, K_OSC_A, {"A_TABLE", "A_TABLE2", "A_MORPH", "A_PHASE"}, {"TABLE", "MORPH TO", "MORPH", "PHASE"}},
     {"A TUNE", B_EDIT, K_OSC_A, {"A_OCT", "A_SEMI", "A_FINE", "A_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
+    {"FILTER", B_EDIT, K_DIALS, {"F_TYPE", "F_CUTOFF", "F_RESO", "F_DRIVE"}, {"TYPE", "CUTOFF", "RESONANCE", "DRIVE"}},
+    {"FILTER 2", B_EDIT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
     {"OSC B", B_EDIT, K_OSC_B, {"B_ON", "B_WTPOS", "B_UNI", "B_LEVEL"}, {"OSC B", "WT POS", "UNISON", "LEVEL"}},
     {"B WARP", B_EDIT, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
     {"B TABLE", B_EDIT, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_DETUNE"}, {"TABLE", "MORPH TO", "MORPH", "DETUNE"}},
@@ -43,8 +46,6 @@ static const wpage_t PAGES[] = {
     {"SUB 2", B_EDIT, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
     {"NOISE", B_EDIT, K_DIALS, {"NOI_ON", "NOI_TYPE", "NOI_LEVEL", "NOI_STEREO"}, {"ON", "COLOUR", "LEVEL", "STEREO"}},
     {"NOISE 2", B_EDIT, K_DIALS, {"NOI_FILTER", "NOI_PAN", "NOI_SMP", "NOI_SMP_LEVEL"}, {"FILTER", "PAN", "SAMPLE", "SMP LEVEL"}},
-    {"FILTER", B_EDIT, K_DIALS, {"F_TYPE", "F_CUTOFF", "F_RESO", "F_DRIVE"}, {"TYPE", "CUTOFF", "RESONANCE", "DRIVE"}},
-    {"FILTER 2", B_EDIT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
     {"AMP ENV", B_ENV, K_DIALS, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"AMP ENV 2", B_ENV, K_DIALS, {"AMP_DLY", "AMP_HLD", 0, 0}, {"DELAY", "HOLD", 0, 0}},
     {"ENV 2", B_ENV, K_DIALS, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
@@ -63,11 +64,13 @@ static const wpage_t PAGES[] = {
     {"MOD 8", B_LFO, K_DIALS, {"MX8_SRC", "MX8_DST", "MX8_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"STEPS", B_SEQ, K_STEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"PATTERN", B_SEQ, K_DIALS, {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR"}, {"LENGTH", "RATE", "SWING", "DIRECTION"}},
+    {"GENERATE", B_SEQ, K_DIALS, {"VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL"}, {"DENSITY", "RANGE", "SPICE", "ROLL"}},
     {"PATTERN 2", B_SEQ, K_DIALS, {"VP_PAT", "VP_TRANS", "VP_CLEAR", 0}, {"PATTERN", "TRANSPOSE", "CLEAR", 0}},
     {"PLAY SETUP", B_SEQ, K_DIALS, {"BPM", "ACCENT", "SLIDE", 0}, {"TEMPO", "ACCENT", "SLIDE TIME", 0}},
     {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", 0, 0}, {"SLOT", "WHAT", 0, 0}},
     {"MASTER FX", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"DISTORT", "DRIVE", "COMPRESS", "OUTPUT"}},
     {"SYNTH FX", B_FX, K_DIALS, {"SYN_DIST", "SYN_DRIVE", "DL_SEND", "RV_SEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
+    {"SIDECHAIN", B_FX, K_DIALS, {"SC_AMT", "SC_REL", 0, 0}, {"DUCK", "RECOVER", 0, 0}},
     {"DRUM FX", B_FX, K_DIALS, {"DR_DIST", "DR_DRIVE", "DR_DLSEND", "DR_RVSEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
     {"DELAY", B_FX, K_DIALS, {"DL_SEND", "DL_TIME", "DL_FDBK", "BPM"}, {"SYNTH SEND", "TIME", "FEEDBACK", "TEMPO"}},
     {"DELAY 2", B_FX, K_DIALS, {"DL_TONE", "DL_LEVEL", "DL_HPF", "DL_TYPE"}, {"TONE", "RETURN", "HI-PASS", "TYPE"}},
@@ -79,6 +82,7 @@ static const wpage_t PAGES[] = {
     {"ARP", B_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
     {"ARP 2", B_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
+    {"SCALE", B_GLO, K_DIALS, {"SCALE", "ROOT", "SCALE_SEQ", 0}, {"SCALE", "ROOT", "HOLD SEQ TO IT", 0}},
     {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
 };
@@ -94,11 +98,11 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
 /* the pattern's own settings are shown on dials too: "virtual" parameters after the synth's (ids P_COUNT ..), kept in the pattern */
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_END };
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3"};
-static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL"};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1};
 static int pmin(int id) { return id < P_COUNT ? wt_param_desc[id].min : VP_MIN[id - P_COUNT]; }
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -119,6 +123,8 @@ static struct {
     uint8_t dirty, anim, rec, sp;               /* sp: the 16-step page of the step grid */
     int8_t held;                                /* the step key held on the STEPS page, -1 none */
     uint8_t held_used, last_note, rec_pos, clear_msg;
+    uint8_t gdens, grange, gspice, groll, dgstyle, dgdens, dgroll;     /* the generators' settings and the "rolled" flashes */
+    int8_t navbtn; uint8_t nav_used; uint32_t nav_t;                  /* a page button being held: its keys jump to its pages */
     uint8_t dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
     int8_t dheld;                               /* the drum step key held, -1 none */
     uint8_t dheld_used, dhits;
@@ -153,6 +159,8 @@ static const char *const E_CPU[3] = {"FULL", "AUTO", "SAVE"};
 static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "DRUMS", "ALL", "ERASE"};
 /* BASIC SHAPES' 9 stored frames (the table sweeps smoothly between them; WT POS 0-100 % passes frame i at i / 8) */
 static const char *const SHAPE_NAME[9] = {"TRIANGLE", "SAW", "SQUARE", "SINE", "PULSE 37", "PULSE 25", "PULSE 17", "PULSE 10", "PULSE 5"};
+static const char *const E_DGS[3] = {"FOUR FLOOR", "BREAK", "RANDOM"};
+static const char *const E_ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const E_KIT[2] = {"909", "808"};
 static const char *const E_AMODE[AM_N] = {"UP", "DOWN", "UP-DOWN", "DOWN-UP", "RANDOM", "PLAYED", "CHORD"};
 static const char *const E_ARATE[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
@@ -165,6 +173,10 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == VP_DIR) return E_DIR[v & 3];
     if (id == VP_WHAT) return E_WHAT[v > 4 ? 4 : v];
     if (id == VP_DRATE) return E_RATE[v & 3];
+    if (id == VP_GROLL || id == VP_DGROLL) return v ? "ROLLED" : "TURN >";
+    if (id == VP_DGSTYLE) return E_DGS[v > 2 ? 2 : v];
+    if (id == P_SCALE) return wt_scale_names[v % WT_NSCALES];
+    if (id == P_ROOT) return E_ROOT[v % 12];
     if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
     if (id == P_SYN_DIST || id == P_DR_DIST) return wt_fx_dist_names[v & 7];
     if (id == VP_DCLEAR) return v ? "DONE" : "TURN >";
@@ -176,7 +188,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_CPUMODE) return E_CPU[v % 3];
     if (id == P_ARP_MODE) return E_AMODE[v % AM_N];
     if (id == P_ARP_RATE) return E_ARATE[v % 6];
-    if (id == P_ARP_ON || id == P_ARP_LATCH || id == P_EQ_ON) return E_ONOFF[v & 1];
+    if (id == P_ARP_ON || id == P_ARP_LATCH || id == P_EQ_ON || id == P_SCALE_SEQ) return E_ONOFF[v & 1];
     if (id == P_SUB_WAVE) return E_SUBW[v & 3];
     if (id == P_NOI_TYPE) return E_NOISE[v > 4 ? 4 : v];
     if (id == P_F_TYPE) return E_FILT[v % 6];
@@ -219,7 +231,7 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
         return;
     }
     if (id == P_EQ_Q) { fmt_int(b, v / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + v % 10); b[n] = 0; } return; }
-    if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING) { fmt_pct(b, v); return; }
+    if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING || id == VP_GDENS || id == VP_GSPICE || id == VP_DGDENS) { fmt_pct(b, v); return; }
     if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }
     if (id == P_SYN_DRIVE || id == P_DR_DRIVE || id == P_DR_RVSEND || id == P_DR_DLSEND) { fmt_pct(b, v * 100 / 127); return; }
     if (id == VP_SLOT) { b[0] = 'U'; fmt_int(b + 1, v); return; }
@@ -235,6 +247,7 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     fmt_int(b, v);
 }
 
+static int ui_snap(int n) { n = n < 0 ? 0 : n > 127 ? 127 : n; return ui_p[P_SCALE] ? wt_scale_snap(ui_p[P_SCALE], ui_p[P_ROOT], n) : n; }      /* a pitch, held to the scale when scale mode is on */
 static wt_pat_t *cur_pat(void) { return &synth.seq.pat[synth.seq.cur % WT_NPAT]; }
 
 /* the LFOs' and envelopes' own pages: where each one goes and how much, kept in the first matrix slot it is the source of */
@@ -264,6 +277,7 @@ static void wui_vsync(void)
     v[7] = (int16_t)(wui.slot + 1); v[8] = wui.what;
     { const wt_dpat_t *dp = &drums.pat[drums.cur % WT_NDPAT];
       v[9] = (int16_t)((drums.next != 255 ? drums.next : drums.cur) + 1); v[10] = dp->len; v[11] = dp->rate; v[12] = dp->swing; v[13] = (int16_t)(wui.dclear ? 1 : 0); }
+    v[22] = wui.gdens; v[23] = wui.grange; v[24] = wui.gspice; v[25] = (int16_t)(wui.groll ? 1 : 0); v[26] = wui.dgstyle; v[27] = wui.dgdens; v[28] = (int16_t)(wui.dgroll ? 1 : 0);
     for (i = 0; i < 4; i++) {                       /* where each LFO / envelope goes (the first matrix slot it is the source of) */
         int sl = src_slot(MSRC[i], 0);
         v[14 + i] = sl >= 0 ? ui_p[P_MX(sl, 1)] : 0;
@@ -493,6 +507,7 @@ static void wui_init(void)
     drums_load();
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
+    wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1;
 }
 
 /* ---- modulation by hand ---- */
@@ -540,6 +555,13 @@ static void wui_vset(int id, int v)
     case VP_DIR: q->dir = (uint8_t)v; break;
     case VP_TRANS: q->trans = (uint8_t)(v + 24); break;
     case VP_PAT: wq_put(WC_QUEUE, (uint8_t)(v - 1), 0); wui.sp = 0; break;
+    case VP_GDENS: wui.gdens = (uint8_t)v; break;
+    case VP_GRANGE: wui.grange = (uint8_t)v; break;
+    case VP_GSPICE: wui.gspice = (uint8_t)v; break;
+    case VP_GROLL: if (v) { wt_seq_generate(&synth, synth.seq.cur, wui.gdens, wui.grange, wui.gspice); wui.groll = 1; wui.clear_t = fm1_ms; } break;
+    case VP_DGSTYLE: wui.dgstyle = (uint8_t)v; break;
+    case VP_DGDENS: wui.dgdens = (uint8_t)v; break;
+    case VP_DGROLL: if (v) { wt_drums_generate(&synth, drums.cur, wui.dgstyle, wui.dgdens); wui.dgroll = 1; wui.clear_t = fm1_ms; } break;
     case VP_MD0: case VP_MD1: case VP_MD2: case VP_MD3: {
         int sl = src_slot(MSRC[id - VP_MD0], 1);
         if (sl < 0) break;                          /* all eight matrix slots are in use */
@@ -600,6 +622,34 @@ static void wui_knob(int k, int32_t d)
 }
 
 static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
+
+/* hold a page button and press a white key: jump straight to one of its pages (the keys light, the screen lists them) */
+static const struct { int8_t btn; const char *name; const char *t[8]; } NAV[] = {
+    {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
+    {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
+    {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
+    {B_LFO, "LFO", {"LFO 1", "LFO 2", "MOD 1", 0, 0, 0, 0, 0}},
+    {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", 0, 0}},
+    {B_SEQ, "SEQ", {"STEPS", "PATTERN", "GENERATE", "PLAY SETUP", 0, 0, 0, 0}},
+    {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "PERFORMANCE", 0, 0, 0, 0}},
+};
+#define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
+static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
+static int nav_count(int ni) { int n = 0; while (n < 8 && NAV[ni].t[n]) n++; return n; }
+static int title_page(const char *t)
+{
+    int i;
+    for (i = 0; i < NPAGE; i++) { const char *a = PAGES[i].title, *b = t; while (*a && *a == *b) { a++; b++; } if (!*a && !*b) return i; }
+    return -1;
+}
+static void nav_jump(int slot)
+{
+    int ni = nav_index(wui.navbtn), pg;
+    if (ni < 0 || slot >= nav_count(ni)) return;
+    pg = title_page(NAV[ni].t[slot]);
+    if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
+    wui.nav_used = 1;
+}
 
 static void wui_button(int btn)                 /* a button was pressed: its first page, or its next one if it is already showing */
 {
@@ -667,7 +717,9 @@ static void step_knob(int k, int32_t d)
     }
     if (d > 1 || d < -1) d *= 2;
     if (k == 0) {
-        v = (st->note[0] ? st->note[0] : wui.last_note) + (int)d;
+        v = st->note[0] ? st->note[0] : wui.last_note;
+        if (ui_p[P_SCALE]) { int c2 = d > 0 ? (int)d : (int)-d; while (c2--) v = wt_scale_step(ui_p[P_SCALE], ui_p[P_ROOT], v, d > 0 ? 1 : -1); }       /* scale mode: a detent is the next note of the scale */
+        else v += (int)d;
         st->note[0] = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
         st->flags |= SF_ON; wui.last_note = st->note[0];
         wq_put(WC_ON, st->note[0], st->vel); wq_put(WC_OFF, st->note[0], 0);       /* a blip to hear it */
@@ -855,13 +907,13 @@ static void wui_input(void)
                 if (wui.keynote[i]) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
                 if (wui.recst[i] || wui.rpk == (int)i) rec_release((int)i);
             }
+            if (down && wui.navbtn >= 0 && white_slot[i] >= 0 && nav_index(wui.navbtn) >= 0) { nav_jump(white_slot[i]); continue; }       /* a page button held: this key is a shortcut to one of its pages */
             if (dany && black_slot[i] >= 0) { if (down) dpad(black_slot[i]); continue; }              /* on the drum pages the black keys are the pads */
             if (dpg && white_slot[i] >= 0) { if (down) dstep_press(white_slot[i], b); else if (wui.dheld == wui.dsp * 16 + white_slot[i]) dstep_release(); continue; }
             if (stepkeys && wui.held >= 0 && down && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) {
                 /* a step is held and another key goes down: that key's pitch is the step's note (it sounds, so you hear what you set) */
                 wt_step_t *hs = &cur_pat()->step[wui.held];
-                int n = 53 + wui.oct * 12 + (int)i;
-                n = n < 0 ? 0 : n > 127 ? 127 : n;
+                int n = ui_snap(53 + wui.oct * 12 + (int)i);
                 hs->note[0] = (uint8_t)n; hs->flags |= SF_ON; wui.last_note = (uint8_t)n; wui.held_used = 1; wui.dirty = 1;
                 wq_put(WC_ON, (uint8_t)n, hs->vel); wui.keynote[i] = (uint8_t)n;
             } else if (stepkeys) {                  /* on the STEPS page the keys are the steps (white) and the patterns (black) */
@@ -873,7 +925,7 @@ static void wui_input(void)
                 if (n > 127) n = 127;
                 wui.keynote[i] = (uint8_t)n;
                 wq_put(WC_ON, (uint8_t)n, 100);
-                if (wui.rec) record_note(n, (int)i);
+                if (wui.rec) record_note(ui_snap(n), (int)i);
             }
         }
     wui.keys = k;
@@ -920,7 +972,9 @@ static void wui_input(void)
             if ((steps || (dpg && wui.dheld >= 0)) && (i == (uint32_t)B_ENV || i == (uint32_t)B_LFO || i == (uint32_t)B_ARP || i == (uint32_t)B_SAVE)) continue;   /* modifiers here, not pages */
             if (i == (uint32_t)B_SAVE && PAGES[wui.page].btn == B_SAVE) { wui_save_press(); continue; }
             wui_button((int)i);
+            if (nav_index((int)i) >= 0) { wui.navbtn = (int8_t)i; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
         }
+    if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
         if (wui.sel_ignore) wui.sel_ignore = 0;
         else if (!wui.sel_used && fm1_ms - wui.sel_t0 < 600u) wui.sel_latched = 1;
@@ -957,6 +1011,7 @@ static void wui_input(void)
     if (wui.msg && fm1_ms - wui.msg_t > 3000u) { wui.msg = 0; wui.dirty = 1; }
     if (wui.clear_msg && fm1_ms - wui.clear_t > 700u) { wui.clear_msg = 0; wui.dirty = 1; }
     if (wui.dclear && fm1_ms - wui.clear_t > 700u) { wui.dclear = 0; wui.dirty = 1; }
+    if ((wui.groll || wui.dgroll) && fm1_ms - wui.clear_t > 700u) { wui.groll = wui.dgroll = 0; wui.dirty = 1; }
     {   uint16_t hit = drums.last_hit;               /* tracks that sounded: their label flashes for a moment */
         int t, any = 0;
         drums.last_hit = 0;
@@ -995,6 +1050,11 @@ static void wui_input(void)
                     else if (on) kl |= 1u << slot_key[j];
                 }
                 kd |= 1u << bslot_key[wui.dtrack % 11];
+            }
+            if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {       /* a page button held: the keys that jump to its pages light */
+                int ni = nav_index(wui.navbtn), j;
+                kl = 0; kd = 0;
+                for (j = 0; j < nav_count(ni); j++) kl |= 1u << slot_key[j];
             }
             plat_keys_dim(kd);
             plat_leds(lit, kl);
@@ -1317,6 +1377,7 @@ static void wui_content_page(void)
         cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
         fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE);
         cv_text(6, 26, &FONT_XS, b, C_DIM);
+        if (ui_p[P_SCALE]) { str_cpy(b, E_ROOT[ui_p[P_ROOT] % 12], 3); { int ln = (int)str_len(b); b[ln++] = ' '; str_cpy(b + ln, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], 14 - ln); } cv_text(60, 26, &FONT_XS, b, C_AMB); }
         fmt_pct(b, (int32_t)plat_cpu_pct());
         cv_text(176, 26, &FONT_XS, ui_p[P_CPUMODE] == 2 ? "SAVE" : synth.lane_budget < WT_NVOICES * 2 * WT_MAXUNI ? "LIMIT" : "", C_AMB);
         cv_text(190, 26, &FONT_XS, "CPU", C_DIM); cv_text(212, 26, &FONT_XS, b, C_GRAY);
@@ -1355,6 +1416,18 @@ static void wui_content_page(void)
 static void wui_content(void)
 {
     wui_content_page();
+    if (wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
+        int ni = nav_index(wui.navbtn), n = nav_count(ni), j;
+        char nb[8];
+        cv_rect(8, 38, 224, 24 + n * 20, RGB(10, 10, 16)); cv_rect(8, 38, 224, 2, C_HI); cv_rect(8, 60 + n * 20, 224, 2, C_HI);
+        cv_text(14, 44, &FONT_XS, NAV[ni].name, C_HI); cv_text(60, 44, &FONT_XS, "PRESS A WHITE KEY:", C_GRAY);
+        for (j = 0; j < n; j++) {
+            fmt_int(nb, j + 1);
+            cv_text(16, 62 + j * 20, &FONT_S, nb, C_AMB);
+            cv_text(40, 62 + j * 20, &FONT_S, NAV[ni].t[j], title_page(NAV[ni].t[j]) == wui.page ? C_HI : C_WHITE);
+        }
+        wui.anim = 1;
+    }
     if (wui.toast_t) {                          /* the table PRESETS just chose, over the picture */
         const char *tn = wui.toast2;
         cv_rect(10, 84, 220, 66, RGB(10, 10, 16)); cv_rect(10, 84, 220, 2, C_HI); cv_rect(10, 148, 220, 2, C_HI);

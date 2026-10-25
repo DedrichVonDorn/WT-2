@@ -11,6 +11,7 @@
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static wt_synth_t S;
+static wt_table_t TBL;
 static wt_drums_t D;
 
 static void (*pend_fn)(uint32_t); static uint32_t pend_arg; static int fake_fail;
@@ -22,6 +23,8 @@ static void fresh(void)
     wt_synth_init(&S);
     wt_drums_init(&D);
     wt_synth_set_drums(&S, &D);
+    if (!TBL.nframes) wt_gen_basic_shapes(&TBL);
+    wt_synth_set_table(&S, 0, &TBL);
 }
 
 int main(void)
@@ -112,6 +115,66 @@ int main(void)
             e[mode] = acc;
         }
         CHECK(e[1] > 1e8 && e[0] < e[1] * 0.02, "the synth's delay send carries the drums: echo energy %.3g (drums send 0) vs %.3g (drums send full)", e[0], e[1]);
+    }
+    /* 6. sidechain: the bass drum ducks a held synth note, which swells back; off, nothing changes */
+    {
+        static int16_t w[2 * 256];
+        int pass, k, n;
+        double rms[2][3];
+        for (pass = 0; pass < 2; pass++) {                     /* 0: sidechain off, 1: on (full depth) */
+            fresh();
+            wt_synth_set_param(&S, P_DR_LEVEL, 0);             /* only the synth is heard */
+            wt_synth_set_param(&S, P_SC_AMT, pass ? 1000 : 0); wt_synth_set_param(&S, P_SC_REL, 500);
+            wt_synth_note_on(&S, 48, 100);
+            for (k = 0; k < 40; k++) wt_synth_render(&S, w, 256);
+            wt_drums_hit(&S, 0, 110);                           /* the kick */
+            for (k = 0; k < 3; k++) {                           /* three windows: right on the kick, 100 ms later, 400 ms later */
+                int win = k == 0 ? 1 : k == 1 ? 17 : 69;
+                double e = 0;
+                int j;
+                for (j = 0; j < win; j++) { wt_synth_render(&S, w, 256); if (j >= win - 1) { for (n = 0; n < 512; n++) e += (double)w[n] * w[n]; } }
+                rms[pass][k] = e;
+            }
+        }
+        CHECK(rms[1][0] < rms[0][0] * 0.05, "sidechain: right after the kick %.3g vs %.3g with it off", rms[1][0], rms[0][0]);
+        CHECK(rms[1][1] > rms[1][0] * 4 && rms[1][2] > rms[1][1], "sidechain: the synth does not swell back (%.3g %.3g %.3g)", rms[1][0], rms[1][1], rms[1][2]);
+        CHECK(rms[1][2] > rms[0][2] * 0.5, "sidechain: not recovered after 400 ms");
+    }
+    /* 7. scales: snapping, stepping, the keys' note-off, the generator stays in the scale */
+    {
+        int n, ok = 1, i2, k;
+        CHECK(wt_scale_snap(1, 0, 61) == 60 && wt_scale_snap(1, 0, 63) == 62 && wt_scale_snap(1, 0, 62) == 62, "C major snaps");
+        CHECK(wt_scale_snap(0, 0, 61) == 61, "scale off leaves notes alone");
+        CHECK(wt_scale_snap(2, 9, 60) == 60 && wt_scale_snap(2, 9, 61) == 60, "A minor: C stays, C# goes to C");
+        CHECK(wt_scale_step(1, 0, 60, 1) == 62 && wt_scale_step(1, 0, 60, -1) == 59 && wt_scale_step(11, 0, 60, 1) == 63, "stepping through scales");
+        for (n = 0; n < 128; n++) for (k = 1; k < WT_NSCALES; k++) { int q = wt_scale_snap(k, 5, n); if (wt_scale_snap(k, 5, q) != q || (q - n > 6 || n - q > 6)) ok = 0; }
+        CHECK(ok, "snapping is idempotent and within a tritone");
+        fresh();
+        wt_synth_set_param(&S, P_SCALE, 1); wt_synth_set_param(&S, P_ROOT, 0);
+        wt_synth_key_on(&S, 61, 100);                           /* C# plays as C */
+        CHECK(S.v[0].note == 60 || S.v[1].note == 60 || wt_synth_active_voices(&S) >= 1, "key played");
+        wt_synth_set_param(&S, P_SCALE, 2);                     /* the scale changes while the key is down ... */
+        wt_synth_key_off(&S, 61);                               /* ... and its release still ends that note */
+        { int held = 0; for (i2 = 0; i2 < WT_NVOICES; i2++) held += S.v[i2].gate != 0; CHECK(held == 0, "a key's release after a scale change left %d notes held", held); }
+        /* the random generator: only notes of the scale, density and length respected */
+        wt_synth_set_param(&S, P_SCALE, 2); wt_synth_set_param(&S, P_ROOT, 2);
+        S.seq.pat[3].len = 16;
+        wt_seq_generate(&S, 3, 70, 2, 30);
+        { int cnt = 0, bad = 0, first = S.seq.pat[3].step[0].note[0] != 0;
+          for (i2 = 0; i2 < 16; i2++) { int nt = S.seq.pat[3].step[i2].note[0]; if (nt) { cnt++; if (wt_scale_snap(2, 2, nt) != nt || nt < 36 + 2 || nt > 36 + 2 + 24) bad++; } }
+          CHECK(bad == 0 && first && cnt >= 4 && cnt <= 16, "generated pattern: %d notes, %d out of the scale", cnt, bad); }
+        wt_seq_generate(&S, 3, 0, 2, 0);
+        { int cnt = 0; for (i2 = 0; i2 < 16; i2++) cnt += S.seq.pat[3].step[i2].note[0] != 0; CHECK(cnt == 1, "density 0 leaves just the first step (%d)", cnt); }
+        wt_seq_generate(&S, 3, 100, 1, 0);
+        { int cnt = 0; for (i2 = 0; i2 < 16; i2++) cnt += S.seq.pat[3].step[i2].note[0] != 0; CHECK(cnt == 16, "density 100 fills every step (%d)", cnt); }
+        /* drums */
+        S.p[P_DR_KIT] = 0;
+        wt_drums_generate(&S, 2, 0, 40);
+        { int kicks = 0; for (i2 = 0; i2 < 16; i2++) kicks += D.pat[2].st[0][i2] != 0; CHECK(kicks >= 4 && D.pat[2].st[0][0] != 0 && D.pat[2].st[1][4] != 0, "four on the floor: %d kicks", kicks); }
+        wt_drums_generate(&S, 2, 2, 60);
+        { int tot = 0, t2; for (t2 = 0; t2 < 11; t2++) for (i2 = 0; i2 < 16; i2++) tot += D.pat[2].st[t2][i2] != 0; CHECK(tot > 8, "random drums: %d hits", tot); }
+        wt_drums_generate(&S, 2, 1, 0);
+        { int snares = 0; for (i2 = 0; i2 < 16; i2++) snares += D.pat[2].st[1][i2] != 0; CHECK(snares == 2, "a breakbeat with density 0 has its two snares (%d)", snares); }
     }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

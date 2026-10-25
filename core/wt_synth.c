@@ -98,6 +98,8 @@ static void params_init(void)
         pd(P_DR_KIT, "DR_KIT", 0, 1, 0); pd(P_DR_LEVEL, "DR_LEVEL", 0, 1000, 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_CORE2, "CORE2", 0, 1, 1);
         pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40); pd(P_DR_DIST, "DR_DIST", 0, 7, 0); pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
         pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127); pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
+        pd(P_SC_AMT, "SC_AMT", 0, 1000, 0); pd(P_SC_REL, "SC_REL", 0, 1000, 450);
+        pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -434,6 +436,7 @@ void wt_synth_init(wt_synth_t *s)
     memset(s, 0, sizeof *s);
     s->rng = 0x12345679u;
     s->lane_budget = WT_NVOICES * 2 * WT_MAXUNI;
+    s->sc_gain = 1.0f;
     s->lfo_rnd[0][0] = rnd32(s); s->lfo_rnd[0][1] = rnd32(s);
     s->lfo_rnd[1][0] = rnd32(s); s->lfo_rnd[1][1] = rnd32(s);
     saw_init();
@@ -951,6 +954,21 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];
         int dact = D && D->active;
+        if (s->p[P_SC_AMT]) {                                    /* sidechain: the bass drum ducks the synth (its sends too), then it swells back */
+            float amt = (float)s->p[P_SC_AMT] * 0.001f, g1;
+            int blk = b / WT_CTL;
+            if (D && ((D->kickmask >> blk) & 1u)) s->sc_env = 1.0f;
+            g1 = 1.0f - amt * s->sc_env;
+            if (g1 != 1.0f || s->sc_gain != 1.0f) {
+                float g0 = s->sc_gain, dg = (g1 - g0) * (1.0f / WT_CTL);
+                for (i = 0; i < WT_CTL; i++) { float gg = g0 + dg * (float)(i + 1); accL[i] = (int32_t)((float)accL[i] * gg); accR[i] = (int32_t)((float)accR[i] * gg); }
+            }
+            s->sc_gain = g1;
+            {   float ms = 30.0f * fm_expf((float)s->p[P_SC_REL] * (3.28f / 1000.0f));       /* 30 ms .. 800 ms */
+                s->sc_env *= fm_expf(-0.3628f / ms);
+                if (s->sc_env < 0.0005f) s->sc_env = 0.0f;
+            }
+        } else { s->sc_env = 0.0f; s->sc_gain = 1.0f; }
         if (s->p[P_SYN_LEVEL] != 1000) {                         /* the mixer: the synth's level (the drums' levels are their own pots) */
             int32_t lv = s->p[P_SYN_LEVEL];
             for (i = 0; i < WT_CTL; i++) { accL[i] = (int32_t)(((int64_t)accL[i] * lv) / 1000); accR[i] = (int32_t)(((int64_t)accR[i] * lv) / 1000); }

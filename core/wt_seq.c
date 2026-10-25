@@ -172,11 +172,12 @@ static void fire_step(wt_synth_t *s)
             int note = st->note[i] ? st->note[i] + trans : 0;
             if (!note) continue;
             note = note < 0 ? 0 : note > 127 ? 127 : note;
+            if (s->p[P_SCALE] && s->p[P_SCALE_SEQ]) note = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note);
             if (slide) {
                 wt_synth_slide(s, sf, note, st->vel, (st->flags & SF_ACCENT) != 0);
                 if (wt_seq_log) wt_seq_log(2, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
-                {   int k;                                          /* the held entry follows the glide */
-                    for (k = 0; k < 8; k++) if (q->held[k].used) { q->held[k].note = (uint8_t)note; q->held[k].off_in = hold_on ? -1 : dur_samples; }
+                {   int k;                                          /* the held entry of the note that slid follows the glide (not the other notes ringing) */
+                    for (k = 0; k < 8; k++) if (q->held[k].used && q->held[k].note == sf) { q->held[k].note = (uint8_t)note; q->held[k].off_in = hold_on ? -1 : dur_samples; break; }
                 }
             } else {
                 wt_synth_note_on_ex(s, note, st->vel, (st->flags & SF_ACCENT) != 0);
@@ -186,7 +187,13 @@ static void fire_step(wt_synth_t *s)
             played = 1;
         }
         (void)note0;
-        q->slide_from = (played && (st->flags & SF_SLIDE) && nnotes == 1) ? (st->note[0] + trans < 0 ? 0 : st->note[0] + trans > 127 ? 127 : st->note[0] + trans) : -1;
+        q->slide_from = -1;
+        if (played && (st->flags & SF_SLIDE) && nnotes == 1) {
+            int n0 = st->note[0] + trans;
+            n0 = n0 < 0 ? 0 : n0 > 127 ? 127 : n0;
+            if (s->p[P_SCALE] && s->p[P_SCALE_SEQ]) n0 = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], n0);
+            q->slide_from = (int16_t)n0;
+        }
     } else {                                                        /* a rest: a note held "until the next step" ends now, timed ones run on */
         seq_off_open(s);
         q->slide_from = -1;
@@ -280,6 +287,9 @@ void wt_synth_key_on(wt_synth_t *s, int note, int vel)
 {
     wt_arp_t *a = &s->arp;
     int i, any_down = 0;
+    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    {   int out = s->p[P_SCALE] ? wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note) : note;        /* scale mode: the key plays the nearest note of the scale */
+        s->keymap[note] = (uint8_t)out; note = out; }
     if (!s->p[P_ARP_ON]) { wt_synth_note_on(s, note, vel); return; }
     note = note < 0 ? 0 : note > 127 ? 127 : note;
     for (i = 0; i < a->nheld; i++) any_down |= a->h[i].down;
@@ -297,6 +307,8 @@ void wt_synth_key_off(wt_synth_t *s, int note)
 {
     wt_arp_t *a = &s->arp;
     int i, j;
+    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    note = s->keymap[note] ? s->keymap[note] : note;               /* the note this key was played as */
     if (!s->p[P_ARP_ON] && !a->nheld) { wt_synth_note_off(s, note); return; }
     if (!s->p[P_ARP_ON]) { wt_synth_note_off(s, note); return; }
     for (i = 0; i < a->nheld; i++)
@@ -389,5 +401,94 @@ void wt_synth_panic(wt_synth_t *s)
         wt_voice_t *v = &s->v[i];
         v->active = 0; v->gate = 0;
         for (e = 0; e < 3; e++) { v->env[e].st = 0; v->env[e].lvl = 0; }
+    }
+}
+
+/* ============================================================ scales and the random generators */
+const char *const wt_scale_names[WT_NSCALES] = {"OFF", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "LOCRIAN", "HARM MINOR", "MEL MINOR",
+                                                 "MAJ PENT", "MIN PENT", "BLUES", "WHOLE TONE", "PHRYG DOM", "IN (JAPAN)"};
+static const uint16_t SCALE_MASK[WT_NSCALES] = {
+    0xFFF,
+    (1 << 0) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 11),            /* major */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10),            /* natural minor */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 10),            /* dorian */
+    (1 << 0) | (1 << 1) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10),            /* phrygian */
+    (1 << 0) | (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7) | (1 << 9) | (1 << 11),            /* lydian */
+    (1 << 0) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 10),            /* mixolydian */
+    (1 << 0) | (1 << 1) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 8) | (1 << 10),            /* locrian */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8) | (1 << 11),            /* harmonic minor */
+    (1 << 0) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 11),            /* melodic minor */
+    (1 << 0) | (1 << 2) | (1 << 4) | (1 << 7) | (1 << 9),                                   /* major pentatonic */
+    (1 << 0) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 10),                                  /* minor pentatonic */
+    (1 << 0) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 10),                       /* blues */
+    (1 << 0) | (1 << 2) | (1 << 4) | (1 << 6) | (1 << 8) | (1 << 10),                       /* whole tone */
+    (1 << 0) | (1 << 1) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10),            /* phrygian dominant */
+    (1 << 0) | (1 << 1) | (1 << 5) | (1 << 7) | (1 << 8)};                                  /* in (japanese) */
+
+static int in_scale(int scale, int root, int note)
+{
+    int pc = ((note - root) % 12 + 12) % 12;
+    return (SCALE_MASK[scale < 0 || scale >= WT_NSCALES ? 0 : scale] >> pc) & 1;
+}
+
+int wt_scale_snap(int scale, int root, int note)
+{
+    int d;
+    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    if (scale <= 0 || scale >= WT_NSCALES || in_scale(scale, root, note)) return note;
+    for (d = 1; d <= 6; d++) {
+        if (note - d >= 0 && in_scale(scale, root, note - d)) return note - d;
+        if (note + d <= 127 && in_scale(scale, root, note + d)) return note + d;
+    }
+    return note;
+}
+
+int wt_scale_step(int scale, int root, int note, int dir)
+{
+    int n = note, guard = 13;
+    if (scale <= 0 || scale >= WT_NSCALES) return note + (dir > 0 ? 1 : -1);
+    while (guard--) {
+        n += dir > 0 ? 1 : -1;
+        if (n < 0 || n > 127) return note;
+        if (in_scale(scale, root, n)) return n;
+    }
+    return note;
+}
+
+void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice)
+{
+    wt_seq_t *q = &s->seq;
+    wt_pat_t *p;
+    uint8_t pool[40];
+    int np = 0, n, i, idx, lo, scale = s->p[P_SCALE] ? s->p[P_SCALE] : 11, root = s->p[P_ROOT];
+    if (pat < 0 || pat >= WT_NPAT) return;
+    p = &q->pat[pat];
+    range = range < 1 ? 1 : range > 3 ? 3 : range;
+    density = density < 0 ? 0 : density > 100 ? 100 : density;
+    spice = spice < 0 ? 0 : spice > 100 ? 100 : spice;
+    lo = 36 + root;                                                   /* the root of the scale around C2, up `range` octaves */
+    for (n = lo; n <= lo + 12 * range && np < 40; n++) if (in_scale(scale, root, n)) pool[np++] = (uint8_t)n;
+    for (i = 0; i < WT_NSTEP; i++) { int k; for (k = 0; k < 4; k++) p->step[i].note[k] = 0; p->step[i].flags = 0; p->step[i].vel = 100; p->step[i].gate = 60; p->step[i].prob = 100; }
+    idx = 0;
+    for (i = 0; i < p->len && i < WT_NSTEP; i++) {
+        wt_step_t *st = &p->step[i];
+        int r = (int)(seq_rand(q) % 100u);
+        if (i != 0 && r >= density) continue;                         /* a rest */
+        {   int jump = (int)(seq_rand(q) % 100u), d;
+            if (jump < 62) d = (int)(seq_rand(q) % 3u) - 1;           /* mostly stays or steps */
+            else if (jump < 90) d = (int)(seq_rand(q) % 5u) - 2;
+            else d = (int)(seq_rand(q) % 9u) - 4;                     /* now and then a leap */
+            idx += d;
+            if (idx < 0) idx = (int)(seq_rand(q) % 3u); if (idx >= np) idx = np - 1 - (int)(seq_rand(q) % 3u);
+            if (idx < 0) idx = 0;
+        }
+        st->note[0] = pool[idx];
+        st->flags = SF_ON;
+        st->vel = (uint8_t)(78 + seq_rand(q) % 40u);
+        st->gate = (uint8_t)(45 + seq_rand(q) % 46u);
+        if ((int)(seq_rand(q) % 100u) < 6 + spice / 5) { st->flags |= SF_ACCENT; st->vel = (uint8_t)(112 + seq_rand(q) % 16u); }
+        if ((int)(seq_rand(q) % 100u) < spice / 7 && i + 1 < p->len) st->flags |= SF_SLIDE;
+        if ((int)(seq_rand(q) % 100u) < spice / 3) { int L = 2 + (int)(seq_rand(q) % 3u); st->flags = (uint8_t)((st->flags & 15) | ((L - 1) << 4)); }     /* now and then a long note */
+        if (spice > 50 && (int)(seq_rand(q) % 100u) < (spice - 50) / 3) st->prob = (uint8_t)(50 + seq_rand(q) % 40u);
     }
 }

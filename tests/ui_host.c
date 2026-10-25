@@ -721,6 +721,57 @@ int main(int argc, char **argv)
         snap("drum_fx"); wui.page = (int8_t)page_named("SYNTH FX"); snap("synth_fx");
         wq_put(WC_PARAM, P_SYN_DIST, 0); ui_p[P_SYN_DIST] = 0; drain();
     }
+    /* 6p. quick jump: hold a page button, press a white key */
+    {
+        int key_of_slot[16], k, i2, on;
+        for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0; wui.held = -1; wui.page = (int8_t)page_named("PERFORM");
+        for (i2 = 0; i2 < 5; i2++) press(B_EDIT);
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "EDIT x5 opens %s (the filter should be 5 presses away)", PAGES[wui.page].title);
+        wui.page = (int8_t)page_named("PERFORM");
+        sim_buttons |= 1u << B_EDIT; frame(); frame(); for (k = 0; k < 14; k++) frame();       /* hold EDIT: the shortcut list appears */
+        snap("quick_jump");
+        { uint32_t want = 0; for (i2 = 0; i2 < 5; i2++) want |= 1u << key_of_slot[i2]; CHECK(last_keys == want, "keys lit while EDIT is held: %08x (want %08x)", last_keys, want); }
+        sim_keys = 1u << key_of_slot[2]; frame(); sim_keys = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "EDIT + key 3 opens %s", PAGES[wui.page].title);
+        sim_keys = 1u << key_of_slot[1]; frame(); sim_keys = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "EDIT + key 2 opens %s", PAGES[wui.page].title);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        CHECK(wui.navbtn < 0, "the shortcut mode did not end when EDIT was let go");
+        sim_keys = 1u << key_of_slot[2]; frame(); sim_keys = 0; frame();                   /* now just a key: nothing jumps */
+        CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "a key without a button held changed the page (%s)", PAGES[wui.page].title);
+        on = 0; for (k = 0; k < NNAV; k++) on += nav_count(k) > 0;
+        CHECK(on == NNAV, "a shortcut list is empty");
+        { int pg; for (k = 0; k < NNAV; k++) for (i2 = 0; i2 < nav_count(k); i2++) { pg = title_page(NAV[k].t[i2]); CHECK(pg >= 0 && PAGES[pg].btn == NAV[k].btn, "shortcut %s of %s is not a page of that button", NAV[k].t[i2], NAV[k].name); } }
+        wui.page = 0;
+    }
+    /* 6q. sidechain, scale, generate pages */
+    {
+        int i2, cnt = 0, bad = 0;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0; wui.held = -1;
+        wui.page = (int8_t)page_named("SIDECHAIN"); turn(EN_K1, 1);
+        CHECK(synth.p[P_SC_AMT] > 0 && ui_p[P_SC_AMT] == synth.p[P_SC_AMT], "SIDECHAIN DUCK %d", synth.p[P_SC_AMT]);
+        wq_put(WC_PARAM, P_SC_AMT, 0); ui_p[P_SC_AMT] = 0; drain();
+        wui.page = (int8_t)page_named("SCALE"); turn(EN_K1, 1);                             /* MAJOR */
+        CHECK(synth.p[P_SCALE] == 1, "SCALE page K1: scale %d", synth.p[P_SCALE]);
+        snap("scale_page");
+        wui.page = (int8_t)page_named("STEPS"); wui.held = -1; synth.seq.cur = 0; wt_seq_clear(cur_pat());
+        { int key_of_slot[16], k; for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
+          wui.last_note = 60; sim_keys = 1u << key_of_slot[0]; frame(); turn(EN_K1, 1); turn(EN_K1, 1); sim_keys = 0; frame();
+          CHECK(cur_pat()->step[0].note[0] == 64, "K1 in C major from C: two detents give E (got %d)", cur_pat()->step[0].note[0]);
+          sim_keys = 1u << key_of_slot[1]; frame(); sim_keys |= 1u << 1; frame();             /* the key a semitone above F3 (F#3): held to the scale */
+          sim_keys = 0; frame(); frame();
+          CHECK(wt_scale_snap(1, 0, cur_pat()->step[1].note[0]) == cur_pat()->step[1].note[0], "a pitch key set a note out of the scale (%d)", cur_pat()->step[1].note[0]); }
+        wt_seq_clear(cur_pat());
+        wui.page = (int8_t)page_named("GENERATE"); turn(EN_K4, 1);
+        for (i2 = 0; i2 < 16; i2++) { int nt = cur_pat()->step[i2].note[0]; if (nt) { cnt++; if (wt_scale_snap(1, 0, nt) != nt) bad++; } }
+        CHECK(cnt >= 3 && bad == 0, "GENERATE ROLL: %d notes, %d out of the C major scale", cnt, bad);
+        snap("generate_page");
+        wui.page = (int8_t)page_named("DRUM GENERATE"); drums.cur = 4; turn(EN_K3, 1);
+        { int kicks = 0; for (i2 = 0; i2 < 16; i2++) kicks += drums.pat[4].st[0][i2] != 0; CHECK(kicks >= 4, "DRUM GENERATE ROLL: %d kicks", kicks); }
+        drums.cur = 0;
+        wq_put(WC_PARAM, P_SCALE, 0); ui_p[P_SCALE] = 0; drain();
+    }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {
         uint32_t rng = 7;

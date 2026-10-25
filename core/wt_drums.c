@@ -86,6 +86,7 @@ void wt_drums_queue(wt_synth_t *s, int pat)
 static void dev_add(wt_drums_t *D, int blk, int track, int v)       /* v: 1..127, + DS_ACCENT */
 {
     float vel;
+    if (track == 0 && blk < 32) D->kickmask |= 1u << blk;                    /* the sidechain ducks for a muted kick too (a ghost kick) */
     if (D->nev >= 96 || D->mute[track]) return;
     vel = (v & DS_ACCENT) ? 1.0f : (float)(v & 127) * (0.75f / 127.0f);
     D->ev[D->nev].blk = (uint8_t)blk; D->ev[D->nev].track = (uint8_t)track; D->ev[D->nev].vel = vel;
@@ -96,7 +97,7 @@ static void dev_add(wt_drums_t *D, int blk, int track, int v)       /* v: 1..127
 static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
 {
     int b, i, t;
-    D->nev = 0;
+    D->nev = 0; D->kickmask = 0;
     for (i = 0; i < D->nhit; i++) dev_add(D, 0, D->hit_t[i], D->hit_v[i]);
     D->nhit = 0;
     if (!D->run) return;
@@ -181,4 +182,45 @@ void wt_drums_chunk_finish(wt_synth_t *s, int started)    /* the job done, here 
     wt_drums_t *D = s->dr;
     if (!D->active) return;
     if (!started || (wt_par_wait && wt_par_wait())) { job_dr = D; job_n = D->nsamp; drums_job(0); }
+}
+
+/* a random drum pattern: the kit's backbone for the style, then extras at `density` % */
+void wt_drums_generate(wt_synth_t *s, int pat, int style, int density)
+{
+    wt_drums_t *D = s->dr;
+    wt_dpat_t *p;
+    uint32_t x;
+    int i, t, kit, ch, oh, len;
+    if (!D || pat < 0 || pat >= WT_NDPAT) return;
+    p = &D->pat[pat];
+    x = D->n * 2654435761u + 0x9E3779B9u + (uint32_t)pat * 40503u + (uint32_t)(s->seq.t + 1u);          /* a new roll each time: the steps played and the sequencer's clock */
+    #define DRND() (x ^= x << 13, x ^= x >> 17, x ^= x << 5, x)
+    density = density < 0 ? 0 : density > 100 ? 100 : density;
+    kit = s->p[P_DR_KIT] ? 1 : 0;
+    ch = kit ? 10 : 7; oh = kit ? 9 : 8;                           /* closed / open hat: the tracks differ between the kits */
+    len = p->len < 1 ? 16 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len;
+    for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) p->st[t][i] = 0;
+    for (i = 0; i < len; i++) {
+        int beat = i % 16;
+        uint8_t vel = (uint8_t)(86 + DRND() % 30u);
+        if (style == 0) {                                          /* four on the floor */
+            if (beat % 4 == 0) p->st[0][i] = (uint8_t)(110 | (beat == 0 ? DS_ACCENT : 0));
+            if (beat == 4 || beat == 12) p->st[1][i] = (uint8_t)(100 | DS_ACCENT * (beat == 12));
+            if (beat % 2 == 0) p->st[ch][i] = (uint8_t)(70 + DRND() % 30u);
+            if (beat == 6 || beat == 14) p->st[oh][i] = 80;
+        } else if (style == 1) {                                   /* breakbeat */
+            if (beat == 0 || beat == 10) p->st[0][i] = (uint8_t)(112 | (beat == 0 ? DS_ACCENT : 0));
+            if (beat == 4 || beat == 12) p->st[1][i] = (uint8_t)(104 | DS_ACCENT);
+            if (beat % 2 == 0 || (int)(DRND() % 100u) < density / 3) p->st[ch][i] = (uint8_t)(66 + DRND() % 34u);
+        } else {                                                   /* random */
+            if ((int)(DRND() % 100u) < density / 2 + 10) p->st[0][i] = vel;
+            if ((int)(DRND() % 100u) < density / 3) p->st[1][i] = vel;
+            if ((int)(DRND() % 100u) < density / 2) p->st[ch][i] = (uint8_t)(60 + DRND() % 40u);
+        }
+        if ((int)(DRND() % 100u) < density / 4 && i % 4 != 0) p->st[0][i] = (uint8_t)(90 + DRND() % 20u);                       /* a ghost kick */
+        if ((int)(DRND() % 100u) < density / 5) p->st[1][i] = p->st[1][i] ? p->st[1][i] : (uint8_t)(50 + DRND() % 30u);      /* a ghost snare */
+        if ((int)(DRND() % 100u) < density / 6) { int tt = 2 + (int)(DRND() % 3u); p->st[tt][i] = (uint8_t)(80 + DRND() % 40u); }       /* a tom */
+        if ((int)(DRND() % 100u) < density / 7) { int tt = 5 + (int)(DRND() % 2u); p->st[tt][i] = (uint8_t)(80 + DRND() % 30u); }       /* rim or clap */
+    }
+    #undef DRND
 }

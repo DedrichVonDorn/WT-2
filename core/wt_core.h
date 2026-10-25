@@ -124,7 +124,9 @@ enum {
     P_ARP_ON, P_ARP_MODE, P_ARP_RATE, P_ARP_OCT, P_ARP_GATE, P_ARP_SWING, P_ARP_LATCH,   /* the arpeggiator */
     P_EQ_ON, P_EQ_LOW, P_EQ_LOWF, P_EQ_MID, P_EQ_MIDF, P_EQ_Q, P_EQ_HIGH, P_EQ_HIGHF,    /* the EQ: gains in 0.1 dB, frequencies in Hz, Q in tenths */
     P_DR_KIT, P_DR_LEVEL, P_DR_SEQ, P_CORE2,
-    P_SYN_DIST, P_SYN_DRIVE, P_DR_DIST, P_DR_DRIVE, P_DR_RVSEND, P_DR_DLSEND, P_SYN_LEVEL,        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
+    P_SYN_DIST, P_SYN_DRIVE, P_DR_DIST, P_DR_DRIVE, P_DR_RVSEND, P_DR_DLSEND, P_SYN_LEVEL,
+    P_SC_AMT, P_SC_REL,                         /* sidechain: how far the bass drum ducks the synth (0..1000) and how long it takes to come back */
+    P_SCALE, P_ROOT, P_SCALE_SEQ,               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
@@ -234,6 +236,10 @@ typedef struct {
     uint8_t on;
 } wt_eq_t;
 
+#define WT_NSCALES 16
+extern const char *const wt_scale_names[WT_NSCALES];
+int wt_scale_snap(int scale, int root, int note);                /* the nearest note of the scale (the one below on a tie); scale 0 = off: unchanged */
+int wt_scale_step(int scale, int root, int note, int dir);       /* the next note of the scale above (dir > 0) or below */
 struct wt_drums;
 typedef struct {
     int16_t p[P_COUNT];
@@ -254,6 +260,8 @@ typedef struct {
     wt_eq_t eq;
     wt_sdist_t sdist[2];                      /* 0 the synth's voices, 1 the drums */
     uint32_t prof[4];                         /* clock ticks spent: voices, waiting for the drums, effects / EQ / output, control (LFOs, sequencer, arpeggiator); the screen reads and clears them */
+    float sc_env, sc_gain;                    /* sidechain: the duck's envelope (1 = just kicked) and the gain last applied */
+    uint8_t keymap[128];                      /* the note a key was played as (scale mode), so its release ends the right one */
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
     int32_t nact;                             /* voices sounding in this block */
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
@@ -276,6 +284,8 @@ void wt_synth_key_on(wt_synth_t *s, int note, int vel);
 void wt_synth_key_off(wt_synth_t *s, int note);
 void wt_arp_block(wt_synth_t *s);              /* called by the synth every WT_CTL samples */
 void wt_arp_stop(wt_synth_t *s);
+/* random patterns: notes of the scale (minor pentatonic when it is off), density % of steps, range in octaves 1..3, spice % (accents, slides, long notes) */
+void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice);
 void wt_seq_init(wt_seq_t *q);                 /* patterns empty, pattern 1 a bass line */
 void wt_seq_play(wt_synth_t *s, int on);       /* start (from step 1) or stop; stopping releases the sequencer's notes */
 void wt_seq_queue(wt_synth_t *s, int pat);     /* take pattern pat when the playing one wraps (at once when stopped) */

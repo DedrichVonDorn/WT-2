@@ -227,8 +227,8 @@ int main(int argc, char **argv)
     press(B_SEL);
     CHECK(!wui.sel_down && !wui.sel_latched, "SEL again did not end the mode");
     wui.page = (int8_t)page_named("OSC A");
-    press(B_LFO); press(B_LFO); press(B_LFO);
-    CHECK(!strcmp(PAGES[wui.page].title, "MOD 1"), "LFO x3 opens %s", PAGES[wui.page].title);
+    for (i = 0; i < 5; i++) press(B_LFO);
+    CHECK(!strcmp(PAGES[wui.page].title, "MOD 1"), "LFO x5 opens %s", PAGES[wui.page].title);
     {   int before = ui_p[pid[wui.page][2]];
         press(B_SEL); turn(EN_K3, 2);                                /* on a list page the knobs still edit the slot */
         CHECK(ui_p[pid[wui.page][2]] != before, "a list page's knob does nothing in the mode");
@@ -700,12 +700,12 @@ int main(int argc, char **argv)
         int sl, before;
         wui.sel_down = 0; wui.sel_latched = 0;
         wui_load_patch(0);
-        wui.page = (int8_t)page_named("LFO 1");
-        CHECK(pid[wui.page][2] == VP_MD0 && pid[wui.page][3] == VP_MA0, "LFO 1 page has no GOES TO / AMOUNT");
-        turn(EN_K3, 1);                                                                  /* the first destination after NONE */
+        wui.page = (int8_t)page_named("LFO 1 GOES TO");
+        CHECK(pid[wui.page][0] == VP_MD0 && pid[wui.page][1] == VP_MA0, "LFO 1 GOES TO page has no GOES TO / AMOUNT");
+        turn(EN_K1, 1);                                                                  /* the first destination after NONE */
         sl = src_slot(S_LFO1, 0);
         CHECK(sl >= 0 && ui_p[P_MX(sl, 1)] == D_WTPOS && ui_p[P_MX(sl, 2)] == 500 && synth.p[P_MX(sl, 1)] == D_WTPOS, "LFO 1 GOES TO did not make a slot (slot %d)", sl);
-        before = ui_p[P_MX(sl, 2)]; turn(EN_K4, 1);
+        before = ui_p[P_MX(sl, 2)]; turn(EN_K2, 1);
         CHECK(ui_p[P_MX(sl, 2)] > before && synth.p[P_MX(sl, 2)] == ui_p[P_MX(sl, 2)], "LFO 1 AMOUNT");
         snap("lfo1_goes_to");
         wui.page = (int8_t)page_named("ENV 2 GOES TO"); turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1);

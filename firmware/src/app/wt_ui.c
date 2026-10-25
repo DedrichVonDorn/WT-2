@@ -52,8 +52,10 @@ static const wpage_t PAGES[] = {
     {"ENV 3", B_ENV, K_DIALS, {"ENV3_ATK", "ENV3_DEC", "ENV3_SUS", "ENV3_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"ENV 2 GOES TO", B_ENV, K_DIALS, {"VP_MD2", "VP_MA2", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
     {"ENV 3 GOES TO", B_ENV, K_DIALS, {"VP_MD3", "VP_MA3", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
-    {"LFO 1", B_LFO, K_DIALS, {"LFO1_SHAPE", "LFO1_RATE", "VP_MD0", "VP_MA0"}, {"SHAPE", "RATE", "GOES TO", "AMOUNT"}},
-    {"LFO 2", B_LFO, K_DIALS, {"LFO2_SHAPE", "LFO2_RATE", "VP_MD1", "VP_MA1"}, {"SHAPE", "RATE", "GOES TO", "AMOUNT"}},
+    {"LFO 1", B_LFO, K_DIALS, {"LFO1_SHAPE", "LFO1_RATE", "LFO1_SYNC", 0}, {"SHAPE", "RATE", "SYNC TO TEMPO", 0}},
+    {"LFO 1 GOES TO", B_LFO, K_DIALS, {"VP_MD0", "VP_MA0", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
+    {"LFO 2", B_LFO, K_DIALS, {"LFO2_SHAPE", "LFO2_RATE", "LFO2_SYNC", 0}, {"SHAPE", "RATE", "SYNC TO TEMPO", 0}},
+    {"LFO 2 GOES TO", B_LFO, K_DIALS, {"VP_MD1", "VP_MA1", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
     {"MOD 1", B_LFO, K_DIALS, {"MX1_SRC", "MX1_DST", "MX1_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 2", B_LFO, K_DIALS, {"MX2_SRC", "MX2_DST", "MX2_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 3", B_LFO, K_DIALS, {"MX3_SRC", "MX3_DST", "MX3_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
@@ -183,6 +185,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_MIDI_DRCH || id == P_MIDI_OUTCH) return v ? 0 : "OFF";
     if (id == P_USB_AUDIO || id == P_CLK_SS) return E_ONOFF[v & 1];
     if (id == P_CLK_SRC) return E_CLK[v > 2 ? 2 : v];
+    if (id == P_LFO1_SYNC || id == P_LFO2_SYNC) return wt_lfo_div_names[v > 15 ? 15 : v];
     if (id == P_ROOT) return E_ROOT[v % 12];
     if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
     if (id == P_SYN_DIST || id == P_DR_DIST) return wt_fx_dist_names[v & 7];
@@ -648,7 +651,7 @@ static const struct { int8_t btn; const char *name; const char *t[8]; } NAV[] = 
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
     {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
-    {B_LFO, "LFO", {"LFO 1", "LFO 2", "MOD 1", 0, 0, 0, 0, 0}},
+    {B_LFO, "LFO", {"LFO 1", "LFO 1 GOES TO", "LFO 2", "LFO 2 GOES TO", "MOD 1", 0, 0, 0}},
     {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", 0, 0}},
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "GENERATE", "PLAY SETUP", 0, 0, 0, 0}},
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},

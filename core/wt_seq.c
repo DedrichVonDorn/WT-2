@@ -207,6 +207,8 @@ void wt_seq_play(wt_synth_t *s, int on)
         if (q->run) return;
         seq_note_off_all(s);
         q->pos = -1; q->n = 0; q->t = 0; q->slide_from = -1;
+        if (s->p[P_LFO1_SYNC]) s->lfo_ph[0] = 0;                    /* a synced LFO starts its cycle with the pattern */
+        if (s->p[P_LFO2_SYNC]) s->lfo_ph[1] = 0;
         q->len_q8 = step_len_q8(s, &q->pat[q->cur % WT_NPAT], 0);
         q->acc_q8 = q->len_q8;                                      /* the first step fires in the first block */
         q->run = 1;

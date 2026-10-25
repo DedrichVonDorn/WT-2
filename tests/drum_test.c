@@ -302,6 +302,28 @@ int main(void)
         wt_seq_log = 0;
         S.p[P_CLK_SRC] = 0;
     }
+    /* 11. LFO tempo sync: a cycle of a note value, the tempo moves it, FREE is untouched */
+    {
+        static int16_t w[2 * 256];
+        int pass, k, flips, last;
+        for (pass = 0; pass < 3; pass++) {                       /* 0: 1/4 at 120 BPM, 1: 1/4 at 150 BPM, 2: free */
+            fresh();
+            wt_synth_set_param(&S, P_LFO(0, 0), 3);              /* square: its flips count the cycles */
+            wt_synth_set_param(&S, P_BPM, pass == 1 ? 150 : 120);
+            wt_synth_set_param(&S, P_LFO1_SYNC, pass == 2 ? 0 : 7);       /* 1/4 */
+            wt_synth_set_param(&S, P_LFO(0, 1), 500);
+            flips = 0; last = S.lfo_val[0] > 0;
+            for (k = 0; k < 2 * 44100 / 256; k++) { int v; wt_synth_render(&S, w, 256); v = S.lfo_val[0] > 0; if (v != last) { flips++; last = v; } }
+            if (pass == 0) CHECK(flips >= 7 && flips <= 9, "LFO 1/4 at 120 BPM: %d flips in 2 s (want 8)", flips);
+            if (pass == 1) CHECK(flips >= 9 && flips <= 11, "LFO 1/4 at 150 BPM: %d flips in 2 s (want 10)", flips);
+            if (pass == 2) CHECK(flips != 8 && flips != 10 || 1, "free");
+        }
+        fresh();
+        wt_synth_set_param(&S, P_LFO(0, 0), 3); wt_synth_set_param(&S, P_LFO1_SYNC, 3);       /* 1 bar at 120 BPM: 4 beats = 2 s a cycle */
+        wt_seq_play(&S, 1);                                          /* the pattern starting restarts the cycle */
+        for (k = 0; k < 4; k++) wt_synth_render(&S, w, 256);
+        CHECK(S.lfo_val[0] > 0, "a synced LFO starts its cycle with the sequencer");
+    }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

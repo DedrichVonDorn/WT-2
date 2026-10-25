@@ -103,6 +103,7 @@ static void params_init(void)
         pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
         pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
         pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
+        pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -627,6 +628,10 @@ int wt_synth_active_voices(const wt_synth_t *s)
 static const int16_t uni_off[WT_MAXUNI + 1][WT_MAXUNI] = {
     {0}, {0}, {-1024, 1024}, {-1024, 0, 1024}, {-1024, -341, 341, 1024}, {-1024, -512, 0, 512, 1024}};
 
+/* an LFO cycle in beats, for the sync values 1..15: 4 bars down to a 1/32, plain, triplet and dotted */
+const char *const wt_lfo_div_names[16] = {"FREE", "4 BARS", "2 BARS", "1 BAR", "1/2.", "1/2", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "1/16.", "1/16", "1/16T", "1/32"};
+static const float LFO_BEATS[16] = {0.0f, 16.0f, 8.0f, 4.0f, 3.0f, 2.0f, 1.5f, 1.0f, 2.0f / 3.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.375f, 0.25f, 1.0f / 6.0f, 0.125f};
+
 static void lfo_block(wt_synth_t *s)
 {
     int i;
@@ -634,6 +639,12 @@ static void lfo_block(wt_synth_t *s)
         uint32_t old = s->lfo_ph[i], ph;
         int shape = s->p[P_LFO(i, 0)];
         int32_t t, out;
+        int sy = s->p[P_LFO1_SYNC + i];
+        if (sy > 0 && sy < 16) {                                    /* tempo sync: cycles of a note value; the tempo, and the external clock's corrections, move it */
+            float spc = LFO_BEATS[sy] * (44100.0f * 60.0f * 16.0f / (float)wt_bpm_x16(s));          /* samples per cycle */
+            float adv = (float)s->blk_inc[s->cur_blk & 15] * (1.0f / 256.0f);                      /* samples this block is worth */
+            s->lfo_ph[i] = ph = old + (uint32_t)(adv * (4294967296.0f / spc));
+        } else
         s->lfo_ph[i] = ph = old + wt_lfo_inc[s->p[P_LFO(i, 1)]] * WT_CTL;
         if (ph < old) { s->lfo_rnd[i][0] = s->lfo_rnd[i][1]; s->lfo_rnd[i][1] = rnd32(s); }
         t = (int32_t)(ph >> 16);

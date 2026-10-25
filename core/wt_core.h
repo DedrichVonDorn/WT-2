@@ -130,7 +130,8 @@ enum {
     P_SYN_MUTE, P_DR_MUTE,                      /* the mixer: 0 normal, 1 muted, 2 solo (the synth; the drum machine as a whole). A drum track's own state is in wt_drums_t.mute */
     P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH,       /* USB MIDI: the channel the synth listens on (0 = all), the drums' channel (0 = off, 10 default), the channel it sends played notes on (0 = off) */
     P_USB_AUDIO,                                /* the stereo mix over USB audio: 1 on, 0 off (device) */
-    P_CLK_SRC, P_CLK_SS,                        /* the sequencers' clock: 0 internal, 1 MIDI (the TRS jack), 2 USB; and whether Start / Continue / Stop from it start and stop them */               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
+    P_CLK_SRC, P_CLK_SS,                        /* the sequencers' clock: 0 internal, 1 MIDI (the TRS jack), 2 USB; and whether Start / Continue / Stop from it start and stop them */
+    P_LFO1_SYNC, P_LFO2_SYNC,                   /* an LFO's rate as a note value of the tempo: 0 free (its RATE), 1..15 from 4 bars to 1/32 (wt_lfo_div_names) */               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
@@ -242,6 +243,7 @@ typedef struct {
 
 #define WT_NSCALES 16
 extern const char *const wt_scale_names[WT_NSCALES];
+extern const char *const wt_lfo_div_names[16];   /* FREE, 4 BAR .. 1/32 */
 int wt_scale_snap(int scale, int root, int note);                /* the nearest note of the scale (the one below on a tie); scale 0 = off: unchanged */
 int wt_scale_step(int scale, int root, int note, int dir);       /* the next note of the scale above (dir > 0) or below */
 /* an external MIDI clock (24 ticks to the beat): a phase-locked loop turns the ticks into a steady position, so the sequencers step smoothly

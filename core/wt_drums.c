@@ -66,6 +66,8 @@ void wt_drums_play(wt_synth_t *s, int on)
     if (on) {
         if (D->run || !s->p[P_DR_SEQ]) return;       /* the DR SEQ switch: whether the drums follow PLAY */
         D->pos = -1; D->n = 0;
+        if (s->p[P_LFO1_SYNC] && !s->seq.run) s->lfo_ph[0] = 0;
+        if (s->p[P_LFO2_SYNC] && !s->seq.run) s->lfo_ph[1] = 0;
         D->len_q8 = dstep_len_q8(s, &D->pat[D->cur % WT_NDPAT], 0);
         D->acc_q8 = D->len_q8;                              /* the first step fires in the first block */
         D->run = 1;

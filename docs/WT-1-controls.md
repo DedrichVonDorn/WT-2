@@ -452,8 +452,16 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 |---|---|---|
 | K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
 | K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
-| K3 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
-| K4 | AMOUNT | How far the warp mode is pushed. |
+| K3 | SYNC TO TEMPO |  |
+
+#### LFO 1 GOES TO
+
+![LFO 1 GOES TO](screens/page_LFO_1_GOES_TO.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
+| K2 | AMOUNT | How far the warp mode is pushed. |
 
 #### LFO 2
 
@@ -463,8 +471,16 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 |---|---|---|
 | K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
 | K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
-| K3 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
-| K4 | AMOUNT | How far the warp mode is pushed. |
+| K3 | SYNC TO TEMPO |  |
+
+#### LFO 2 GOES TO
+
+![LFO 2 GOES TO](screens/page_LFO_2_GOES_TO.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
+| K2 | AMOUNT | How far the warp mode is pushed. |
 
 #### MOD 1
 

@@ -20,7 +20,7 @@ static int16_t wtab_mem[WT_NTABLES][WT_TAB_SAMPLES] __attribute__((section(".poo
 static wt_sample_t wsmp[3];
 
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC };
 #define WCQ 64u
 static volatile uint8_t wq_t[WCQ], wq_a[WCQ];
 static volatile int16_t wq_b[WCQ];
@@ -48,6 +48,7 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
     case WC_MOD: wt_synth_modwheel(&synth, b); break;
     case WC_ALLOFF: wt_synth_all_off(&synth); break;
     case WC_PLAY: wt_seq_play(&synth, a); wt_drums_play(&synth, a); break;
+    case WC_PANIC: wt_synth_panic(&synth); break;
     case WC_DHIT: wt_drums_hit(&synth, a, b); break;
     case WC_DQUEUE: wt_drums_queue(&synth, a); break;
     case WC_DSET: wt_drums_set(&drums, (a >> 4) & 1, a & 15, (b >> 8) & 15, b & 127); break;      /* kit << 4 | track; i << 8 | value */

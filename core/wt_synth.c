@@ -301,7 +301,8 @@ static void fx_reset(wt_synth_t *s)
 #define FX_IN 4.0f
 #define FX_OUT 0.25f
 
-static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *drev, const float *ddly)
+/* smono: the synth alone, mono, in the effects' units, when the drums are in the mix too (the synth's sends must not carry the drums); null = the mix itself */
+static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *drev, const float *ddly, const float *smono)
 {
     const int16_t *P = s->p;
     int on = P[P_FX0 + FX_DIST] || P[P_FX0 + FX_COMP] || P[P_FX_RVSEND] || P[P_FX_DLSEND] || drev;
@@ -314,7 +315,7 @@ static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *d
         float m;
         dl[i] = (float)accL[i] * (FX_IN / 32768.0f);
         dr[i] = (float)accR[i] * (FX_IN / 32768.0f);
-        m = (dl[i] + dr[i]) * 0.5f;
+        m = smono ? smono[i] : (dl[i] + dr[i]) * 0.5f;
         rv[i] = m * rs;
         dy[i] = m * ds;
         if (drev) { rv[i] += drev[i]; dy[i] += ddly[i]; }
@@ -948,7 +949,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
     t1 = TICK(); s->prof[1] += t1 - t0;
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
-        float dr[WT_CTL], dd[WT_CTL];
+        float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];
         int dact = D && D->active;
         if (s->p[P_SYN_DIST]) {                                  /* the synth's own distortion, before the drums join */
             wt_sdist_t *sd = &s->sdist[0];
@@ -959,6 +960,8 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 accR[i] = (int32_t)(r > 1.0e8f ? 1.0e8f : r < -1.0e8f ? -1.0e8f : r);
             }
         }
+        if (dact)                                                /* the synth alone, for its own sends */
+            for (i = 0; i < WT_CTL; i++) sm[i] = ((float)accL[i] * (FX_IN / 32768.0f) + (float)accR[i] * (FX_IN / 32768.0f)) * 0.5f;
         if (dact) {                                              /* the drums into the mix: their level, and their sends in the effects' units */
             float lv = (float)s->p[P_DR_LEVEL] * (16384.0f / 1000.0f), ls = (float)s->p[P_DR_LEVEL] * (2.0f / 1000.0f);
             float rs = ls * (float)s->p[P_DR_RVSEND] * (1.0f / 127.0f), ds = ls * (float)s->p[P_DR_DLSEND] * (1.0f / 127.0f);   /* the drums' own sends */
@@ -974,7 +977,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             }
         }
         t0 = TICK();
-        fx_block(s, accL, accR, dact ? dr : 0, dact ? dd : 0);
+        fx_block(s, accL, accR, dact ? dr : 0, dact ? dd : 0, dact ? sm : 0);
         eq_block(s, accL, accR);
         for (i = 0; i < WT_CTL; i++) {
             out[2 * (b + i)] = (int16_t)limiter((int32_t)(((int64_t)accL[i] * g) >> 15));

@@ -73,6 +73,8 @@ void wt_drums_play(wt_synth_t *s, int on)
     } else { D->run = 0; D->pos = -1; }
 }
 
+void wt_drums_panic(wt_synth_t *s) { wt_drums_t *D = s->dr; if (D) { D->run = 0; D->pos = -1; D->nhit = 0; } }
+
 void wt_drums_queue(wt_synth_t *s, int pat)
 {
     wt_drums_t *D = s->dr;

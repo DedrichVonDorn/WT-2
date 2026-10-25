@@ -43,7 +43,7 @@ static wt_table_t wtab[WT_NTABLES];
 static uint32_t fm1_ms;
 static void drain(void);
 static void fm1_wdt_feed(void) { fm1_ms++; drain(); }      /* the device's audio interrupt takes commands while the main loop waits */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC };
 static int16_t wpatch[P_COUNT];
 static volatile uint8_t wpatch_pending;
 static struct { uint8_t t, a; int16_t b; } cq[4096];
@@ -59,6 +59,7 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_PARAM: wt_synth_set_param(&synth, cq[i].a, cq[i].b); break;
         case WC_ALLOFF: wt_synth_all_off(&synth); break;
         case WC_PLAY: wt_seq_play(&synth, cq[i].a); wt_drums_play(&synth, cq[i].a); break;
+        case WC_PANIC: wt_synth_panic(&synth); break;
         case WC_DHIT: wt_drums_hit(&synth, cq[i].a, cq[i].b); break;
         case WC_DQUEUE: wt_drums_queue(&synth, cq[i].a); break;
         case WC_DSET: wt_drums_set(&drums, (cq[i].a >> 4) & 1, cq[i].a & 15, (cq[i].b >> 8) & 15, cq[i].b & 127); break;
@@ -569,42 +570,92 @@ int main(int argc, char **argv)
     /* 6k. the sequencer's note editing: hold a step, K1 pitch, K2 velocity, K3 length, K4 gate */
     {
         int key_of_slot[16], k;
+        static int16_t a[2 * 256];
         for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
         wui.sel_down = 0; wui.sel_latched = 0; wui.rec = 0; wui.oct = 0;
         wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.held = -1;
         synth.seq.cur = 0; wt_seq_clear(cur_pat());
         sim_keys = 1u << key_of_slot[2]; frame();                                      /* hold step 3: on at once with the last note */
         CHECK(cur_pat()->step[2].note[0] != 0, "holding an empty step did not put a note on it");
-        for (k = 0; k < 5; k++) turn(EN_K1, 1);                                        /* pitch up five semitones */
+        for (k = 0; k < 5; k++) turn(EN_K1, 1);
         { int n0 = cur_pat()->step[2].note[0]; for (k = 0; k < 3; k++) turn(EN_K1, -1); CHECK(cur_pat()->step[2].note[0] == n0 - 3, "K1 pitch"); }
         turn(EN_K2, -1); CHECK(cur_pat()->step[2].vel < 100, "K2 velocity");
         turn(EN_K3, 1); turn(EN_K3, 1); turn(EN_K3, 1);                                 /* three steps longer */
-        CHECK(step_len(2) == 4, "length %d (want 4)", step_len(2));
-        CHECK((cur_pat()->step[3].flags & SF_TIE) && !cur_pat()->step[3].note[0] && (cur_pat()->step[5].flags & SF_TIE), "the tie steps are not there");
-        turn(EN_K3, -1); CHECK(step_len(2) == 3 && !cur_pat()->step[5].flags, "length down: %d", step_len(2));
-        turn(EN_K4, 1); CHECK(cur_pat()->step[2].gate > 60 && cur_pat()->step[3].gate == cur_pat()->step[2].gate, "K4 gate (carried to the ties)");
+        CHECK(step_len(2) == 4 && ((cur_pat()->step[2].flags >> 4) & 15) == 3, "length %d (want 4)", step_len(2));
+        CHECK(!(cur_pat()->step[3].flags & SF_ON) && !cur_pat()->step[3].note[0], "a long note must not write anything into the steps after it");
+        turn(EN_K3, -1); CHECK(step_len(2) == 3, "length down: %d", step_len(2));
+        turn(EN_K4, 1); CHECK(cur_pat()->step[2].gate > 60, "K4 gate");
         snap("steps_long_note");
         sim_keys = 0; frame();
-        /* the next step has a note of its own: the length stops there */
-        cur_pat()->step[7].note[0] = 60; cur_pat()->step[7].flags = SF_ON;
-        sim_keys = 1u << key_of_slot[3]; frame();                                        /* holding a tie step edits its note (step 3) */
-        CHECK(wui.held == 2, "holding a tie step selected step %d, not its note (step 3)", wui.held + 1);
-        for (k = 0; k < 8; k++) turn(EN_K3, 1);
-        CHECK(step_len(2) <= 5, "the note was lengthened into the step that has a note (%d)", step_len(2));
-        sim_keys = 0; frame();
-        /* playing: the note starts on step 3 and ends after its last step */
-        {           static int16_t a[2 * 256];
-          int j, on_t = -1, off_t = -1;
-          wt_seq_clear(&synth.seq.pat[1]); synth.seq.pat[1] = *cur_pat(); synth.seq.cur = 1;
+        /* poly: steps 4 and 5 have notes of their own while note 3 rings over them: nothing cuts it */
+        cur_pat()->step[3].note[0] = 64; cur_pat()->step[3].flags = SF_ON; cur_pat()->step[4].note[0] = 67; cur_pat()->step[4].flags = SF_ON;
+        { int j, on_t = -1, off_t = -1, cut = 0, root = cur_pat()->step[2].note[0], got3 = 0;
           wt_seq_log = logger; g_nev = 0;
           wt_synth_set_param(&synth, P_BPM, 120); wt_seq_play(&synth, 1);
-          for (j = 0; j < 12 * 5512 / 256; j++) wt_synth_render(&synth, a, 256);
+          for (j = 0; j < 8 * 5512 / 256; j++) wt_synth_render(&synth, a, 256);
           wt_seq_play(&synth, 0); wt_seq_log = 0;
-          for (j = 0; j < g_nev; j++) { if (g_ev_k[j] == 1 && on_t < 0 && g_ev_n[j] == cur_pat()->step[2].note[0]) on_t = (int)g_ev_t[j]; if (g_ev_k[j] == 0 && off_t < 0 && g_ev_n[j] == cur_pat()->step[2].note[0]) off_t = (int)g_ev_t[j]; }
-          CHECK(on_t >= 0 && off_t > on_t, "long note: on %d off %d", on_t, off_t);
-          { int want = (int)((step_len(2) - 1) * 5512.5 + 5512.5 * cur_pat()->step[2].gate / 100); CHECK(off_t - on_t > want - 40 && off_t - on_t < want + 40, "a 3-step note: on %d off %d, lasted %d samples (about %d)", on_t, off_t, off_t - on_t, want); }
-          synth.seq.cur = 0;
-        }
+          for (j = 0; j < g_nev; j++) {
+              if (g_ev_k[j] == 1 && g_ev_n[j] == root && on_t < 0) on_t = (int)g_ev_t[j];
+              if (g_ev_k[j] == 1 && (g_ev_n[j] == 64 || g_ev_n[j] == 67)) got3++;
+              if (g_ev_k[j] == 0 && g_ev_n[j] == root && off_t < 0 && g_ev_t[j] > 100) off_t = (int)g_ev_t[j];
+          }
+          { int want = (int)(2 * 5512.5 + 5512.5 * cur_pat()->step[2].gate / 100);
+            CHECK(on_t >= 0 && off_t > on_t, "poly long note: on %d off %d", on_t, off_t);
+            CHECK(off_t - on_t > want - 40 && off_t - on_t < want + 40, "the long note lasted %d, wanted %d (it was cut by the notes after it?)", off_t - on_t, want); }
+          CHECK(got3 == 2, "the notes under the long one did not play (%d)", got3);
+          (void)cut; }
+    }
+    /* 6k2. nothing is left sounding: keys let go on another page, a pitch key let go after its step, the panic */
+    {
+        int key_of_slot[16], k, i2, gated = 0;
+        static int16_t a[2 * 256];
+        for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
+        wt_synth_panic(&synth); drain();
+        wui.page = (int8_t)page_named("OSC A");
+        sim_keys = 1u << 4; frame(); frame();                                          /* a note played on the keyboard ... */
+        wui.page = (int8_t)page_named("STEPS");                                        /* ... the page changes under the finger ... */
+        sim_keys = 0; frame(); frame();                                                /* ... and it is let go */
+        wt_synth_render(&synth, a, 256);
+        for (i2 = 0; i2 < WT_NVOICES; i2++) gated += synth.v[i2].gate != 0;
+        CHECK(gated == 0, "a key let go on another page left %d notes held", gated);
+        wui.held = -1; wt_seq_clear(cur_pat());
+        sim_keys = 1u << key_of_slot[6]; frame();                                       /* hold a step, press a pitch key, let the STEP go first */
+        sim_keys |= 1u << 13; frame(); sim_keys &= ~(1u << key_of_slot[6]); frame(); frame(); sim_keys = 0; frame(); frame();
+        wt_synth_render(&synth, a, 256); gated = 0;
+        for (i2 = 0; i2 < WT_NVOICES; i2++) gated += synth.v[i2].gate != 0;
+        CHECK(gated == 0, "a pitch key let go after its step left %d notes held", gated);
+        /* PLAY twice quickly: stop everything and cut the voices */
+        wt_synth_note_on(&synth, 60, 100); wt_seq_play(&synth, 1); wt_drums_play(&synth, 1);
+        wui.page = (int8_t)page_named("STEPS");
+        press(B_PLAY); press(B_PLAY);
+        wt_synth_render(&synth, a, 256);
+        CHECK(!synth.seq.run && !drums.run && wt_synth_active_voices(&synth) == 0, "double PLAY: run %d drums %d voices %d", synth.seq.run, drums.run, wt_synth_active_voices(&synth));
+        for (k = 0; k < 40; k++) frame();                                               /* the window for a double tap passes */
+    }
+    /* 6k3. REC keeps how long a key is held: step by step (by time) and live (by steps) */
+    {
+        int k, idx;
+        static int16_t a[2 * 256];
+        wui.page = (int8_t)page_named("STEPS"); wui.held = -1; synth.seq.cur = 0; wt_seq_clear(cur_pat()); wt_synth_set_param(&synth, P_BPM, 120); ui_p[P_BPM] = 120;
+        press(B_REC); CHECK(wui.rec, "REC");
+        wui.rec_pos = 0;
+        sim_keys = 1u << 7; frame();
+        for (k = 0; k < 22; k++) frame();                                               /* about 3 sixteenths at 120 BPM (125 ms each) */
+        sim_keys = 0; frame();
+        CHECK(cur_pat()->step[0].note[0] == 53 + 7 && step_len(0) == 3, "step-by-step REC length %d", step_len(0));
+        CHECK(wui.rec_pos == 3, "the next note goes at step %d, after the held one (want 4)", wui.rec_pos + 1);
+        sim_keys = 1u << 9; frame(); sim_keys = 0; frame(); frame();                    /* a quick tap: one step */
+        CHECK(step_len(3) == 1 && cur_pat()->step[3].note[0] == 53 + 9, "a tap is one step (%d)", step_len(3));
+        wt_seq_clear(cur_pat());
+        wt_seq_play(&synth, 1);
+        for (k = 0; k < 3 * 5512 / 256 + 10; k++) wt_synth_render(&synth, a, 256);      /* into the pattern */
+        idx = synth.seq.pos;
+        sim_keys = 1u << 5; frame();
+        for (k = 0; k < 3 * 5512 / 256; k++) wt_synth_render(&synth, a, 256);           /* hold it for 3 steps of playback */
+        sim_keys = 0; frame();
+        { int found = -1, j; for (j = 0; j < 64; j++) if (cur_pat()->step[j].note[0] == 53 + 5) found = j;
+          CHECK(found >= 0 && step_len(found) == 3, "live REC length %d (the note went on step %d, playing near %d)", found >= 0 ? step_len(found) : 0, found + 1, idx + 1); }
+        wt_seq_play(&synth, 0); press(B_REC); wt_seq_clear(cur_pat()); wui.rec = 0;
     }
     /* 6l. LFO pages: where it goes, how much; envelopes too */
     {

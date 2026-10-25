@@ -89,6 +89,30 @@ int main(void)
             int n = wt_drums_nparams(kit, t);
             for (i = 0; i < n; i++) { const x0x_param_t *pp = wt_drums_param(kit, t, i); wt_drums_set(&D, kit, t, i, pp->max); wt_drums_set(&D, kit, t, i, 0); wt_drums_set(&D, kit, t, i, pp->def); CHECK(pp->name != 0 && pp->max > 0, "param %d.%d.%d", kit, t, i); }
         }
+    /* 5. the synth's delay send must not carry the drums: with the drums' own send at 0 the drum hit makes no echo, whatever the synth's send is */
+    {
+        static int16_t w[2 * 4096];
+        double e[2];
+        int mode, i2, n, p;
+        for (mode = 0; mode < 2; mode++) {          /* 0: synth send full, drums send 0;  1: synth send 0, drums send full */
+            double acc = 0;
+            fresh();
+            wt_synth_set_param(&S, P_FX_DLSEND, mode == 0 ? 127 : 0);
+            wt_synth_set_param(&S, P_DR_DLSEND, mode == 0 ? 0 : 127);
+            wt_synth_set_param(&S, P_FX0 + FX_DL_LEVEL, 127);
+            wt_synth_set_param(&S, P_FX0 + FX_DL_TIME, 5);
+            wt_synth_set_param(&S, P_FX0 + FX_DL_FDBK, 60);
+            n = wt_drums_nparams(0, 1);
+            for (p = 0; p < n; p++) if (!strcmp(wt_drums_param(0, 1, p)->name, "Dly")) wt_drums_set(&D, 0, 1, p, 127);
+            wt_drums_hit(&S, 1, 127);
+            for (i2 = 0; i2 < 12; i2++) {
+                wt_synth_render(&S, w, 4096);
+                if (i2 >= 3) { int m; for (m = 0; m < 2 * 4096; m++) acc += (double)w[m] * w[m]; }          /* after the hit itself (0.28 s on) */
+            }
+            e[mode] = acc;
+        }
+        CHECK(e[1] > 1e8 && e[0] < e[1] * 0.02, "the synth's delay send carries the drums: echo energy %.3g (drums send 0) vs %.3g (drums send full)", e[0], e[1]);
+    }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

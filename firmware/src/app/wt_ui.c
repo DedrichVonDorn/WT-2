@@ -123,12 +123,15 @@ static struct {
     uint8_t dheld_used, dhits;
     uint8_t slot, what, armed, msg;             /* SAVE page: the slot (0..19), what to store, waiting for the second press, the last result (0 none, 1 saved, 2 erased, 3 failed) */
     uint32_t armed_t, msg_t;
-    char toast[24]; uint32_t toast_t;           /* a message over the screen for a moment (the table PRESETS chose) */
+    char toast[24], toast2[24]; uint32_t toast_t;           /* a message over the screen for a moment (the table PRESETS chose) */
     char pname[14];                             /* the loaded patch's name */
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
+    uint8_t recst[NKEYS];                       /* REC live: the step a key wrote (+1), and when */
+    uint32_t rec8[NKEYS], rt0, play_t;
+    int8_t rpk; uint8_t ri;                     /* REC step by step: the key held and the step it wrote */
 } wui;
 static int8_t dmir[2][WT_DTRACKS][12];            /* the drum pots as the screen knows them (the engines are only written through the queue) */
 static uint8_t dflash[WT_DTRACKS];
@@ -486,7 +489,7 @@ static void wui_init(void)
     pat_load();
     drums_load();
     str_cpy(wui.pname, wt_patch_names[0], 13);
-    wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48;
+    wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
 }
 
 /* ---- modulation by hand ---- */
@@ -607,35 +610,21 @@ static void wui_button(int btn)                 /* a button was pressed: its fir
 }
 
 /* ---- the step grid ---- */
-/* A note's length is the run of tie steps after it (SF_ON | SF_TIE, no note): the note sounds through all of them. */
-static int step_root(int i)                     /* the step whose note a tie step continues */
+/* A note's length is stored in its step (flags bits 4..7: 1..16 steps). It sounds that long whatever the steps after it hold, so a long
+ * note rings on under later notes (poly mode); the gate says how much of its last step it sounds. */
+static int step_len(int r) { return ((cur_pat()->step[r % WT_NSTEP].flags >> 4) & 15) + 1; }
+static int step_covered(int i)                  /* a note started before step i is still sounding in it */
 {
-    wt_pat_t *q = cur_pat();
-    while (i > 0) { const wt_step_t *st = &q->step[i]; if (st->note[0] || !(st->flags & SF_TIE)) break; i--; }
-    return i;
-}
-static int step_len(int r)                      /* steps the note at r lasts: 1 + the ties after it */
-{
-    wt_pat_t *q = cur_pat();
-    int n = 1;
-    while (r + n < q->len && r + n < WT_NSTEP) { const wt_step_t *st = &q->step[r + n]; if ((st->flags & SF_TIE) && !st->note[0]) n++; else break; }
-    return n;
-}
-static void chain_apply(int r)                  /* the root's on / gate / velocity carried to its ties */
-{
-    wt_pat_t *q = cur_pat();
-    int n = step_len(r), k;
-    for (k = 1; k < n; k++) {
-        wt_step_t *t = &q->step[r + k];
-        t->flags = (uint8_t)(SF_TIE | (q->step[r].flags & SF_ON)); t->gate = q->step[r].gate; t->vel = q->step[r].vel; t->prob = q->step[r].prob;
-    }
+    const wt_pat_t *q = cur_pat();
+    int k;
+    for (k = i > 15 ? i - 15 : 0; k < i; k++) { const wt_step_t *st = &q->step[k]; if ((st->flags & SF_ON) && st->note[0] && k + (((st->flags >> 4) & 15) + 1) > i) return 1; }
+    return 0;
 }
 static void step_press(int slot, uint32_t b)    /* a white key went down on the STEPS page */
 {
     int i = wui.sp * 16 + slot;
     wt_step_t *st;
     if (i >= WT_NSTEP) return;
-    i = step_root(i);                           /* a tie step is its note: holding it edits the whole note */
     st = &cur_pat()->step[i];
     wui.held = (int8_t)i; wui.held_used = 0;
     if (b & (1u << B_ENV)) { st->flags ^= SF_ACCENT; wui.held_used = 1; }                    /* ENV held: accent */
@@ -652,7 +641,6 @@ static void step_release(void)
     if (wui.held >= 0 && !wui.held_used) {      /* a tap on a step that had a note: switch it (and its ties) on / off */
         wt_step_t *st = &cur_pat()->step[wui.held];
         st->flags ^= SF_ON;
-        chain_apply(wui.held);
     }
     if (wui.held >= 0) { int k = slot_key[wui.held % 16]; if (wui.keynote[k]) { wq_put(WC_OFF, wui.keynote[k], 0); wui.keynote[k] = 0; } }
     wui.held = -1; wui.dirty = 1;
@@ -663,24 +651,12 @@ static void step_knob(int k, int32_t d)
 {
     wt_pat_t *q = cur_pat();
     wt_step_t *st = &q->step[wui.held];
-    int v, n;
+    int v;
     wui.held_used = 1;
-    if (k == 2) {                               /* length: clockwise adds a step to the note, anticlockwise takes one off */
-        int dir = d > 0 ? 1 : -1, cnt = (int)(d > 0 ? d : -d);
-        while (cnt--) {
-            n = step_len(wui.held);
-            if (dir > 0) {
-                int j = wui.held + n;
-                wt_step_t *t;
-                if (j >= q->len || j >= WT_NSTEP) break;                                  /* the end of the pattern */
-                t = &q->step[j];
-                if (t->note[0] && (t->flags & SF_ON)) break;                              /* the next step has a note of its own: clear it first */
-                t->note[0] = t->note[1] = t->note[2] = t->note[3] = 0;
-            } else if (n <= 1) break;
-            else q->step[wui.held + n - 1].flags = 0;
-            if (dir > 0) q->step[wui.held + n].flags = SF_TIE;
-            chain_apply(wui.held);
-        }
+    if (k == 2) {                               /* length: clockwise longer, anticlockwise shorter (1..16 steps) */
+        int L = step_len(wui.held) + (d > 0 ? 1 : -1) * (int)(d > 0 ? d : -d);
+        L = L < 1 ? 1 : L > 16 ? 16 : L;
+        st->flags = (uint8_t)((st->flags & 15) | ((L - 1) << 4));
         wui.dirty = 1;
         return;
     }
@@ -693,11 +669,28 @@ static void step_knob(int k, int32_t d)
     } else if (k == 1) { v = st->vel + (int)d * 3; st->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v); }
     else if ((wui.bprev >> B_ARP) & 1u) { v = st->prob + (int)d * 5; st->prob = (uint8_t)(v < 5 ? 5 : v > 100 ? 100 : v); }
     else { v = st->gate + (int)d * 5; st->gate = (uint8_t)(v < 5 ? 5 : v > 100 ? 100 : v); }
-    chain_apply(wui.held);
     wui.dirty = 1;
 }
 
-static void record_note(int note)                   /* REC: the key played goes into the pattern */
+/* REC: a key played goes into the pattern, and how long you hold it is the note's length. Playing: the length is the steps that passed
+ * between press and release. Stopped (step by step): the time held in step lengths, then the next note goes after it. */
+static int steps_per_beat(void) { static const uint8_t SPB[4] = {4, 6, 8, 3}; return SPB[cur_pat()->rate & 3]; }
+static void rec_finish_pending(uint32_t now)    /* the step-by-step note being held ends: its length, and where the next one goes */
+{
+    wt_pat_t *q = cur_pat();
+    uint32_t step_ms, held, L;
+    wt_step_t *st;
+    if (wui.rpk < 0) return;
+    st = &q->step[wui.ri % WT_NSTEP];
+    step_ms = 60000u / ((uint32_t)(ui_p[P_BPM] < 20 ? 20 : ui_p[P_BPM]) * (uint32_t)steps_per_beat());
+    held = now - wui.rt0;
+    L = (held + step_ms / 2u) / (step_ms ? step_ms : 1u);
+    L = L < 1u ? 1u : L > 16u ? 16u : L;
+    st->flags = (uint8_t)((st->flags & 15u) | ((L - 1u) << 4));
+    wui.rec_pos = (uint8_t)((wui.ri + L) % q->len);
+    wui.rpk = -1; wui.dirty = 1;
+}
+static void record_note(int note, int key)
 {
     wt_pat_t *q = cur_pat();
     int i;
@@ -705,9 +698,12 @@ static void record_note(int note)                   /* REC: the key played goes 
     if (synth.seq.run && synth.seq.pos >= 0) {      /* live: the nearer step (a note a little early belongs to the next one) */
         i = synth.seq.pos + (synth.seq.phase8 > 128 ? 1 : 0);
         if (i >= q->len) i = 0;
+        wui.recst[key] = (uint8_t)(i + 1); wui.rec8[key] = (uint32_t)synth.seq.pos * 256u + synth.seq.phase8;
     } else {                                        /* stopped: step by step */
+        rec_finish_pending(fm1_ms);                 /* the note still held (a chord of notes pressed one after another) ends here */
         i = wui.rec_pos;
         if (i >= q->len) i = 0;
+        wui.rpk = (int8_t)key; wui.ri = (uint8_t)i; wui.rt0 = fm1_ms;
         wui.rec_pos = (uint8_t)(i + 1 >= q->len ? 0 : i + 1);
     }
     st = &q->step[i];
@@ -715,6 +711,23 @@ static void record_note(int note)                   /* REC: the key played goes 
     st->vel = 100; st->gate = 70; st->prob = 100; st->flags = SF_ON;
     wui.last_note = (uint8_t)note;
     wui.dirty = 1;
+}
+static void rec_release(int key)                    /* a recorded key is let go */
+{
+    wt_pat_t *q = cur_pat();
+    if (wui.rpk == key) { rec_finish_pending(fm1_ms); return; }
+    if (wui.recst[key]) {
+        int idx = wui.recst[key] - 1;
+        uint32_t span = (uint32_t)q->len * 256u, now = (uint32_t)(synth.seq.pos < 0 ? 0 : synth.seq.pos) * 256u + synth.seq.phase8, delta, L;
+        wt_step_t *st = &q->step[idx % WT_NSTEP];
+        wui.recst[key] = 0;
+        if (!synth.seq.run || !span || !(st->flags & SF_ON)) return;
+        delta = (now + span - wui.rec8[key] % span) % span;
+        L = (delta + 128u) / 256u;
+        L = L < 1u ? 1u : L > 16u ? 16u : L;
+        st->flags = (uint8_t)((st->flags & 15u) | ((L - 1u) << 4));
+        wui.dirty = 1;
+    }
 }
 
 /* ---- the drums ---- */
@@ -789,6 +802,10 @@ static void wui_input(void)
     for (i = 0; i < NKEYS; i++)
         if ((diff >> i) & 1u) {
             int down = (k >> i) & 1u;
+            if (!down) {                            /* a key let go: whatever it started ends, on whatever page it is now (a note must never be left sounding) */
+                if (wui.keynote[i]) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
+                if (wui.recst[i] || wui.rpk == (int)i) rec_release((int)i);
+            }
             if (dany && black_slot[i] >= 0) { if (down) dpad(black_slot[i]); continue; }              /* on the drum pages the black keys are the pads */
             if (dpg && white_slot[i] >= 0) { if (down) dstep_press(white_slot[i], b); else if (wui.dheld == wui.dsp * 16 + white_slot[i]) dstep_release(); continue; }
             if (stepkeys && wui.held >= 0 && down && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) {
@@ -798,27 +815,24 @@ static void wui_input(void)
                 n = n < 0 ? 0 : n > 127 ? 127 : n;
                 hs->note[0] = (uint8_t)n; hs->flags |= SF_ON; wui.last_note = (uint8_t)n; wui.held_used = 1; wui.dirty = 1;
                 wq_put(WC_ON, (uint8_t)n, hs->vel); wui.keynote[i] = (uint8_t)n;
-            } else if (stepkeys && wui.held >= 0 && !down) {
-                if (wui.keynote[i] && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
-                else if (white_slot[i] >= 0 && wui.held == wui.sp * 16 + white_slot[i]) step_release();
             } else if (stepkeys) {                  /* on the STEPS page the keys are the steps (white) and the patterns (black) */
                 if (white_slot[i] >= 0) { if (down) step_press(white_slot[i], b); else if (wui.held == wui.sp * 16 + white_slot[i]) step_release(); }
-                else if (down && black_slot[i] >= 0 && black_slot[i] < WT_NPAT) { wq_put(WC_QUEUE, (uint8_t)black_slot[i], 0); wui.sp = 0; wui.dirty = 1; }
+                else if (down && black_slot[i] >= 0 && black_slot[i] < WT_NPAT && wui.held < 0) { wq_put(WC_QUEUE, (uint8_t)black_slot[i], 0); wui.sp = 0; wui.dirty = 1; }
             } else if (down) {
                 int n = 53 + wui.oct * 12 + (int)i;
                 if (n < 0) n = 0;
                 if (n > 127) n = 127;
                 wui.keynote[i] = (uint8_t)n;
                 wq_put(WC_ON, (uint8_t)n, 100);
-                if (wui.rec) record_note(n);
-            } else wq_put(WC_OFF, wui.keynote[i], 0);
+                if (wui.rec) record_note(n, (int)i);
+            }
         }
     wui.keys = k;
     if (steps && wui.held >= 0 && !wui.rec) {       /* a step is held: these buttons edit it */
         wt_step_t *st = &cur_pat()->step[wui.held];
         if (edge & (1u << B_ENV)) { st->flags ^= SF_ACCENT; wui.held_used = 1; wui.dirty = 1; }
         if (edge & (1u << B_LFO)) { st->flags ^= SF_SLIDE; wui.held_used = 1; wui.dirty = 1; }
-        if (edge & (1u << B_SAVE)) { int n = step_len(wui.held), kk; for (kk = 0; kk < n; kk++) { wt_step_t *c = &cur_pat()->step[wui.held + kk]; for (i = 0; i < 4; i++) c->note[i] = 0; c->flags = 0; c->vel = 100; c->gate = 60; c->prob = 100; } wui.held_used = 1; wui.dirty = 1; }
+        if (edge & (1u << B_SAVE)) { for (i = 0; i < 4; i++) st->note[i] = 0; st->flags = 0; st->vel = 100; st->gate = 60; st->prob = 100; wui.held_used = 1; wui.dirty = 1; }
         if (edge & (1u << B_OCTUP)) { if (st->note[0] && st->note[0] + 12 <= 127) st->note[0] = (uint8_t)(st->note[0] + 12); wui.held_used = 1; wui.dirty = 1; edge &= ~(1u << B_OCTUP); }
         if (edge & (1u << B_OCTDN)) { if (st->note[0] > 12) st->note[0] = (uint8_t)(st->note[0] - 12); wui.held_used = 1; wui.dirty = 1; edge &= ~(1u << B_OCTDN); }
     }
@@ -839,8 +853,14 @@ static void wui_input(void)
     }
     if ((edge & (1u << B_OCTUP)) && wui.oct < 3 && !steps && !dpg) { wui.oct++; wui.dirty = 1; }
     if ((edge & (1u << B_OCTDN)) && wui.oct > -3 && !steps && !dpg) { wui.oct--; wui.dirty = 1; }
-    if (edge & (1u << B_PLAY)) wq_put(WC_PLAY, (synth.seq.run || drums.run) ? 0 : 1, 0);
-    if (edge & (1u << B_REC)) { wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1; }
+    if (edge & (1u << B_PLAY)) {                /* PLAY toggles the transport; a second press within half a second is the panic: everything stops and every voice is cut */
+        if (wui.play_t && fm1_ms - wui.play_t < 450u) {
+            wq_put(WC_PANIC, 0, 0); wui.play_t = 0;
+            { int kk; for (kk = 0; kk < NKEYS; kk++) { wui.keynote[kk] = 0; wui.recst[kk] = 0; } wui.rpk = -1; wui.held = -1; wui.dheld = -1; }
+            str_cpy(wui.toast, "PANIC", 23); str_cpy(wui.toast2, "ALL STOPPED", 23); wui.toast_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
+        } else { wui.play_t = fm1_ms ? fm1_ms : 1; wq_put(WC_PLAY, (synth.seq.run || drums.run) ? 0 : 1, 0); }
+    }
+    if (edge & (1u << B_REC)) { rec_finish_pending(fm1_ms); wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1; }
     if (edge & (1u << B_SEL)) {
         if (wui.sel_latched) { wui.sel_latched = 0; wui.sel_down = 0; wui.sel_ignore = 1; }       /* a press while the mode stays on: it ends */
         else { wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms; }
@@ -879,7 +899,7 @@ static void wui_input(void)
         int o = PAGES[wui.page].kind == K_OSC_B ? 1 : 0, id = P_OSC(o, O_TABLE), v = (ui_p[id] + (d > 0 ? 1 : 2)) % 3;
         ui_p[id] = (int16_t)v;
         wq_put(WC_PARAM, (uint8_t)id, (int16_t)v);
-        str_cpy(wui.toast, o ? "OSC B TABLE" : "OSC A TABLE", 23);
+        str_cpy(wui.toast, o ? "OSC B TABLE" : "OSC A TABLE", 23); str_cpy(wui.toast2, E_TABLES[v], 23);
         wui.toast_t = fm1_ms ? fm1_ms : 1;
         wui.dirty = 1;
     }
@@ -908,10 +928,10 @@ static void wui_input(void)
                 for (j = 0; j < 16; j++) {
                     int si = wui.sp * 16 + j;
                     const wt_step_t *st = &q->step[si % WT_NSTEP];
-                    int on = si < q->len && (st->flags & SF_ON) && st->note[0], tie = si < q->len && (st->flags & SF_ON) && (st->flags & SF_TIE) && !st->note[0];
+                    int on = si < q->len && (st->flags & SF_ON) && st->note[0], tie = si < q->len && step_covered(si);
                     if (si == pos) kd |= 1u << slot_key[j];             /* the step playing dips to dim (or shows dim if it is empty) */
                     else if (on) kl |= 1u << slot_key[j];
-                    else if (tie) kd |= 1u << slot_key[j];              /* a note held over this step: dim */
+                    else if (tie) kd |= 1u << slot_key[j];              /* a note ringing over this step: dim */
                 }
                 if (wui.held >= 0 && wui.held / 16 == wui.sp) kl |= 1u << slot_key[wui.held % 16];
                 if ((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) < 11) kd |= 1u << bslot_key[(synth.seq.next != 255 ? synth.seq.next : synth.seq.cur)];
@@ -1054,6 +1074,7 @@ static void wui_steps(void)
         cv_rect(x + 1, y, 28, 62, !in ? RGB(14, 14, 18) : on ? RGB(30, 30, 38) : RGB(20, 20, 26));
         cv_rect(x + 1, y, 28, 1, edge); cv_rect(x + 1, y + 61, 28, 1, edge); cv_rect(x + 1, y, 1, 62, edge); cv_rect(x + 28, y, 1, 62, edge);
         if (i == pos || i == held) { cv_rect(x + 2, y + 1, 26, 1, edge); cv_rect(x + 2, y + 60, 26, 1, edge); }
+        if (in && step_covered(i)) cv_rect(x + 1, y + 57, 30, 4, C_AMB);                          /* ... and through the steps it lasts over */
         if (!in) continue;
         if (!on) {
             fmt_int(b, i + 1);
@@ -1071,11 +1092,7 @@ static void wui_steps(void)
             }
         }
         if (st->flags & SF_SLIDE) { cv_line(x + 4, y + 57, x + 26, y + 51, C_MODB); cv_line(x + 4, y + 58, x + 26, y + 52, C_MODB); }
-        {   int tie = (st->flags & SF_TIE) && !st->note[0];         /* a note held over several steps: one bar through them */
-            const wt_step_t *nx = &q->step[(i + 1) % WT_NSTEP];
-            int nxtie = i + 1 < len && (nx->flags & SF_TIE) && !nx->note[0] && (nx->flags & SF_ON);
-            if (tie || nxtie) cv_rect(tie ? x : x + 12, y + 26, (tie ? (nxtie ? 30 : 16) : 18), 10, C_AMB);
-        }
+        if ((st->flags & SF_ON) && st->note[0] && ((st->flags >> 4) & 15)) cv_rect(x + 14, y + 57, 16, 4, C_AMB);      /* a long note: a bar along the bottom ... */
         if (st->prob < 100) cv_rect(x + 23, y + 10, 4, 4, C_MODB);
     }
     if (held >= 0) {                                    /* the held step's values */
@@ -1258,7 +1275,7 @@ static void wui_content(void)
 {
     wui_content_page();
     if (wui.toast_t) {                          /* the table PRESETS just chose, over the picture */
-        const char *tn = E_TABLES[ui_p[P_OSC(wui.toast[4] == 'B' ? 1 : 0, O_TABLE)] % 3];
+        const char *tn = wui.toast2;
         cv_rect(10, 84, 220, 66, RGB(10, 10, 16)); cv_rect(10, 84, 220, 2, C_HI); cv_rect(10, 148, 220, 2, C_HI);
         cv_text(120 - text_w(&FONT_S, wui.toast) / 2, 92, &FONT_S, wui.toast, C_GRAY);
         cv_text(120 - text_w(&FONT_M, tn) / 2, 112, &FONT_M, tn, C_HI);

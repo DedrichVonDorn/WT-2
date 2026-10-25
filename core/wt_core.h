@@ -284,6 +284,7 @@ void wt_seq_clear(wt_pat_t *p);
 extern void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
 void wt_seq_block(wt_synth_t *s);              /* called by the synth every WT_CTL samples */
 void wt_synth_all_off(wt_synth_t *s);
+void wt_synth_panic(wt_synth_t *s);            /* stop the sequencers and the arpeggiator and cut every voice at once */
 void wt_synth_bend(wt_synth_t *s, int v);
 void wt_synth_modwheel(wt_synth_t *s, int v);
 int wt_synth_active_voices(const wt_synth_t *s);

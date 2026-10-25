@@ -38,6 +38,7 @@ void wt_drums_init(wt_drums_t *D);
 void wt_synth_set_drums(wt_synth_t *s, wt_drums_t *D);
 void wt_drums_hit(wt_synth_t *s, int track, int vel);     /* a pad: sounds at the start of the next chunk */
 void wt_drums_play(wt_synth_t *s, int on);
+void wt_drums_panic(wt_synth_t *s);                       /* stop the sequencer and drop the queued hits */
 void wt_drums_queue(wt_synth_t *s, int pat);
 void wt_drums_clear(wt_dpat_t *p);
 const char *wt_drums_track_name(int kit, int track);

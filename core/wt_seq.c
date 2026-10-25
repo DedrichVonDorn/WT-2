@@ -9,6 +9,7 @@
  *   SLIDE  the notes are held until the next step; if that is a note, the pitch glides into it (no new attack).
  *   chance the step is skipped (a rest) when the dice say so.                                                         */
 #include "wt_core.h"
+#include "wt_drums.h"
 
 void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
 
@@ -70,11 +71,28 @@ static void seq_note_off_all(wt_synth_t *s)
         }
 }
 
-static void held_add(wt_seq_t *q, int note, int32_t off_in)
+/* only the notes held "until the next step" (a slide's, a tie's): the timed ones end on their own, so a long note rings on while later steps play (poly mode) */
+static void seq_off_open(wt_synth_t *s)
 {
+    wt_seq_t *q = &s->seq;
     int i;
     for (i = 0; i < 8; i++)
+        if (q->held[i].used && q->held[i].off_in < 0) {
+            wt_synth_note_off(s, q->held[i].note);
+            if (wt_seq_log) wt_seq_log(0, q->held[i].note, 0, 0, q->t);
+            q->held[i].used = 0;
+        }
+}
+
+static void held_add(wt_synth_t *s, int note, int32_t off_in)
+{
+    wt_seq_t *q = &s->seq;
+    int i, oldest = 0;
+    for (i = 0; i < 8; i++)
         if (!q->held[i].used) { q->held[i].used = 1; q->held[i].note = (uint8_t)note; q->held[i].off_in = off_in; return; }
+    for (i = 1; i < 8; i++) if (q->held[i].off_in >= 0 && (q->held[oldest].off_in < 0 || q->held[i].off_in < q->held[oldest].off_in)) oldest = i;
+    wt_synth_note_off(s, q->held[oldest].note);                     /* all eight slots busy: the one that would end first ends now (never a note nobody will release) */
+    q->held[oldest].note = (uint8_t)note; q->held[oldest].off_in = off_in;
 }
 
 static int held_count(const wt_seq_t *q)
@@ -100,7 +118,7 @@ static void fire_step(wt_synth_t *s)
     const wt_pat_t *p;
     const wt_step_t *st;
     int len, wrapped = 0, i, played = 0, nnotes = 0, trans, hold_on;
-    int32_t step_samples, gate_samples;
+    int32_t step_samples, gate_samples, dur_samples;
     /* 1. the next step */
     p = &q->pat[q->cur % WT_NPAT];
     len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
@@ -126,6 +144,14 @@ static void fire_step(wt_synth_t *s)
     q->len_q8 = step_len_q8(s, p, q->n);                           /* how long until the next step fires: this step's length */
     step_samples = (int32_t)(q->len_q8 >> 8);
     gate_samples = step_samples * (st->gate < 5 ? 5 : st->gate > 100 ? 100 : st->gate) / 100;
+    {   int L = ((st->flags >> 4) & 15) + 1, k;                        /* a note's length in steps (flags bits 4..7): the steps in between, then the gate of the last one */
+        int64_t sum = 0;
+        dur_samples = gate_samples;
+        if (L > 1) {
+            for (k = 0; k < L - 1; k++) sum += step_len_q8(s, p, q->n + (uint32_t)k) >> 8;
+            dur_samples = (int32_t)(sum + (int64_t)(step_len_q8(s, p, q->n + (uint32_t)(L - 1)) >> 8) * (st->gate < 5 ? 5 : st->gate > 100 ? 100 : st->gate) / 100);
+        }
+    }
     trans = (int)p->trans - 24;
     hold_on = (st->flags & SF_SLIDE) || next_is_tie(p, q->pos, len);          /* held until the next step starts */
     /* 2. what this step does */
@@ -141,7 +167,7 @@ static void fire_step(wt_synth_t *s)
     if ((st->flags & SF_ON) && nnotes) {
         int slide = q->slide_from >= 0 && nnotes == 1 && held_count(q) == 1;
         int sf = q->slide_from, note0 = st->note[0] + trans;
-        if (!slide) seq_note_off_all(s);                          /* the previous step's notes end here (a slide's does not) */
+        if (!slide) seq_off_open(s);                              /* a slid / tied note before this one ends here (timed ones run on) */
         for (i = 0; i < 4; i++) {
             int note = st->note[i] ? st->note[i] + trans : 0;
             if (!note) continue;
@@ -150,19 +176,19 @@ static void fire_step(wt_synth_t *s)
                 wt_synth_slide(s, sf, note, st->vel, (st->flags & SF_ACCENT) != 0);
                 if (wt_seq_log) wt_seq_log(2, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
                 {   int k;                                          /* the held entry follows the glide */
-                    for (k = 0; k < 8; k++) if (q->held[k].used) { q->held[k].note = (uint8_t)note; q->held[k].off_in = hold_on ? -1 : gate_samples; }
+                    for (k = 0; k < 8; k++) if (q->held[k].used) { q->held[k].note = (uint8_t)note; q->held[k].off_in = hold_on ? -1 : dur_samples; }
                 }
             } else {
                 wt_synth_note_on_ex(s, note, st->vel, (st->flags & SF_ACCENT) != 0);
                 if (wt_seq_log) wt_seq_log(1, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
-                held_add(q, note, hold_on ? -1 : gate_samples);
+                held_add(s, note, hold_on ? -1 : dur_samples);
             }
             played = 1;
         }
         (void)note0;
         q->slide_from = (played && (st->flags & SF_SLIDE) && nnotes == 1) ? (st->note[0] + trans < 0 ? 0 : st->note[0] + trans > 127 ? 127 : st->note[0] + trans) : -1;
-    } else {                                                        /* a rest: whatever was held ends now */
-        seq_note_off_all(s);
+    } else {                                                        /* a rest: a note held "until the next step" ends now, timed ones run on */
+        seq_off_open(s);
         q->slide_from = -1;
     }
     q->n++;
@@ -348,5 +374,20 @@ void wt_arp_block(wt_synth_t *s)
     a->acc_q8 += (uint32_t)WT_CTL << 8;
     {   int guard = 4;
         while (a->acc_q8 >= a->len_q8 && a->len_q8 && guard--) { a->acc_q8 -= a->len_q8; arp_step(s); a->n++; }
+    }
+}
+
+/* the panic: everything stops and every voice is cut at once (no release tail) */
+void wt_synth_panic(wt_synth_t *s)
+{
+    int i, e;
+    wt_seq_play(s, 0);
+    wt_arp_stop(s);
+    wt_drums_panic(s);
+    s->nstack = 0;
+    for (i = 0; i < WT_NVOICES; i++) {
+        wt_voice_t *v = &s->v[i];
+        v->active = 0; v->gate = 0;
+        for (e = 0; e < 3; e++) { v->env[e].st = 0; v->env[e].lvl = 0; }
     }
 }

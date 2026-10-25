@@ -24,7 +24,7 @@ struct wt_drums {
     volatile int16_t pos;               /* the step that sounded last (-1 none): the playhead */
     volatile uint8_t phase8;
     uint32_t acc_q8, len_q8, n;
-    uint8_t mute[WT_DTRACKS];
+    uint8_t mute[WT_DTRACKS];           /* 0 normal, 1 muted, 2 solo */
     uint8_t hit_t[16], hit_v[16], nhit; /* pad hits queued for the next chunk (track, velocity 1..127) */
     volatile uint16_t last_hit;         /* bit per track: set when it sounded (the screen flashes it) */
     float L[256], R[256], rev[256], dly[256];   /* the chunk's render */

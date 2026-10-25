@@ -126,7 +126,10 @@ enum {
     P_DR_KIT, P_DR_LEVEL, P_DR_SEQ, P_CORE2,
     P_SYN_DIST, P_SYN_DRIVE, P_DR_DIST, P_DR_DRIVE, P_DR_RVSEND, P_DR_DLSEND, P_SYN_LEVEL,
     P_SC_AMT, P_SC_REL,                         /* sidechain: how far the bass drum ducks the synth (0..1000) and how long it takes to come back */
-    P_SCALE, P_ROOT, P_SCALE_SEQ,               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
+    P_SCALE, P_ROOT, P_SCALE_SEQ,
+    P_SYN_MUTE, P_DR_MUTE,                      /* the mixer: 0 normal, 1 muted, 2 solo (the synth; the drum machine as a whole). A drum track's own state is in wt_drums_t.mute */
+    P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH,       /* USB MIDI: the channel the synth listens on (0 = all), the drums' channel (0 = off, 10 default), the channel it sends played notes on (0 = off) */
+    P_USB_AUDIO,                                /* the stereo mix over USB audio: 1 on, 0 off (device) */               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
@@ -260,6 +263,8 @@ typedef struct {
     wt_eq_t eq;
     wt_sdist_t sdist[2];                      /* 0 the synth's voices, 1 the drums */
     uint32_t prof[4];                         /* clock ticks spent: voices, waiting for the drums, effects / EQ / output, control (LFOs, sequencer, arpeggiator); the screen reads and clears them */
+    float mix_syn_g, mix_dr_g;                /* the mute / solo gains as last applied (they ramp, no clicks) */
+    uint8_t no_midi_out;                      /* set while a note from USB MIDI is played: it is not sent back out */
     float sc_env, sc_gain;                    /* sidechain: the duck's envelope (1 = just kicked) and the gain last applied */
     uint8_t keymap[128];                      /* the note a key was played as (scale mode), so its release ends the right one */
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
@@ -294,7 +299,12 @@ void wt_seq_clear(wt_pat_t *p);
 extern void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
 void wt_seq_block(wt_synth_t *s);              /* called by the synth every WT_CTL samples */
 void wt_synth_all_off(wt_synth_t *s);
-void wt_synth_panic(wt_synth_t *s);            /* stop the sequencers and the arpeggiator and cut every voice at once */
+void wt_synth_panic(wt_synth_t *s);
+extern void (*wt_midi_out)(uint32_t pkt);      /* the device sets it: a 4-byte USB-MIDI event packet to send */
+void wt_midi_in(wt_synth_t *s, uint32_t pkt);  /* a USB-MIDI event packet received: notes, bend, mod wheel, all notes off, on the channels set; the drums' channel plays the drum tracks (General MIDI drum notes) */
+int wt_syn_audible(const wt_synth_t *s);       /* mute / solo: is the synth / the drum machine / a drum track heard now */
+int wt_drums_audible(const wt_synth_t *s);
+int wt_track_audible(const wt_synth_t *s, int t);            /* stop the sequencers and the arpeggiator and cut every voice at once */
 void wt_synth_bend(wt_synth_t *s, int v);
 void wt_synth_modwheel(wt_synth_t *s, int v);
 int wt_synth_active_voices(const wt_synth_t *s);

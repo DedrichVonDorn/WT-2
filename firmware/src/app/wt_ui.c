@@ -83,6 +83,7 @@ static const wpage_t PAGES[] = {
     {"ARP 2", B_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
     {"SCALE", B_GLO, K_DIALS, {"SCALE", "ROOT", "SCALE_SEQ", 0}, {"SCALE", "ROOT", "HOLD SEQ TO IT", 0}},
+    {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_DRCH", "MIDI_OUTCH", "USB_AUDIO"}, {"IN CHANNEL", "DRUM CHANNEL", "OUT CHANNEL", "USB AUDIO"}},
     {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
 };
@@ -156,7 +157,7 @@ static const char *const E_LFO[7] = {"SINE", "TRIANGLE", "SAW UP", "SQUARE", "S&
 static const char *const E_WARP[4] = {"OFF", "BEND", "SYNC", "MIRROR"};
 
 static const char *const E_CPU[3] = {"FULL", "AUTO", "SAVE"};
-static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "DRUMS", "ALL", "ERASE"};
+static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "DRUMS+SETUP", "ALL", "ERASE"};
 /* BASIC SHAPES' 9 stored frames (the table sweeps smoothly between them; WT POS 0-100 % passes frame i at i / 8) */
 static const char *const SHAPE_NAME[9] = {"TRIANGLE", "SAW", "SQUARE", "SINE", "PULSE 37", "PULSE 25", "PULSE 17", "PULSE 10", "PULSE 5"};
 static const char *const E_DGS[3] = {"FOUR FLOOR", "BREAK", "RANDOM"};
@@ -176,6 +177,9 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == VP_GROLL || id == VP_DGROLL) return v ? "ROLLED" : "TURN >";
     if (id == VP_DGSTYLE) return E_DGS[v > 2 ? 2 : v];
     if (id == P_SCALE) return wt_scale_names[v % WT_NSCALES];
+    if (id == P_MIDI_CH) return v ? 0 : "ALL";
+    if (id == P_MIDI_DRCH || id == P_MIDI_OUTCH) return v ? 0 : "OFF";
+    if (id == P_USB_AUDIO) return E_ONOFF[v & 1];
     if (id == P_ROOT) return E_ROOT[v % 12];
     if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
     if (id == P_SYN_DIST || id == P_DR_DIST) return wt_fx_dist_names[v & 7];
@@ -290,8 +294,8 @@ static void wui_vsync(void)
 static void wui_sync(void) { uint32_t i; for (i = 0; i < P_COUNT; i++) ui_p[i] = synth.p[i]; for (i = 0; i < NVP; i++) vp_t[i] = 0; wui_vsync(); wui.dirty = 1; }
 
 /* ---- the flash store: 20 user patches (10 in each of two objects), the 16 patterns (6 + 6 + 4 in three objects) ---- */
-#define NUSER 20
-#define UPER 10
+#define UPER ((int)((PLAT_STORE_MAX - 8) / (12 + 2 * P_COUNT)))      /* patches per store object: as many as fit (9 now) */
+#define NUSER (2 * UPER)
 #define NPLIST (WT_NPATCHES + NUSER)
 #define WTP_MAGIC 0x31505457u                   /* "WTP1" */
 #define WTQ_MAGIC 0x31515457u                   /* "WTQ1" */
@@ -309,8 +313,8 @@ static int uobj_load(int k)                     /* object k of the patch store i
 {
     int n = plat_store_load(UOBJ[k], sbuf, sizeof sbuf);
     const st_head_t *h = (const st_head_t *)sbuf;
-    if (n >= (int)sizeof(st_head_t) && h->magic == WTP_MAGIC && h->nparams > 0 && h->nparams <= 400 && h->n == UPER &&
-        (uint32_t)n >= sizeof(st_head_t) + UPER * (12u + 2u * h->nparams)) return 1;
+    if (n >= (int)sizeof(st_head_t) && h->magic == WTP_MAGIC && h->nparams > 0 && h->nparams <= 400 && h->n >= UPER &&
+        (uint32_t)n >= sizeof(st_head_t) + (uint32_t)UPER * (12u + 2u * h->nparams)) return 1;
     { uint32_t i; for (i = 0; i < sizeof sbuf; i++) sbuf[i] = 0; }
     ((st_head_t *)sbuf)->magic = WTP_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
     return 0;
@@ -353,7 +357,7 @@ static int user_write(int slot, const char *name, const int16_t *vals)     /* na
                 for (e = 12 + 2 * np - 1; e >= 0; e--) dst[e] = used ? src[e] : 0;
                 for (e = np; e < P_COUNT; e++) { int16_t v = used ? init[e] : 0; bcopy_(dst + 12 + 2 * e, &v, 2); }
             }
-            ((st_head_t *)sbuf)->nparams = P_COUNT;
+            ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
         } else {                                /* from a newer build: start afresh */
             for (j = 0; j < (int)sizeof sbuf; j++) sbuf[j] = 0;
             ((st_head_t *)sbuf)->magic = WTP_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
@@ -398,6 +402,8 @@ static int pat_load(void)                       /* the saved patterns into the s
 
 /* the drums: the 8 patterns and every pot of both kits, in the settings object (3.1 KB of 3.8) */
 #define WTD_MAGIC 0x31445457u                   /* "WTD1" */
+static const uint8_t SETUP_ID[] = {P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_SCALE, P_ROOT, P_SCALE_SEQ};
+#define NSETUP ((int)sizeof SETUP_ID)
 static int dr_npots(void) { int n = 0, k, t; for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) n += wt_drums_nparams(k, t); return n; }
 static int drums_save(void)
 {
@@ -408,6 +414,7 @@ static int drums_save(void)
     h->magic = WTD_MAGIC; h->nparams = (uint16_t)dr_npots(); h->n = WT_NDPAT;
     bcopy_(q, drums.pat, sizeof drums.pat); q += sizeof drums.pat;
     for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) *q++ = (uint8_t)dmir[k][t][i]; }
+    for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];                              /* the setup: MIDI channels, USB audio, scale */
     return plat_store_save(OBJ_SET, sbuf, (uint32_t)(q - sbuf));
 }
 static void dmir_init(void)
@@ -420,10 +427,12 @@ static int drums_load(void)                     /* before the audio runs */
     int got = plat_store_load(OBJ_SET, sbuf, sizeof sbuf), k, t, i, n;
     const st_head_t *h = (const st_head_t *)sbuf;
     const uint8_t *q = sbuf + sizeof *h;
+    int base = (int)(sizeof *h + sizeof drums.pat + (uint32_t)dr_npots());
     if (got < (int)(sizeof *h + sizeof drums.pat) || h->magic != WTD_MAGIC || h->n != WT_NDPAT || h->nparams != dr_npots() ||
-        got != (int)(sizeof *h + sizeof drums.pat + (uint32_t)h->nparams)) return 0;
+        (got != base && got != base + NSETUP)) return 0;                                         /* (a save from before the setup was in it has no setup block) */
     bcopy_(drums.pat, q, sizeof drums.pat); q += sizeof drums.pat;
     for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) { wt_drums_set(&drums, k, t, i, *q); dmir[k][t][i] = (int8_t)*q; q++; } }
+    if (got == base + NSETUP) for (i = 0; i < NSETUP; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
     return 1;
 }
 
@@ -505,6 +514,7 @@ static void wui_init(void)
     user_scan();
     pat_load();
     drums_load();
+    wui_sync();
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
     wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1;
@@ -631,7 +641,7 @@ static const struct { int8_t btn; const char *name; const char *t[8]; } NAV[] = 
     {B_LFO, "LFO", {"LFO 1", "LFO 2", "MOD 1", 0, 0, 0, 0, 0}},
     {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", 0, 0}},
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "GENERATE", "PLAY SETUP", 0, 0, 0, 0}},
-    {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "PERFORMANCE", 0, 0, 0, 0}},
+    {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "PERFORMANCE", 0, 0, 0}},
 };
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
 static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
@@ -852,10 +862,26 @@ static int mixer_value(int c)                   /* a channel's level, 0..1000 */
     if (c == 1) return ui_p[P_DR_LEVEL];
     return lvl_idx[kit][t] >= 0 ? dmir[kit][t][lvl_idx[kit][t]] * 1000 / 127 : 0;
 }
+static int mixer_state(int c)                   /* 0 normal, 1 muted, 2 solo */
+{
+    return c == 0 ? ui_p[P_SYN_MUTE] : c == 1 ? ui_p[P_DR_MUTE] : drums.mute[c - 2];
+}
+static void mixer_set_state(int c, int v)
+{
+    v = v < 0 ? 0 : v > 2 ? 2 : v;
+    if (c == 0) { ui_p[P_SYN_MUTE] = (int16_t)v; wq_put(WC_PARAM, P_SYN_MUTE, (int16_t)v); }
+    else if (c == 1) { ui_p[P_DR_MUTE] = (int16_t)v; wq_put(WC_PARAM, P_DR_MUTE, (int16_t)v); }
+    else { drums.mute[c - 2] = (uint8_t)v; wq_put(WC_DMUTE, (uint8_t)(c - 2), (int16_t)v); }
+}
 static void mixer_knob(int k, int32_t d)
 {
     int kit = ui_p[P_DR_KIT] & 1, c = wui.mch, t = c - 2, v;
     if (k == 0) { c += d > 0 ? 1 : -1; wui.mch = (uint8_t)(c < 0 ? 0 : c > 12 ? 12 : c); if (wui.mch >= 2) wui.dtrack = (uint8_t)(wui.mch - 2); wui.dirty = 1; return; }
+    if (k == 3) {                               /* K4: normal -> MUTE -> SOLO (clockwise), and back (anticlockwise) */
+        mixer_set_state(c, mixer_state(c) + (d > 0 ? 1 : -1));
+        wui.dirty = 1;
+        return;
+    }
     if (d > 1 || d < -1) d *= 2;
     if (k == 1) {                               /* level */
         if (c < 2) {
@@ -871,8 +897,6 @@ static void mixer_knob(int k, int32_t d)
         int i = pan_idx[kit][t];
         v = dmir[kit][t][i] + (int)d * 2; v = v < 0 ? 0 : v > 127 ? 127 : v;
         if (v != dmir[kit][t][i]) { dmir[kit][t][i] = (int8_t)v; wq_put(WC_DSET, (uint8_t)(kit << 4 | t), (int16_t)(i << 8 | v)); }
-    } else if (k == 3 && c >= 2) {              /* mute: any turn toggles */
-        drums.mute[t] = (uint8_t)!drums.mute[t]; wq_put(WC_DMUTE, (uint8_t)t, drums.mute[t]);
     }
     wui.dirty = 1;
 }
@@ -1272,10 +1296,10 @@ static void wui_dsteps(void)
     int kit = ui_p[P_DR_KIT] & 1, t, j, pos = drums.run ? drums.pos : -1, len = q->len;
     char b[24];
     for (t = 0; t < WT_DTRACKS; t++) {
-        int y = 44 + t * 13, sel = t == wui.dtrack, mute = drums.mute[t];
+        int y = 44 + t * 13, sel = t == wui.dtrack, mute = drums.mute[t] == 1, solo = drums.mute[t] == 2;
         const char *nm = wt_drums_track_name(kit, t);
         if (sel) cv_rect(0, y, 28, 12, C_DIM);
-        cv_text(3, y - 1, &FONT_XS, nm, dflash[t] ? C_WHITE : sel ? C_HI : mute ? C_LINE : C_GRAY);
+        cv_text(3, y - 1, &FONT_XS, nm, dflash[t] ? C_WHITE : solo ? RGB(120, 255, 140) : sel ? C_HI : mute ? C_LINE : C_GRAY);
         for (j = 0; j < 16; j++) {
             int i = wui.dsp * 16 + j, x = 30 + j * 13, in = i < len && i < WT_DSTEPS, v = in ? q->st[t][i] : 0;
             uint16_t c = !in ? RGB(14, 14, 18) : (i & 3) == 0 ? RGB(34, 34, 42) : RGB(24, 24, 30);
@@ -1338,28 +1362,28 @@ static void wui_mixer(void)
     int kit = ui_p[P_DR_KIT] & 1, c;
     char b[24];
     for (c = 0; c < 13; c++) {
-        int x = 4 + c * 18, lv = mixer_value(c), t = c - 2, sel = c == wui.mch, mute = c >= 2 && drums.mute[t];
-        int h = lv * 112 / 1000;
-        uint16_t col = mute ? C_LINE : c == 0 ? C_HI : c == 1 ? C_AMB : (dflash[t] ? C_WHITE : C_AMB);
+        int x = 4 + c * 18, lv = mixer_value(c), t = c - 2, sel = c == wui.mch, st = mixer_state(c);
+        int h = lv * 96 / 1000;
+        uint16_t col = st == 1 ? C_LINE : c == 0 ? C_HI : c == 1 ? C_AMB : (dflash[t] ? C_WHITE : C_AMB);
         const char *nm = c == 0 ? "SY" : c == 1 ? "DR" : wt_drums_track_name(kit, t);
-        cv_rect(x + 3, 46, 10, 114, RGB(16, 16, 22));
+        cv_rect(x + 3, 62, 10, 98, RGB(16, 16, 22));
         cv_rect(x + 3, 160 - h, 10, h, col);
         cv_rect(x + 1, 160 - h - 1, 14, 2, sel ? C_WHITE : col);                          /* the fader cap */
         if (sel) { cv_rect(x, 44, 16, 1, C_WHITE); cv_rect(x, 161, 16, 1, C_WHITE); cv_rect(x, 44, 1, 118, C_WHITE); cv_rect(x + 15, 44, 1, 118, C_WHITE); }
-        cv_text(x + 8 - text_w(&FONT_XS, nm) / 2, 164, &FONT_XS, nm, sel ? C_HI : mute ? C_LINE : C_GRAY);
+        if (st) cv_text(x + 8 - text_w(&FONT_S, st == 1 ? "M" : "S") / 2, 44, &FONT_S, st == 1 ? "M" : "S", st == 1 ? RGB(255, 90, 70) : RGB(120, 255, 140));
+        cv_text(x + 8 - text_w(&FONT_XS, nm) / 2, 164, &FONT_XS, nm, sel ? C_HI : st == 1 ? C_LINE : C_GRAY);
     }
     {   int c2 = wui.mch, t = c2 - 2;
         cv_text(6, 186, &FONT_S, c2 == 0 ? "SYNTH" : c2 == 1 ? "DRUMS" : wt_drums_track_name(kit, t), C_HI);
-        fmt_pct(b, mixer_value(c2) / 10); cv_text(70, 186, &FONT_S, "LEVEL", C_GRAY); cv_text(116, 186, &FONT_S, b, C_HI);
+        fmt_pct(b, mixer_value(c2) / 10); cv_text(62, 186, &FONT_S, b, C_HI);
         if (c2 >= 2) {
             int pi = pan_idx[kit][t], pv = pi >= 0 ? dmir[kit][t][pi] : 64;
-            cv_text(140, 186, &FONT_S, "PAN", C_GRAY);
             if (pv == 64) str_cpy(b, "C", 3); else if (pv < 64) { b[0] = 'L'; fmt_int(b + 1, (64 - pv) * 100 / 64); } else { b[0] = 'R'; fmt_int(b + 1, (pv - 64) * 100 / 63); }
-            cv_text(170, 186, &FONT_S, b, C_HI);
-            if (drums.mute[t]) cv_text(200, 186, &FONT_S, "MUTE", RGB(255, 90, 70));
+            cv_text(112, 186, &FONT_S, "PAN", C_GRAY); cv_text(144, 186, &FONT_S, b, C_HI);
         }
+        { int st = mixer_state(c2); if (st) cv_text(190, 186, &FONT_S, st == 1 ? "MUTED" : "SOLO", st == 1 ? RGB(255, 90, 70) : RGB(120, 255, 140)); }
     }
-    cv_text(6, 210, &FONT_XS, "K1 CHANNEL  K2 LEVEL  K3 PAN  K4 MUTE", C_GRAY);
+    cv_text(6, 210, &FONT_XS, "K1 CHANNEL  K2 LEVEL  K3 PAN  K4 MUTE / SOLO", C_GRAY);
     cv_text(6, 224, &FONT_XS, "BLACK KEYS: HIT AND SELECT A DRUM TRACK", C_GRAY);
 }
 
@@ -1404,7 +1428,7 @@ static void wui_content_page(void)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
     if (pg->btn == B_SAVE) {
         const char *nm = uname[wui.slot % NUSER];
-        cv_text(6, 150, &FONT_XS, wui.what == 1 ? "STORES ALL 16 PATTERNS" : wui.what == 2 ? "STORES DRUM PATTERNS + KITS" : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
+        cv_text(6, 150, &FONT_XS, wui.what == 1 ? "STORES ALL 16 PATTERNS" : wui.what == 2 ? "STORES DRUMS, KITS, MIDI SETUP" : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
         if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 150, &FONT_XS, nm, C_HI);
         if (wui.armed) cv_text(6, 176, &FONT_M, "PRESS SAVE AGAIN", C_AMB);
         else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? RGB(255, 80, 70) : C_HI);

@@ -9,6 +9,8 @@
 #include "wt_drums.h"
 
 static int fails, checks;
+static uint32_t mo[64]; static int nmo;
+void cap(uint32_t p) { if (nmo < 64) mo[nmo++] = p; }
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static wt_synth_t S;
 static wt_table_t TBL;
@@ -175,6 +177,79 @@ int main(void)
         { int tot = 0, t2; for (t2 = 0; t2 < 11; t2++) for (i2 = 0; i2 < 16; i2++) tot += D.pat[2].st[t2][i2] != 0; CHECK(tot > 8, "random drums: %d hits", tot); }
         wt_drums_generate(&S, 2, 1, 0);
         { int snares = 0; for (i2 = 0; i2 < 16; i2++) snares += D.pat[2].st[1][i2] != 0; CHECK(snares == 2, "a breakbeat with density 0 has its two snares (%d)", snares); }
+    }
+    /* 8. mute and solo: who is heard */
+    {
+        int t;
+        fresh();
+        CHECK(wt_syn_audible(&S) && wt_drums_audible(&S) && wt_track_audible(&S, 3), "everything is heard to begin with");
+        D.mute[1] = 1;
+        CHECK(!wt_track_audible(&S, 1) && wt_track_audible(&S, 0), "a muted track is silent, the others are not");
+        D.mute[1] = 0; D.mute[4] = 2;
+        CHECK(wt_track_audible(&S, 4) && !wt_track_audible(&S, 0) && !wt_syn_audible(&S) && wt_drums_audible(&S), "a soloed track silences the synth and the other tracks");
+        D.mute[4] = 0; wt_synth_set_param(&S, P_SYN_MUTE, 2);
+        CHECK(wt_syn_audible(&S) && !wt_drums_audible(&S) && !wt_track_audible(&S, 0), "the synth solo silences the drums");
+        wt_synth_set_param(&S, P_SYN_MUTE, 0); wt_synth_set_param(&S, P_DR_MUTE, 2);
+        CHECK(!wt_syn_audible(&S) && wt_drums_audible(&S) && wt_track_audible(&S, 0) && wt_track_audible(&S, 7), "the drums solo: every track, no synth");
+        D.mute[2] = 1;
+        CHECK(!wt_track_audible(&S, 2) && wt_track_audible(&S, 3), "a muted track stays muted inside the drums solo");
+        D.mute[2] = 0; wt_synth_set_param(&S, P_DR_MUTE, 1);
+        CHECK(!wt_drums_audible(&S) && !wt_track_audible(&S, 0) && wt_syn_audible(&S), "the drums muted");
+        /* audio: the muted synth makes no sound, muted drums neither, a solo hears only itself */
+        {   static int16_t w[2 * 4096];
+            double e[6];
+            int cfg, m, k;
+            for (cfg = 0; cfg < 6; cfg++) {
+                fresh();
+                for (t = 0; t < WT_DTRACKS; t++) D.mute[t] = 0;
+                wt_synth_set_param(&S, P_SYN_MUTE, cfg == 1 ? 1 : cfg == 3 ? 2 : 0);
+                wt_synth_set_param(&S, P_DR_MUTE, cfg == 2 ? 1 : cfg == 4 ? 2 : 0);
+                if (cfg == 5) D.mute[0] = 2;                              /* the kick soloed */
+                wt_synth_note_on(&S, 48, 100);
+                wt_drums_hit(&S, 0, 120); wt_drums_hit(&S, 7, 100);
+                e[cfg] = 0;
+                for (k = 0; k < 6; k++) { wt_synth_render(&S, w, 4096); if (k >= 2) for (m = 0; m < 8192; m++) e[cfg] += (double)w[m] * w[m]; }
+            }
+            CHECK(e[0] > 1e8, "baseline has sound");
+            CHECK(e[1] < e[0] && e[2] < e[0] && e[3] < e[0] && e[4] < e[0] && e[5] < e[0], "each mute / solo lowers the mix");
+            CHECK(e[1] > 1e6 && e[2] > 1e6, "the other part still plays");
+        }
+    }
+    /* 9. MIDI in: channels, the drums' General MIDI map, MIDI out for played notes only */
+    {
+        static uint32_t out[32]; static int nout;
+        int i2;
+        fresh();
+        wt_synth_set_param(&S, P_MIDI_CH, 0); wt_synth_set_param(&S, P_MIDI_DRCH, 10);
+        wt_midi_in(&S, 9u | (0x90u << 8) | (60u << 16) | (100u << 24));                    /* note on, channel 1: the synth (omni) */
+        CHECK(wt_synth_active_voices(&S) == 1, "omni: the synth plays channel 1");
+        wt_midi_in(&S, 9u | (0x99u << 8) | (36u << 16) | (110u << 24));                    /* channel 10: the kick, not the synth */
+        CHECK(wt_synth_active_voices(&S) == 1 && D.nhit == 1 && D.hit_t[0] == 0, "channel 10 hits the bass drum (hits %d)", D.nhit);
+        wt_midi_in(&S, 9u | (0x99u << 8) | (42u << 16) | (90u << 24));
+        CHECK(D.nhit == 2 && D.hit_t[1] == 7, "note 42 is the 909's closed hat (track %d)", D.hit_t[1]);
+        wt_synth_set_param(&S, P_DR_KIT, 1);
+        wt_midi_in(&S, 9u | (0x99u << 8) | (42u << 16) | (90u << 24));
+        CHECK(D.hit_t[2] == 10, "note 42 is the 808's closed hat (track %d)", D.hit_t[2]);
+        wt_synth_set_param(&S, P_MIDI_CH, 3);
+        wt_synth_all_off(&S); for (i2 = 0; i2 < 20; i2++) { static int16_t w[2 * 256]; wt_synth_render(&S, w, 256); }
+        wt_midi_in(&S, 9u | (0x90u << 8) | (62u << 16) | (100u << 24));                    /* channel 1, the synth listens on 3: ignored */
+        CHECK(wt_synth_active_voices(&S) == 0, "the synth ignores another channel");
+        wt_midi_in(&S, 9u | (0x92u << 8) | (62u << 16) | (100u << 24));
+        CHECK(wt_synth_active_voices(&S) == 1, "channel 3 plays it");
+        wt_midi_in(&S, 8u | (0x82u << 8) | (62u << 16));
+        wt_synth_set_param(&S, P_MIDI_DRCH, 0);
+        wt_midi_in(&S, 9u | (0x99u << 8) | (36u << 16) | (110u << 24));
+        CHECK(D.nhit == 0, "drums channel off: no hit (%d)", D.nhit);
+        /* out: keys and the sequencer go out, the notes that came in do not */
+        wt_midi_out = cap; nmo = 0;
+        wt_synth_set_param(&S, P_MIDI_OUTCH, 5); wt_synth_set_param(&S, P_MIDI_CH, 0);
+        wt_synth_key_on(&S, 64, 90); wt_synth_key_off(&S, 64);
+        CHECK(nmo == 2 && (mo[0] & 0xFFFF) == (9u | (0x94u << 8)) && ((mo[0] >> 16) & 127) == 64 && ((mo[0] >> 24) & 127) == 90 && (mo[1] & 0xFFFF) == (8u | (0x84u << 8)), "MIDI out of a played note: %d packets %08x %08x", nmo, mo[0], mo[1]);
+        nmo = 0; wt_midi_in(&S, 9u | (0x90u << 8) | (67u << 16) | (100u << 24));
+        CHECK(nmo == 0, "a note that came in was sent back out");
+        wt_synth_set_param(&S, P_MIDI_OUTCH, 0); nmo = 0; wt_synth_key_on(&S, 64, 90);
+        CHECK(nmo == 0, "MIDI out off still sent a note");
+        wt_midi_out = 0; (void)out; (void)nout; (void)i2;
     }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

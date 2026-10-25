@@ -47,7 +47,7 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
         for (k = 0; k < HALF_FRAMES; k += REND_FRAMES) {
             wt_render(o + 2u * k, REND_FRAMES);
 #if FELUCCA_UAC
-            uac_tap(o + 2u * k, REND_FRAMES);       /* the USB audio input: the same output */
+            if (synth.p[P_USB_AUDIO]) uac_tap(o + 2u * k, REND_FRAMES);       /* the USB audio input: the same output (the USB AUDIO switch) */
 #endif
         }
     }
@@ -318,6 +318,7 @@ static void fm1_main(void)
     wt_par_run = wt_par_run_fn;
     wt_par_wait = plat_cpu2_wait;
     wt_clock = plat_cycles;
+    wt_midi_out = plat_midi_out;
     audio_init();
     STAGE("3 AUDIO RUNNING");
     usb_start();

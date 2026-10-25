@@ -63,9 +63,15 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_DHIT: wt_drums_hit(&synth, cq[i].a, cq[i].b); break;
         case WC_DQUEUE: wt_drums_queue(&synth, cq[i].a); break;
         case WC_DSET: wt_drums_set(&drums, (cq[i].a >> 4) & 1, cq[i].a & 15, (cq[i].b >> 8) & 15, cq[i].b & 127); break;
-        case WC_DMUTE: if (cq[i].a < WT_DTRACKS) drums.mute[cq[i].a] = (uint8_t)cq[i].b; break;
+        case WC_DMUTE: if (cq[i].a < WT_DTRACKS) drums.mute[cq[i].a] = (uint8_t)(cq[i].b > 2 ? 2 : cq[i].b); break;
         case WC_QUEUE: wt_seq_queue(&synth, cq[i].a); break;
-        case WC_PATCH: wt_synth_all_off(&synth); for (j = 0; j < P_COUNT; j++) wt_synth_set_param(&synth, j, wpatch[j]); wpatch_pending = 0; break;
+        case WC_PATCH: {
+            static const uint8_t KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ};
+            int16_t keep[sizeof KEEP]; int k2;
+            for (k2 = 0; k2 < (int)sizeof KEEP; k2++) keep[k2] = synth.p[KEEP[k2]];
+            wt_synth_all_off(&synth); for (j = 0; j < P_COUNT; j++) wt_synth_set_param(&synth, j, wpatch[j]);
+            for (k2 = 0; k2 < (int)sizeof KEEP; k2++) wt_synth_set_param(&synth, KEEP[k2], keep[k2]);
+            wpatch_pending = 0; break; }
         default: break;
         }
     }
@@ -538,7 +544,12 @@ int main(int argc, char **argv)
         before = dmir[kit][0][lvl_idx[kit][0]]; turn(EN_K2, -1);
         CHECK(dmir[kit][0][lvl_idx[kit][0]] < before && wt_drums_get(&drums, kit, 0, lvl_idx[kit][0]) == dmir[kit][0][lvl_idx[kit][0]], "a track's level reaches the engine");
         turn(EN_K3, 1); CHECK(dmir[kit][0][pan_idx[kit][0]] > 64 && wt_drums_get(&drums, kit, 0, pan_idx[kit][0]) > 64, "pan");
-        turn(EN_K4, 1); CHECK(drums.mute[0] == 1, "mute"); snap("mixer_muted"); turn(EN_K4, 1); CHECK(drums.mute[0] == 0, "unmute");
+        turn(EN_K4, 1); CHECK(drums.mute[0] == 1, "mute"); snap("mixer_muted"); turn(EN_K4, 1); CHECK(drums.mute[0] == 2, "solo"); snap("mixer_solo");
+        turn(EN_K4, 1); CHECK(drums.mute[0] == 2, "K4 past solo stays at solo"); turn(EN_K4, -1); turn(EN_K4, -1); CHECK(drums.mute[0] == 0, "back to normal");
+        turn(EN_K1, -1); turn(EN_K1, -1); CHECK(wui.mch == 0, "channel %d", wui.mch);
+        turn(EN_K4, 1); CHECK(synth.p[P_SYN_MUTE] == 1 && !wt_syn_audible(&synth), "synth mute"); turn(EN_K4, 1); CHECK(synth.p[P_SYN_MUTE] == 2 && wt_syn_audible(&synth) && !wt_drums_audible(&synth), "synth solo silences the drums");
+        turn(EN_K4, -1); turn(EN_K4, -1); CHECK(synth.p[P_SYN_MUTE] == 0 && wt_drums_audible(&synth), "synth normal");
+        turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1); wui.mch = 2;
         for (k = 0; k < NKEYS; k++) if (black_slot[k] == 3) break;
         sim_keys = 1u << k; frame(); sim_keys = 0; frame();
         CHECK(wui.mch == 5, "a pad did not select its channel (%d)", wui.mch);
@@ -771,6 +782,24 @@ int main(int argc, char **argv)
         { int kicks = 0; for (i2 = 0; i2 < 16; i2++) kicks += drums.pat[4].st[0][i2] != 0; CHECK(kicks >= 4, "DRUM GENERATE ROLL: %d kicks", kicks); }
         drums.cur = 0;
         wq_put(WC_PARAM, P_SCALE, 0); ui_p[P_SCALE] = 0; drain();
+    }
+    /* 6r. the MIDI page, the setup surviving a patch change, setup saved with the drums */
+    {
+        wui.sel_down = 0; wui.sel_latched = 0;
+        wui.page = (int8_t)page_named("MIDI");
+        CHECK(pid[wui.page][0] == P_MIDI_CH && pid[wui.page][3] == P_USB_AUDIO, "MIDI page");
+        turn(EN_K1, 1); turn(EN_K1, 1);                                                    /* in channel 2 */
+        turn(EN_K3, 1); turn(EN_K3, 1); turn(EN_K3, 1);                                    /* out channel 3 */
+        turn(EN_K4, -1);                                                                   /* USB audio off */
+        CHECK(synth.p[P_MIDI_CH] == 2 && synth.p[P_MIDI_OUTCH] == 3 && synth.p[P_USB_AUDIO] == 0, "MIDI page: %d %d %d", synth.p[P_MIDI_CH], synth.p[P_MIDI_OUTCH], synth.p[P_USB_AUDIO]);
+        snap("midi_page");
+        wui_load_patch(3);                                                                 /* a patch change keeps the setup */
+        CHECK(synth.p[P_MIDI_CH] == 2 && synth.p[P_MIDI_OUTCH] == 3 && synth.p[P_USB_AUDIO] == 0, "a patch change reset the setup: %d %d %d", synth.p[P_MIDI_CH], synth.p[P_MIDI_OUTCH], synth.p[P_USB_AUDIO]);
+        wui.page = (int8_t)page_named("SAVE"); wui.what = 2;
+        press(B_SAVE); press(B_SAVE); CHECK(wui.msg == 1, "setup not saved");
+        wq_put(WC_PARAM, P_MIDI_CH, 0); wq_put(WC_PARAM, P_MIDI_OUTCH, 0); wq_put(WC_PARAM, P_USB_AUDIO, 1); drain();
+        CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 2 && synth.p[P_MIDI_OUTCH] == 3 && synth.p[P_USB_AUDIO] == 0, "setup not restored from the store");
+        wq_put(WC_PARAM, P_MIDI_CH, 0); wq_put(WC_PARAM, P_MIDI_OUTCH, 0); wq_put(WC_PARAM, P_USB_AUDIO, 1); drain(); wui_sync();
     }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {

@@ -83,11 +83,11 @@ void wt_drums_queue(wt_synth_t *s, int pat)
     if (!D->run) { D->cur = (uint8_t)pat; D->next = 255; } else D->next = (uint8_t)pat;
 }
 
-static void dev_add(wt_drums_t *D, int blk, int track, int v)       /* v: 1..127, + DS_ACCENT */
+static void dev_add(wt_synth_t *s, wt_drums_t *D, int blk, int track, int v)       /* v: 1..127, + DS_ACCENT */
 {
     float vel;
     if (track == 0 && blk < 32) D->kickmask |= 1u << blk;                    /* the sidechain ducks for a muted kick too (a ghost kick) */
-    if (D->nev >= 96 || D->mute[track]) return;
+    if (D->nev >= 96 || !wt_track_audible(s, track)) return;          /* muted, or not the solo */
     vel = (v & DS_ACCENT) ? 1.0f : (float)(v & 127) * (0.75f / 127.0f);
     D->ev[D->nev].blk = (uint8_t)blk; D->ev[D->nev].track = (uint8_t)track; D->ev[D->nev].vel = vel;
     D->nev++;
@@ -98,7 +98,7 @@ static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
 {
     int b, i, t;
     D->nev = 0; D->kickmask = 0;
-    for (i = 0; i < D->nhit; i++) dev_add(D, 0, D->hit_t[i], D->hit_v[i]);
+    for (i = 0; i < D->nhit; i++) dev_add(s, D, 0, D->hit_t[i], D->hit_v[i]);
     D->nhit = 0;
     if (!D->run) return;
     for (b = 0; b < nblk; b++) {
@@ -115,7 +115,7 @@ static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
                 D->pos = (int16_t)pos;
             }
             for (t = 0; t < WT_DTRACKS; t++)
-                if (D->pos < WT_DSTEPS && p->st[t][D->pos]) dev_add(D, b, t, p->st[t][D->pos]);
+                if (D->pos < WT_DSTEPS && p->st[t][D->pos]) dev_add(s, D, b, t, p->st[t][D->pos]);
             D->len_q8 = dstep_len_q8(s, p, D->n);
             D->n++;
         }

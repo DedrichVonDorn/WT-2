@@ -19,6 +19,10 @@ static wt_table_t wtab[WT_NTABLES];
 static int16_t wtab_mem[WT_NTABLES][WT_TAB_SAMPLES] __attribute__((section(".pool")));
 static wt_sample_t wsmp[3];
 
+/* parameters a patch change leaves alone: the setup and the song-level settings */
+static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ};
+#define WT_NKEEP ((uint32_t)sizeof WT_KEEP)
+
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */
 enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC };
 #define WCQ 64u
@@ -52,12 +56,15 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
     case WC_DHIT: wt_drums_hit(&synth, a, b); break;
     case WC_DQUEUE: wt_drums_queue(&synth, a); break;
     case WC_DSET: wt_drums_set(&drums, (a >> 4) & 1, a & 15, (b >> 8) & 15, b & 127); break;      /* kit << 4 | track; i << 8 | value */
-    case WC_DMUTE: if ((a & 255) < WT_DTRACKS) drums.mute[a] = (uint8_t)b; break;
+    case WC_DMUTE: if ((a & 255) < WT_DTRACKS) drums.mute[a] = (uint8_t)(b > 2 ? 2 : b); break;
     case WC_QUEUE: wt_seq_queue(&synth, a); break;
     default: {      /* WC_PATCH */
         uint32_t i;
+        int16_t keep[WT_NKEEP];
+        for (i = 0; i < WT_NKEEP; i++) keep[i] = synth.p[WT_KEEP[i]];
         wt_synth_all_off(&synth);
         for (i = 0; i < P_COUNT; i++) wt_synth_set_param(&synth, (int)i, wpatch[i]);
+        for (i = 0; i < WT_NKEEP; i++) wt_synth_set_param(&synth, WT_KEEP[i], keep[i]);       /* the setup (MIDI, USB audio), the mixer's mute / solo and the scale outlive a patch change */
         wpatch_pending = 0;
         break; }
     }
@@ -71,14 +78,7 @@ static void wt_drain(void)                      /* audio ISR, before each render
         wt_apply(wq_t[r % WCQ], wq_a[r % WCQ], wq_b[r % WCQ]);
         wq_r = r + 1u;
     }
-    while (plat_midi_in(&pkt)) {                /* USB MIDI event packets: note on / off, bend, mod wheel, all notes off */
-        uint32_t st = (pkt >> 8) & 0xF0u, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
-        if (st == 0x90u && d2) wt_apply(WC_ON, (uint8_t)d1, (int16_t)d2);
-        else if (st == 0x80u || st == 0x90u) wt_apply(WC_OFF, (uint8_t)d1, 0);
-        else if (st == 0xE0u) wt_apply(WC_BEND, 0, (int16_t)((int32_t)((d2 << 7) | d1) - 8192));
-        else if (st == 0xB0u && d1 == 1u) wt_apply(WC_MOD, 0, (int16_t)d2);
-        else if (st == 0xB0u && d1 == 123u) wt_apply(WC_ALLOFF, 0, 0);
-    }
+    while (plat_midi_in(&pkt)) wt_midi_in(&synth, pkt);          /* USB MIDI: notes, bend, mod wheel on the channels set; the drums' channel plays the drum tracks */
 }
 
 /* ---- audio: n = 256 frames, the codec's 24-bit samples in int32 (X0X's default level: 6 dB under full scale) ---- */

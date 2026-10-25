@@ -396,6 +396,7 @@ void wt_synth_panic(wt_synth_t *s)
     wt_seq_play(s, 0);
     wt_arp_stop(s);
     wt_drums_panic(s);
+    if (wt_midi_out && s->p[P_MIDI_OUTCH]) wt_midi_out(0xBu | ((uint32_t)(0xB0 | (s->p[P_MIDI_OUTCH] - 1)) << 8) | (123u << 16));      /* all notes off, out */
     s->nstack = 0;
     for (i = 0; i < WT_NVOICES; i++) {
         wt_voice_t *v = &s->v[i];
@@ -491,4 +492,44 @@ void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice)
         if ((int)(seq_rand(q) % 100u) < spice / 3) { int L = 2 + (int)(seq_rand(q) % 3u); st->flags = (uint8_t)((st->flags & 15) | ((L - 1) << 4)); }     /* now and then a long note */
         if (spice > 50 && (int)(seq_rand(q) % 100u) < (spice - 50) / 3) st->prob = (uint8_t)(50 + seq_rand(q) % 40u);
     }
+}
+
+/* ============================================================ USB MIDI in */
+/* General MIDI drum notes onto the tracks of the kit: 909 BD SD LT MT HT RS CP CH OH CR RD, 808 BD SD LT MT HT RS CP CB CY OH CH */
+static int gm_track(int kit, int note)
+{
+    switch (note) {
+    case 35: case 36: return 0;
+    case 38: case 40: return 1;
+    case 41: case 43: return 2;
+    case 45: case 47: return 3;
+    case 48: case 50: return 4;
+    case 37: return 5;
+    case 39: return 6;
+    case 42: case 44: return kit ? 10 : 7;
+    case 46: return kit ? 9 : 8;
+    case 49: case 52: case 55: case 57: return kit ? 8 : 9;
+    case 51: case 53: case 59: return kit ? 8 : 10;
+    case 56: return kit ? 7 : -1;
+    default: return -1;
+    }
+}
+
+void wt_midi_in(wt_synth_t *s, uint32_t pkt)
+{
+    uint32_t st = (pkt >> 8) & 0xF0u, ch = ((pkt >> 8) & 0x0Fu) + 1u, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
+    int drch = s->p[P_MIDI_DRCH], sch = s->p[P_MIDI_CH];
+    int to_drums = drch != 0 && (int)ch == drch, to_synth = !to_drums && (sch == 0 || (int)ch == sch);
+    if (to_drums) {
+        if (st == 0x90u && d2) { int t = gm_track(s->p[P_DR_KIT] ? 1 : 0, (int)d1); if (t >= 0) wt_drums_hit(s, t, (int)d2); }
+        return;
+    }
+    if (!to_synth) return;
+    s->no_midi_out = 1;                                              /* what comes in is not sent back out */
+    if (st == 0x90u && d2) wt_synth_key_on(s, (int)d1, (int)d2);
+    else if (st == 0x80u || st == 0x90u) wt_synth_key_off(s, (int)d1);
+    else if (st == 0xE0u) wt_synth_bend(s, (int)(((d2 << 7) | d1)) - 8192);
+    else if (st == 0xB0u && d1 == 1u) wt_synth_modwheel(s, (int)d2);
+    else if (st == 0xB0u && d1 == 123u) wt_synth_all_off(s);
+    s->no_midi_out = 0;
 }

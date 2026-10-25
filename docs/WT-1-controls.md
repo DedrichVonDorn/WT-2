@@ -16,7 +16,7 @@ Hold a page button and the white keys light: each one is a shortcut to a page of
 | **LFO** | LFO 1 | LFO 2 | MOD 1 | | | | |
 | **HOME** | PERFORM | MIXER | DRUMS | DRUM KIT | SOUND 1 | DRUM GENERATE | |
 | **SEQ** | STEPS | PATTERN | GENERATE | PLAY SETUP | | | |
-| **GLOBAL** | VOICE | LEVELS | SCALE | PERFORMANCE | | | |
+| **GLOBAL** | VOICE | LEVELS | SCALE | MIDI | PERFORMANCE | | |
 
 Pressing EDIT five times also gets to the FILTER (it comes right after OSC A's four pages).
 
@@ -62,6 +62,14 @@ Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time
 
 ![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)
 
+## Mute and solo
+
+On the **MIXER** page turn **K4** clockwise once: MUTE (an M above the fader, the fader dims); again: SOLO (an S). Anticlockwise returns to normal. This works on the synth (SY), on the drum machine as a whole (DR) and on each drum track, and the drum grid shows a muted track dim and a soloed one green. A solo silences everything that is not soloed: solo the synth and the drums stop; solo a drum track and you hear only that track; solo DR and every drum track plays without the synth. A muted drum track does not sound but the bass-drum sidechain still ducks for a muted kick. The mute / solo state is not changed by loading a patch.
+
+## MIDI and USB audio (GLOBAL, MIDI page)
+
+**K1 IN CHANNEL**: the channel the synth listens to over USB MIDI (ALL, or 1-16). **K2 DRUM CHANNEL**: the channel that plays the drums (OFF, or 1-16; default 10): General MIDI drum notes hit the tracks of the current kit (36 kick, 38 and 40 snare, 41 / 43 low tom, 45 / 47 mid tom, 48 / 50 high tom, 37 rim, 39 clap, 42 and 44 closed hat, 46 open hat, 49 / 52 / 55 / 57 crash (909) or cymbal (808), 51 / 53 / 59 ride (909) or cymbal (808), 56 cowbell (808)). A drum channel that is also the synth's channel goes to the drums. **K3 OUT CHANNEL**: notes you play, and the sequencer and arpeggiator notes, are sent out over USB MIDI on this channel (OFF, or 1-16); notes that came in are not echoed. **K4 USB AUDIO**: ON sends the stereo mix to the computer as USB audio; OFF stops it. The settings stay when you change patches; SAVE with WHAT = DRUMS+SETUP (or ALL) keeps them across power-off.
+
 ## Sidechain
 
 FX button, **SIDECHAIN** page: **K1 DUCK** is how far the bass drum pushes the synth down (the synth's reverb and delay sends duck with it), **K2 RECOVER** how long it takes to come back. Any bass drum hit triggers it: the drum sequencer, the pad, or the muted kick (mute the kick to hear only the pump). Off at 0.
@@ -76,7 +84,7 @@ Pick a **SCALE** (MAJOR, MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIAN, LOCRIAN, H
 
 ## Mixer (HOME button, second page)
 
-One screen with a fader for the synth, the drums as a whole and each drum track: K1 channel, K2 level, K3 pan (drum tracks), K4 mute. The faders' lengths show the levels; a muted track is dim and a track flashes when it plays.
+One screen with a fader for the synth, the drums as a whole and each drum track: K1 channel, K2 level, K3 pan (drum tracks), K4 mute / solo. The faders' lengths show the levels; a muted track is dim and a track flashes when it plays.
 
 ![mixer](screens/page_MIXER.png)
 
@@ -135,7 +143,7 @@ Four free macros.
 
 ![MIXER](screens/page_MIXER.png)
 
-Thirteen faders: the synth (SY), the drum machine as a whole (DR), then the 11 drum tracks. K1 picks the channel (or hit a drum pad with a black key), K2 sets its level, K3 pans a drum track, K4 mutes / unmutes it. A drum track's level is its own LEVEL pot, so it also appears on the SOUND pages and is saved with the kit.
+Thirteen faders: the synth (SY), the drum machine as a whole (DR), then the 11 drum tracks. K1 picks the channel (or hit a drum pad with a black key), K2 sets its level, K3 pans a drum track, **K4 turns it to MUTE (one click clockwise) and then SOLO (two clicks); anticlockwise goes back to normal**. A drum track's level is its own LEVEL pot, so it also appears on the SOUND pages and is saved with the kit.
 
 #### DRUMS
 
@@ -758,6 +766,17 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 | K1 | SCALE |  |
 | K2 | ROOT |  |
 | K3 | HOLD SEQ TO IT |  |
+
+#### MIDI
+
+![MIDI](screens/page_MIDI.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | IN CHANNEL |  |
+| K2 | DRUM CHANNEL |  |
+| K3 | OUT CHANNEL |  |
+| K4 | USB AUDIO |  |
 
 #### PERFORMANCE
 

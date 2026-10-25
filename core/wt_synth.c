@@ -100,6 +100,8 @@ static void params_init(void)
         pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127); pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
         pd(P_SC_AMT, "SC_AMT", 0, 1000, 0); pd(P_SC_REL, "SC_REL", 0, 1000, 450);
         pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
+        pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
+        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -436,7 +438,7 @@ void wt_synth_init(wt_synth_t *s)
     memset(s, 0, sizeof *s);
     s->rng = 0x12345679u;
     s->lane_budget = WT_NVOICES * 2 * WT_MAXUNI;
-    s->sc_gain = 1.0f;
+    s->sc_gain = 1.0f; s->mix_syn_g = 1.0f; s->mix_dr_g = 1.0f;
     s->lfo_rnd[0][0] = rnd32(s); s->lfo_rnd[0][1] = rnd32(s);
     s->lfo_rnd[1][0] = rnd32(s); s->lfo_rnd[1][1] = rnd32(s);
     saw_init();
@@ -505,6 +507,36 @@ static void stack_drop(wt_synth_t *s, int note)
         if (s->stack[i] == note) { for (j = i; j + 1 < s->nstack; j++) s->stack[j] = s->stack[j + 1]; s->nstack--; return; }
 }
 
+void (*wt_midi_out)(uint32_t pkt);
+static void midi_note(wt_synth_t *s, int on, int note, int vel)
+{
+    int ch = s->p[P_MIDI_OUTCH];
+    if (!wt_midi_out || !ch || s->no_midi_out) return;
+    wt_midi_out((uint32_t)(on ? 9u : 8u) | ((uint32_t)((on ? 0x90 : 0x80) | (ch - 1)) << 8) | ((uint32_t)(note & 127) << 16) | ((uint32_t)(vel & 127) << 24));
+}
+
+int wt_syn_audible(const wt_synth_t *s)
+{
+    int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2, t;
+    if (s->dr) for (t = 0; t < WT_DTRACKS; t++) any |= s->dr->mute[t] == 2;
+    return s->p[P_SYN_MUTE] != 1 && (!any || s->p[P_SYN_MUTE] == 2);
+}
+int wt_drums_audible(const wt_synth_t *s)
+{
+    int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2, trk = 0, t;
+    if (s->dr) for (t = 0; t < WT_DTRACKS; t++) trk |= s->dr->mute[t] == 2;
+    return s->p[P_DR_MUTE] != 1 && (!(any || trk) || s->p[P_DR_MUTE] == 2 || trk);
+}
+int wt_track_audible(const wt_synth_t *s, int t)
+{
+    int any, tt, trk = 0;
+    if (!s->dr || t < 0 || t >= WT_DTRACKS) return 1;
+    any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2;
+    for (tt = 0; tt < WT_DTRACKS; tt++) trk |= s->dr->mute[tt] == 2;
+    if (s->dr->mute[t] == 1 || s->p[P_DR_MUTE] == 1) return 0;
+    return !(any || trk) || s->dr->mute[t] == 2 || s->p[P_DR_MUTE] == 2;
+}
+
 void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
 {
     int i, mode = s->p[P_VOICEMODE], pick = 0;
@@ -518,6 +550,7 @@ void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
         stack_drop(s, note);
         if (s->nstack < 16) s->stack[s->nstack++] = (uint8_t)note;
         voice_start(s, v, note, vel, !legato, 1, accent);
+        midi_note(s, 1, note, vel);
         return;
     }
     for (i = 0; i < WT_NVOICES; i++)
@@ -529,6 +562,7 @@ void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
         }
     }
     voice_start(s, &s->v[pick], note, vel, 1, 0, accent);
+    midi_note(s, 1, note, vel);
 }
 
 void wt_synth_note_on(wt_synth_t *s, int note, int vel) { wt_synth_note_on_ex(s, note, vel, 0); }
@@ -552,6 +586,7 @@ void wt_synth_slide(wt_synth_t *s, int from, int to, int vel, int accent)
 void wt_synth_note_off(wt_synth_t *s, int note)
 {
     int i;
+    midi_note(s, 0, note, 0);
     if (s->p[P_VOICEMODE] != 0) {
         wt_voice_t *v = &s->v[0];
         stack_drop(s, note);
@@ -954,6 +989,14 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];
         int dact = D && D->active;
+        {   float tg = wt_syn_audible(s) ? 1.0f : 0.0f;           /* mute / solo: the synth, with a short ramp */
+            if (tg != s->mix_syn_g || tg != 1.0f) {
+                float g0 = s->mix_syn_g, dg = (tg - g0) * (1.0f / WT_CTL);
+                if (g0 == 0.0f && tg == 0.0f) { for (i = 0; i < WT_CTL; i++) accL[i] = accR[i] = 0; }
+                else for (i = 0; i < WT_CTL; i++) { float gg = g0 + dg * (float)(i + 1); accL[i] = (int32_t)((float)accL[i] * gg); accR[i] = (int32_t)((float)accR[i] * gg); }
+                s->mix_syn_g = tg;
+            }
+        }
         if (s->p[P_SC_AMT]) {                                    /* sidechain: the bass drum ducks the synth (its sends too), then it swells back */
             float amt = (float)s->p[P_SC_AMT] * 0.001f, g1;
             int blk = b / WT_CTL;
@@ -989,13 +1032,15 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             float rs = ls * (float)s->p[P_DR_RVSEND] * (1.0f / 127.0f), ds = ls * (float)s->p[P_DR_DLSEND] * (1.0f / 127.0f);   /* the drums' own sends */
             wt_sdist_t *sd = &s->sdist[1];
             int dd_on = s->p[P_DR_DIST] != 0;
+            float dtg = wt_drums_audible(s) ? 1.0f : 0.0f, dg0 = s->mix_dr_g, ddg = (dtg - dg0) * (1.0f / WT_CTL);
+            s->mix_dr_g = dtg;
             if (dd_on) sdist_prep(sd, s->p[P_DR_DIST], s->p[P_DR_DRIVE]);
             for (i = 0; i < WT_CTL; i++) {
-                float l = D->L[b + i], r = D->R[b + i];
+                float l = D->L[b + i], r = D->R[b + i], mg = (dg0 == 1.0f && dtg == 1.0f) ? 1.0f : dg0 + ddg * (float)(i + 1);
                 if (dd_on) { l = sdist_one(sd, l, sd->st[0]); r = sdist_one(sd, r, sd->st[1]); }     /* the drums' own distortion */
-                accL[i] += (int32_t)(l * lv);
-                accR[i] += (int32_t)(r * lv);
-                dr[i] = D->rev[b + i] * rs; dd[i] = D->dly[b + i] * ds;
+                accL[i] += (int32_t)(l * lv * mg);
+                accR[i] += (int32_t)(r * lv * mg);
+                dr[i] = D->rev[b + i] * rs * mg; dd[i] = D->dly[b + i] * ds * mg;
             }
         }
         t0 = TICK();

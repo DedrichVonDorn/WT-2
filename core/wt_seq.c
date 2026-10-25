@@ -52,8 +52,7 @@ static uint32_t seq_rand(wt_seq_t *q)
 /* length of the next step, samples << 8: the beat, split by the rate, with swing on every second step */
 static uint32_t step_len_q8(const wt_synth_t *s, const wt_pat_t *p, uint32_t n)
 {
-    uint32_t bpm = (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]);
-    uint32_t beat_q8 = (uint32_t)((2646000u << 8) / bpm);            /* 60 s * 44100 / bpm, << 8 */
+    uint32_t beat_q8 = (uint32_t)(((uint64_t)2646000u << 12) / wt_bpm_x16(s));            /* 60 s * 44100 / bpm, << 8 */
     uint32_t base = beat_q8 / RATE_PER_BEAT[p->rate % SR_N];
     uint32_t sw = p->swing < 50 ? 50 : p->swing > 75 ? 75 : p->swing;
     return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
@@ -240,7 +239,7 @@ void wt_seq_block(wt_synth_t *s)
                 q->held[i].used = 0;
             }
         }
-    q->acc_q8 += (uint32_t)WT_CTL << 8;
+    q->acc_q8 += s->blk_inc[s->cur_blk & 15];
     {   int guard = 4;                                              /* a very fast step could fire twice in a block */
         while (q->acc_q8 >= q->len_q8 && q->len_q8 && guard--) {
             q->acc_q8 -= q->len_q8;
@@ -277,8 +276,7 @@ static uint32_t arp_rand(wt_arp_t *a)
 
 static uint32_t arp_len_q8(const wt_synth_t *s, uint32_t n)
 {
-    uint32_t bpm = (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]);
-    uint32_t base = (uint32_t)((2646000u << 8) / bpm) / ARP_PER_BEAT[s->p[P_ARP_RATE] % 6];
+    uint32_t base = (uint32_t)(((uint64_t)2646000u << 12) / wt_bpm_x16(s)) / ARP_PER_BEAT[s->p[P_ARP_RATE] % 6];
     uint32_t sw = (uint32_t)(s->p[P_ARP_SWING] < 50 ? 50 : s->p[P_ARP_SWING] > 75 ? 75 : s->p[P_ARP_SWING]);
     return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
 }
@@ -383,7 +381,7 @@ void wt_arp_block(wt_synth_t *s)
         if (a->off_in <= 0) arp_release(s);
     }
     if (!a->nheld) { arp_release(s); a->run = 0; return; }           /* everything let go: it stops */
-    a->acc_q8 += (uint32_t)WT_CTL << 8;
+    a->acc_q8 += s->blk_inc[s->cur_blk & 15];
     {   int guard = 4;
         while (a->acc_q8 >= a->len_q8 && a->len_q8 && guard--) { a->acc_q8 -= a->len_q8; arp_step(s); a->n++; }
     }
@@ -515,9 +513,17 @@ static int gm_track(int kit, int note)
     }
 }
 
+static void clk_msg(wt_synth_t *s, uint32_t st);
+
 void wt_midi_in(wt_synth_t *s, uint32_t pkt)
 {
     uint32_t st = (pkt >> 8) & 0xF0u, ch = ((pkt >> 8) & 0x0Fu) + 1u, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
+    if ((pkt & 0xFu) == 0xFu) {                                       /* a real-time byte (cable 1: the TRS jack, cable 0: USB) */
+        uint32_t rt = (pkt >> 8) & 0xFFu;
+        int src = ((pkt >> 4) & 0xFu) ? 1 : 2;
+        if (rt >= 0xF8u && s->p[P_CLK_SRC] == src) clk_msg(s, rt);
+        return;
+    }
     int drch = s->p[P_MIDI_DRCH], sch = s->p[P_MIDI_CH];
     int to_drums = drch != 0 && (int)ch == drch, to_synth = !to_drums && (sch == 0 || (int)ch == sch);
     if (to_drums) {
@@ -532,4 +538,85 @@ void wt_midi_in(wt_synth_t *s, uint32_t pkt)
     else if (st == 0xB0u && d1 == 1u) wt_synth_modwheel(s, (int)d2);
     else if (st == 0xB0u && d1 == 123u) wt_synth_all_off(s);
     s->no_midi_out = 0;
+}
+
+/* ============================================================ external MIDI clock */
+uint32_t wt_bpm_x16(const wt_synth_t *s)
+{
+    if (s->p[P_CLK_SRC] && s->clk.seen && s->clk.bpm >= 20.0f) {
+        float b = s->clk.bpm > 300.0f ? 300.0f : s->clk.bpm;
+        return (uint32_t)(b * 16.0f + 0.5f);
+    }
+    return (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]) * 16u;
+}
+
+void wt_clk_plan(wt_synth_t *s, int nblk)
+{
+    wt_clk_t *c = &s->clk;
+    int b;
+    if (nblk > 16) nblk = 16;
+    if (!s->p[P_CLK_SRC]) {                                         /* internal: 16 samples a block, as always */
+        for (b = 0; b < nblk; b++) s->blk_inc[b] = (uint32_t)WT_CTL << 8;
+        c->seen = 0; c->pending = 0; c->smp += (uint32_t)nblk * WT_CTL;
+        return;
+    }
+    {
+        uint32_t n = c->pending;
+        float corr = 0.0f, rint = (float)s->p[P_BPM] * (24.0f / (60.0f * 44100.0f));        /* the internal tempo as ticks per sample, until the clock tells better */
+        c->pending = 0;
+        if (c->r <= 0.0f) c->r = rint;
+        if (n) {
+            uint32_t dt;
+            c->ticks += n; c->last_rx = c->smp; c->seen = 1;
+            if (c->ticks - c->mark_ticks >= 24u) {                    /* a beat of ticks: the tempo */
+                dt = c->smp - c->mark_smp;
+                if (dt > 0u) {
+                    float rn = (float)(c->ticks - c->mark_ticks) / (float)dt;
+                    c->r = c->mark_ticks ? 0.7f * c->r + 0.3f * rn : rn;
+                }
+                c->mark_ticks = c->ticks; c->mark_smp = c->smp;
+                if (c->mark_ticks == 0u) c->mark_ticks = 1u;
+            }
+            if (c->started) {                                        /* phase: where the ticks say we are, against where we are (the ticks were queued about half a chunk ago) */
+                float where = (float)(c->ticks - 1u) + 0.5f * (float)(c->smp - c->last_plan) * c->r;
+                corr = 0.12f * (where - c->pos);
+            }
+        }
+        c->last_plan = c->smp;
+        c->period = c->r > 0.0f ? 1.0f / c->r : 1.0f;
+        c->bpm = c->r * (60.0f * 44100.0f / 24.0f);
+        {   int alive = c->seen && (c->smp - c->last_rx) < 44100u;       /* no tick for a second: the clock has stopped, hold */
+            for (b = 0; b < nblk; b++) {
+                float dp = alive ? c->r * (float)WT_CTL + corr / (float)nblk : 0.0f;
+                if (dp < 0.0f) dp = 0.0f;
+                c->pos += dp;
+                s->blk_inc[b] = (uint32_t)(dp * c->period * 256.0f);
+            }
+        }
+        c->smp += (uint32_t)nblk * WT_CTL;
+    }
+}
+
+void wt_seq_resume(wt_synth_t *s) { if (!s->seq.run) s->seq.run = 1; }
+
+/* a real-time byte from the clock source: Clock, Start, Continue, Stop */
+static void clk_msg(wt_synth_t *s, uint32_t st)
+{
+    wt_clk_t *c = &s->clk;
+    if (st == 0xF8u) { c->pending++; return; }
+    if (!s->p[P_CLK_SS]) return;                                    /* not following start / stop: the transport stays the player's */
+    if (st == 0xFAu) {                                              /* Start: from the first step, the first tick after this is the downbeat */
+        c->ticks = 0; c->pos = 0.0f; c->pending = 0; c->mark_ticks = 0; c->mark_smp = c->smp; c->started = 1; c->corr = 0.0f;
+        if (c->r <= 0.0f) c->r = (float)s->p[P_BPM] * (24.0f / (60.0f * 44100.0f));
+        wt_seq_play(s, 0); wt_seq_play(s, 1);
+        if (s->dr) { wt_drums_play(s, 0); wt_drums_play(s, 1); }
+    } else if (st == 0xFBu) {                                       /* Continue */
+        c->ticks = (uint32_t)(c->pos + 0.5f) + 1u; c->pending = 0; c->started = 1;
+        wt_seq_resume(s);
+        if (s->dr) wt_drums_resume(s);
+    } else if (st == 0xFCu) {                                       /* Stop */
+        c->started = 0;
+        wt_seq_play(s, 0);
+        if (s->dr) wt_drums_play(s, 0);
+    }
 }

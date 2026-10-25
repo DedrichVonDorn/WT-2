@@ -36,7 +36,7 @@ static void um_byte(uint32_t b)
 {
     if (b >= 0xF8u) {                              /* real time: any time, keeps running status */
         if (b == 0xF8u || b == 0xFAu || b == 0xFBu || b == 0xFCu) {
-            if (um_put(0xFu | b << 8))
+            if (um_put(0x1Fu | b << 8))              /* cable 1: this is the TRS jack (USB is cable 0), so the clock source can tell them apart */
                 um.msgs++;
             else
                 um.drops++;
@@ -60,7 +60,7 @@ static void um_byte(uint32_t b)
     {
         uint32_t d1 = um.need == 2u ? um.d0 : b, d2 = um.need == 2u ? b : 0u;
         um.got = 0;
-        if (um_put((um.st >> 4) | (uint32_t)um.st << 8 | d1 << 16 | d2 << 24))
+        if (um_put(0x10u | (um.st >> 4) | (uint32_t)um.st << 8 | d1 << 16 | d2 << 24))      /* cable 1 */
             um.msgs++;
         else
             um.drops++;

@@ -54,8 +54,7 @@ void wt_drums_hit(wt_synth_t *s, int track, int vel)
 
 static uint32_t dstep_len_q8(const wt_synth_t *s, const wt_dpat_t *p, uint32_t n)
 {
-    uint32_t bpm = (uint32_t)(s->p[P_BPM] < 20 ? 20 : s->p[P_BPM]);
-    uint32_t base = (uint32_t)((2646000u << 8) / bpm) / DRATE[p->rate % SR_N];
+    uint32_t base = (uint32_t)(((uint64_t)2646000u << 12) / wt_bpm_x16(s)) / DRATE[p->rate % SR_N];
     uint32_t sw = p->swing < 50 ? 50 : p->swing > 75 ? 75 : p->swing;
     return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
 }
@@ -72,6 +71,8 @@ void wt_drums_play(wt_synth_t *s, int on)
         D->run = 1;
     } else { D->run = 0; D->pos = -1; }
 }
+
+void wt_drums_resume(wt_synth_t *s) { wt_drums_t *D = s->dr; if (D && !D->run && s->p[P_DR_SEQ]) D->run = 1; }
 
 void wt_drums_panic(wt_synth_t *s) { wt_drums_t *D = s->dr; if (D) { D->run = 0; D->pos = -1; D->nhit = 0; } }
 
@@ -103,7 +104,7 @@ static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
     if (!D->run) return;
     for (b = 0; b < nblk; b++) {
         int guard = 2;
-        D->acc_q8 += (uint32_t)WT_CTL << 8;
+        D->acc_q8 += s->blk_inc[b & 15];
         while (D->acc_q8 >= D->len_q8 && D->len_q8 && guard--) {
             const wt_dpat_t *p = &D->pat[D->cur % WT_NDPAT];
             int len = p->len < 1 ? 1 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len;

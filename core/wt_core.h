@@ -129,7 +129,8 @@ enum {
     P_SCALE, P_ROOT, P_SCALE_SEQ,
     P_SYN_MUTE, P_DR_MUTE,                      /* the mixer: 0 normal, 1 muted, 2 solo (the synth; the drum machine as a whole). A drum track's own state is in wt_drums_t.mute */
     P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH,       /* USB MIDI: the channel the synth listens on (0 = all), the drums' channel (0 = off, 10 default), the channel it sends played notes on (0 = off) */
-    P_USB_AUDIO,                                /* the stereo mix over USB audio: 1 on, 0 off (device) */               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
+    P_USB_AUDIO,                                /* the stereo mix over USB audio: 1 on, 0 off (device) */
+    P_CLK_SRC, P_CLK_SS,                        /* the sequencers' clock: 0 internal, 1 MIDI (the TRS jack), 2 USB; and whether Start / Continue / Stop from it start and stop them */               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
@@ -243,6 +244,14 @@ typedef struct {
 extern const char *const wt_scale_names[WT_NSCALES];
 int wt_scale_snap(int scale, int root, int note);                /* the nearest note of the scale (the one below on a tie); scale 0 = off: unchanged */
 int wt_scale_step(int scale, int root, int note, int dir);       /* the next note of the scale above (dir > 0) or below */
+/* an external MIDI clock (24 ticks to the beat): a phase-locked loop turns the ticks into a steady position, so the sequencers step smoothly
+ * although the ticks reach the audio code in bursts every few milliseconds */
+typedef struct {
+    float pos, r, period, corr;     /* position in ticks since Start, ticks per sample, samples per tick, a phase correction to spread over the next chunk */
+    uint32_t ticks, smp, mark_ticks, mark_smp, last_rx, last_plan, pending;
+    uint8_t seen, started;
+    float bpm;
+} wt_clk_t;
 struct wt_drums;
 typedef struct {
     int16_t p[P_COUNT];
@@ -263,6 +272,9 @@ typedef struct {
     wt_eq_t eq;
     wt_sdist_t sdist[2];                      /* 0 the synth's voices, 1 the drums */
     uint32_t prof[4];                         /* clock ticks spent: voices, waiting for the drums, effects / EQ / output, control (LFOs, sequencer, arpeggiator); the screen reads and clears them */
+    wt_clk_t clk;
+    uint32_t blk_inc[16];                     /* per control block of this chunk: how far the sequencers' clocks move (sample << 8): 16 samples when the clock is internal */
+    int cur_blk;
     float mix_syn_g, mix_dr_g;                /* the mute / solo gains as last applied (they ramp, no clicks) */
     uint8_t no_midi_out;                      /* set while a note from USB MIDI is played: it is not sent back out */
     float sc_env, sc_gain;                    /* sidechain: the duck's envelope (1 = just kicked) and the gain last applied */
@@ -300,6 +312,9 @@ extern void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
 void wt_seq_block(wt_synth_t *s);              /* called by the synth every WT_CTL samples */
 void wt_synth_all_off(wt_synth_t *s);
 void wt_synth_panic(wt_synth_t *s);
+void wt_clk_plan(wt_synth_t *s, int nblk);     /* once per chunk: take the ticks received, fill blk_inc */
+uint32_t wt_bpm_x16(const wt_synth_t *s);      /* the tempo the sequencers use, x 16: P_BPM, or the external clock's once it is locked */
+void wt_seq_resume(wt_synth_t *s);             /* Continue: run on from where it stopped */
 extern void (*wt_midi_out)(uint32_t pkt);      /* the device sets it: a 4-byte USB-MIDI event packet to send */
 void wt_midi_in(wt_synth_t *s, uint32_t pkt);  /* a USB-MIDI event packet received: notes, bend, mod wheel, all notes off, on the channels set; the drums' channel plays the drum tracks (General MIDI drum notes) */
 int wt_syn_audible(const wt_synth_t *s);       /* mute / solo: is the synth / the drum machine / a drum track heard now */

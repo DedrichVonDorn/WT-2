@@ -16,7 +16,7 @@ Hold a page button and the white keys light: each one is a shortcut to a page of
 | **LFO** | LFO 1 | LFO 2 | MOD 1 | | | | |
 | **HOME** | PERFORM | MIXER | DRUMS | DRUM KIT | SOUND 1 | DRUM GENERATE | |
 | **SEQ** | STEPS | PATTERN | GENERATE | PLAY SETUP | | | |
-| **GLOBAL** | VOICE | LEVELS | SCALE | MIDI | PERFORMANCE | | |
+| **GLOBAL** | VOICE | LEVELS | SCALE | MIDI | SYNC | PERFORMANCE | |
 
 Pressing EDIT five times also gets to the FILTER (it comes right after OSC A's four pages).
 
@@ -61,6 +61,10 @@ Press **SAVE**: K1 picks the slot U1-U20, K2 what to do (PATCH / PATTERNS / BOTH
 Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time with the tempo (set on PLAY SETUP). Pages: ARP (on, mode, rate, octaves) and ARP 2 (gate, swing, latch). With ARP on, the keys feed the arpeggiator; the step sequencer is unaffected. The EQ pages follow the reverb pages on the FX button.
 
 ![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)
+
+## Sync: slaving the sequencers to a MIDI clock (GLOBAL, SYNC page)
+
+**K1 CLOCK FROM**: **INTERNAL** (its own tempo, PLAY SETUP), **MIDI IN** (the 3.5 mm TRS jack) or **USB** (the USB-C port). Choose the port Ableton's clock arrives on; a clock on the other port is ignored. **K2 START / STOP**: ON means Start, Continue and Stop from the clock start and stop the synth sequencer and the drums (Start begins at step 1 on the first tick, Continue picks up where it stopped); OFF means only the clock's tempo is used and PLAY / STOP stay yours. The drum and synth sequencers and the arpeggiator all run on the clock, and the delay time follows its tempo. The SYNC page shows **WAITING FOR CLOCK** until ticks arrive, then **LOCKED** with the measured BPM. In Ableton, switch on Sync for the FM-1's MIDI port (Settings, Link / Tempo / MIDI, the port's Sync), and play. With a clock chosen the sequencers move only when ticks arrive, so PLAY alone will not run them; set INTERNAL to play without Ableton. The setting is stored with SAVE, WHAT = DRUMS+SETUP.
 
 ## Mute and solo
 
@@ -777,6 +781,15 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 | K2 | DRUM CHANNEL |  |
 | K3 | OUT CHANNEL |  |
 | K4 | USB AUDIO |  |
+
+#### SYNC
+
+![SYNC](screens/page_SYNC.png)
+
+| Knob | Control | What it does |
+|---|---|---|
+| K1 | CLOCK FROM |  |
+| K2 | START / STOP |  |
 
 #### PERFORMANCE
 

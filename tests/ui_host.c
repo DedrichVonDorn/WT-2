@@ -66,7 +66,7 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_DMUTE: if (cq[i].a < WT_DTRACKS) drums.mute[cq[i].a] = (uint8_t)(cq[i].b > 2 ? 2 : cq[i].b); break;
         case WC_QUEUE: wt_seq_queue(&synth, cq[i].a); break;
         case WC_PATCH: {
-            static const uint8_t KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ};
+            static const uint8_t KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
             int16_t keep[sizeof KEEP]; int k2;
             for (k2 = 0; k2 < (int)sizeof KEEP; k2++) keep[k2] = synth.p[KEEP[k2]];
             wt_synth_all_off(&synth); for (j = 0; j < P_COUNT; j++) wt_synth_set_param(&synth, j, wpatch[j]);

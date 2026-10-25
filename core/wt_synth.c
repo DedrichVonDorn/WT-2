@@ -102,6 +102,7 @@ static void params_init(void)
         pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
         pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
         pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
+        pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -962,10 +963,12 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
     wt_drums_t *D = s->dr;
     int b, i, k, started = 0;
     uint32_t t0, t1;
+    wt_clk_plan(s, n / WT_CTL);                                  /* the clock for this chunk: internal, or locked to the ticks that came in */
     if (D) started = wt_drums_chunk_start(s, n);                 /* the drums, on the other core if there is one, while the voices render here */
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         memset(accL, 0, WT_CTL * sizeof(int32_t)); memset(accR, 0, WT_CTL * sizeof(int32_t));
+        s->cur_blk = b / WT_CTL;
         t0 = TICK();
         wt_seq_block(s);
         wt_arp_block(s);
@@ -985,6 +988,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
     t0 = TICK();
     if (D) wt_drums_chunk_finish(s, started);
     t1 = TICK(); s->prof[1] += t1 - t0;
+    if (s->p[P_CLK_SRC] && s->clk.seen && s->clk.bpm > 20.0f && s->clk.bpm < 300.0f) fxbus_set_bpm(&s->fx, s->clk.bpm);        /* the delay time follows the external tempo */
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];

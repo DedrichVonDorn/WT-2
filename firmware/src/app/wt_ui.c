@@ -84,6 +84,7 @@ static const wpage_t PAGES[] = {
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
     {"SCALE", B_GLO, K_DIALS, {"SCALE", "ROOT", "SCALE_SEQ", 0}, {"SCALE", "ROOT", "HOLD SEQ TO IT", 0}},
     {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_DRCH", "MIDI_OUTCH", "USB_AUDIO"}, {"IN CHANNEL", "DRUM CHANNEL", "OUT CHANNEL", "USB AUDIO"}},
+    {"SYNC", B_GLO, K_DIALS, {"CLK_SRC", "CLK_SS", 0, 0}, {"CLOCK FROM", "START / STOP", 0, 0}},
     {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
 };
@@ -162,6 +163,7 @@ static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "DRUMS+SETUP", "ALL",
 static const char *const SHAPE_NAME[9] = {"TRIANGLE", "SAW", "SQUARE", "SINE", "PULSE 37", "PULSE 25", "PULSE 17", "PULSE 10", "PULSE 5"};
 static const char *const E_DGS[3] = {"FOUR FLOOR", "BREAK", "RANDOM"};
 static const char *const E_ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const E_CLK[3] = {"INTERNAL", "MIDI IN", "USB"};
 static const char *const E_KIT[2] = {"909", "808"};
 static const char *const E_AMODE[AM_N] = {"UP", "DOWN", "UP-DOWN", "DOWN-UP", "RANDOM", "PLAYED", "CHORD"};
 static const char *const E_ARATE[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
@@ -179,7 +181,8 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_SCALE) return wt_scale_names[v % WT_NSCALES];
     if (id == P_MIDI_CH) return v ? 0 : "ALL";
     if (id == P_MIDI_DRCH || id == P_MIDI_OUTCH) return v ? 0 : "OFF";
-    if (id == P_USB_AUDIO) return E_ONOFF[v & 1];
+    if (id == P_USB_AUDIO || id == P_CLK_SS) return E_ONOFF[v & 1];
+    if (id == P_CLK_SRC) return E_CLK[v > 2 ? 2 : v];
     if (id == P_ROOT) return E_ROOT[v % 12];
     if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
     if (id == P_SYN_DIST || id == P_DR_DIST) return wt_fx_dist_names[v & 7];
@@ -322,13 +325,20 @@ static int uobj_load(int k)                     /* object k of the patch store i
 /* record i of the object in sbuf (the stored parameter count may differ from this build's: records are stored at the stored width) */
 static uint8_t *urec_at(int i) { return sbuf + sizeof(st_head_t) + (uint32_t)i * (12u + 2u * ((st_head_t *)sbuf)->nparams); }
 
+static int8_t store_stat[4];                    /* what the flash held at power-on: the two patch objects, the patterns, the drums: 1 readable, 0 something there that was not understood, -1 nothing */
 static void user_scan(void)
 {
     int k, i;
     for (i = 0; i < NUSER; i++) uname[i][0] = 0;
+    for (k = 0; k < 2; k++) {
+        int raw = plat_store_load(UOBJ[k], sbuf, sizeof sbuf);
+        store_stat[k] = (int8_t)(raw < 0 ? -1 : 0);
+    }
     for (k = 0; k < 2; k++)
-        if (uobj_load(k))
+        if (uobj_load(k)) {
+            store_stat[k] = 1;
             for (i = 0; i < UPER; i++) { const char *nm = (const char *)urec_at(i); if (nm[0]) { bcopy_(uname[k * UPER + i], nm, 12); uname[k * UPER + i][11] = 0; } }
+        }
 }
 static int user_read(int slot, int16_t *out)    /* 0 = ok */
 {
@@ -402,7 +412,7 @@ static int pat_load(void)                       /* the saved patterns into the s
 
 /* the drums: the 8 patterns and every pot of both kits, in the settings object (3.1 KB of 3.8) */
 #define WTD_MAGIC 0x31445457u                   /* "WTD1" */
-static const uint8_t SETUP_ID[] = {P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_SCALE, P_ROOT, P_SCALE_SEQ};
+static const uint8_t SETUP_ID[] = {P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
 #define NSETUP ((int)sizeof SETUP_ID)
 static int dr_npots(void) { int n = 0, k, t; for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) n += wt_drums_nparams(k, t); return n; }
 static int drums_save(void)
@@ -429,10 +439,10 @@ static int drums_load(void)                     /* before the audio runs */
     const uint8_t *q = sbuf + sizeof *h;
     int base = (int)(sizeof *h + sizeof drums.pat + (uint32_t)dr_npots());
     if (got < (int)(sizeof *h + sizeof drums.pat) || h->magic != WTD_MAGIC || h->n != WT_NDPAT || h->nparams != dr_npots() ||
-        (got != base && got != base + NSETUP)) return 0;                                         /* (a save from before the setup was in it has no setup block) */
+        (got != base && got != base + NSETUP && got != base + NSETUP - 2)) return 0;             /* (older saves have no setup block, or one without the clock) */
     bcopy_(drums.pat, q, sizeof drums.pat); q += sizeof drums.pat;
     for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) { wt_drums_set(&drums, k, t, i, *q); dmir[k][t][i] = (int8_t)*q; q++; } }
-    if (got == base + NSETUP) for (i = 0; i < NSETUP; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
+    if (got >= base + NSETUP - 2) for (i = 0; i < NSETUP && q < sbuf + got; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
     return 1;
 }
 
@@ -512,8 +522,8 @@ static void wui_init(void)
     dmir_init();
     mixer_init();
     user_scan();
-    pat_load();
-    drums_load();
+    store_stat[2] = (int8_t)(pat_load() > 0 ? 1 : -1);
+    store_stat[3] = (int8_t)(drums_load() ? 1 : (plat_store_load(OBJ_SET, sbuf, sizeof sbuf) < 0 ? -1 : 0));
     wui_sync();
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
@@ -641,7 +651,7 @@ static const struct { int8_t btn; const char *name; const char *t[8]; } NAV[] = 
     {B_LFO, "LFO", {"LFO 1", "LFO 2", "MOD 1", 0, 0, 0, 0, 0}},
     {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", 0, 0}},
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "GENERATE", "PLAY SETUP", 0, 0, 0, 0}},
-    {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "PERFORMANCE", 0, 0, 0}},
+    {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
 };
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
 static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
@@ -1426,6 +1436,33 @@ static void wui_content_page(void)
     }
     for (i = 0; i < 4; i++)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
+    if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N') {      /* the SYNC page: what the clock is doing */
+        char tb[24];
+        if (!ui_p[P_CLK_SRC]) cv_text(6, 150, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
+        else if (!synth.clk.seen) { cv_text(6, 150, &FONT_S, "WAITING FOR CLOCK ...", RGB(255, 190, 70)); wui.anim = 1; }
+        else { int bt = (int)(synth.clk.bpm * 10.0f + 0.5f); fmt_int(tb, bt / 10); { int n = (int)str_len(tb); tb[n++] = '.'; tb[n++] = (char)('0' + bt % 10); tb[n] = 0; }
+               cv_text(6, 150, &FONT_S, "LOCKED", C_HI); cv_text(76, 150, &FONT_M, tb, C_HI); cv_text(76 + text_w(&FONT_M, tb) + 6, 156, &FONT_S, "BPM", C_GRAY); wui.anim = 1; }
+        cv_text(6, 190, &FONT_XS, "MIDI IN: THE TRS JACK.  USB: THE USB-C PORT.", C_GRAY);
+        cv_text(6, 204, &FONT_XS, "START / STOP ON: START, CONTINUE AND STOP", C_GRAY);
+        cv_text(6, 218, &FONT_XS, "FROM THE CLOCK CONTROL THE SEQUENCERS.", C_GRAY);
+    }
+    if (pg->btn == B_SAVE) {                                                          /* what the flash held at power-on (to see what an update left behind) */
+        static const char *const SN[3] = {"NONE", "BAD", "OK"};
+        char sb[40];
+        { uint32_t n; const char *p1 = "PATCH STORE ", *p2;
+          n = 0; for (p2 = p1; *p2; p2++) sb[n++] = *p2;
+          for (p2 = SN[store_stat[0] + 1]; *p2; p2++) sb[n++] = *p2;
+          sb[n++] = ' '; for (p2 = SN[store_stat[1] + 1]; *p2; p2++) sb[n++] = *p2;
+          sb[n] = 0; }
+        cv_text(6, 200, &FONT_XS, sb, C_DIM);
+        { uint32_t n = 0; const char *p2;
+          for (p2 = "PATTERNS "; *p2; p2++) sb[n++] = *p2;
+          for (p2 = SN[store_stat[2] + 1]; *p2; p2++) sb[n++] = *p2;
+          for (p2 = "   DRUMS "; *p2; p2++) sb[n++] = *p2;
+          for (p2 = SN[store_stat[3] + 1]; *p2; p2++) sb[n++] = *p2;
+          sb[n] = 0; }
+        cv_text(6, 214, &FONT_XS, sb, C_DIM);
+    }
     if (pg->btn == B_SAVE) {
         const char *nm = uname[wui.slot % NUSER];
         cv_text(6, 150, &FONT_XS, wui.what == 1 ? "STORES ALL 16 PATTERNS" : wui.what == 2 ? "STORES DRUMS, KITS, MIDI SETUP" : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);

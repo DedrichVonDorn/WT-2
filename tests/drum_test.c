@@ -29,6 +29,9 @@ static void fresh(void)
     wt_synth_set_table(&S, 0, &TBL);
 }
 
+static uint32_t g_ev_t[256]; static int g_ev_n;
+void logev(int kind, int note, int vel, int acc, uint32_t t) { (void)note; (void)vel; (void)acc; if (kind == 1 && g_ev_n < 256) g_ev_t[g_ev_n++] = t; }
+
 int main(void)
 {
     static int16_t buf[2 * 4096], ref[2 * 8192], b2[2 * 8192];
@@ -250,6 +253,54 @@ int main(void)
         wt_synth_set_param(&S, P_MIDI_OUTCH, 0); nmo = 0; wt_synth_key_on(&S, 64, 90);
         CHECK(nmo == 0, "MIDI out off still sent a note");
         wt_midi_out = 0; (void)out; (void)nout; (void)i2;
+    }
+    /* 10. an external MIDI clock: the sequencer starts, runs at the clock's tempo, follows a tempo change, stops; the wrong port is ignored */
+    {
+        static int16_t w[2 * 256];
+        double bpm;
+        int phase, i2, k, n_ev;
+        extern void (*wt_seq_log)(int, int, int, int, uint32_t);
+        wt_seq_log = logev;
+        for (phase = 0; phase < 4; phase++) {
+            double tick_period, next_tick = 0;
+            long total = 0;
+            fresh();
+            g_ev_n = 0;
+            wt_synth_set_param(&S, P_BPM, 60);                                  /* the internal tempo is not the clock's */
+            wt_synth_set_param(&S, P_CLK_SRC, phase == 2 ? 1 : 2);              /* phase 2: the clock is on USB but we listen to the TRS jack */
+            wt_synth_set_param(&S, P_CLK_SS, phase == 3 ? 0 : 1);               /* phase 3: not following start / stop */
+            { int j; for (j = 0; j < 16; j++) { S.seq.pat[0].step[j].note[0] = (uint8_t)(48 + j % 3); S.seq.pat[0].step[j].flags = SF_ON; S.seq.pat[0].step[j].gate = 50; } }
+            S.seq.cur = 0; S.seq.pat[0].len = 16;
+            bpm = 120.0; tick_period = 44100.0 * 60.0 / (24.0 * bpm);
+            wt_midi_in(&S, 0xFu | (0xFAu << 8));                                 /* Start (USB, cable 0) */
+            for (k = 0; k < 44100 * 8 / 256; k++) {                              /* 8 seconds */
+                if (k == 44100 * 4 / 256) { bpm = 150.0; tick_period = 44100.0 * 60.0 / (24.0 * bpm); }
+                while (next_tick < (double)total + 256.0) { wt_midi_in(&S, 0xFu | (0xF8u << 8)); next_tick += tick_period; }
+                wt_synth_render(&S, w, 256);
+                total += 256;
+            }
+            if (phase == 0) {
+                int j, steps = 0; double e1 = 0, worst = 0;
+                static uint32_t st[256];
+                for (j = 0; j < g_ev_n; j++) st[steps++] = g_ev_t[j];
+                CHECK(steps > 20, "the sequencer ran with the clock: %d steps in 8 s", steps);
+                CHECK(S.clk.bpm > 148.0f && S.clk.bpm < 152.0f, "the tempo was not followed: %.1f BPM (want 150)", S.clk.bpm);
+                for (j = 8; j < steps && j < 24; j++) { double iv = (double)st[j] - st[j - 1]; double dev = iv - 5512.5; if (dev < 0) dev = -dev; if (dev > worst) worst = dev; e1 += iv; }
+                CHECK(worst < 90.0, "steps drift from the 120 BPM grid by up to %.0f samples (%.1f ms)", worst, worst / 44.1);
+                { int cnt = 0; double sum = 0; for (j = steps - 8; j < steps; j++) { sum += (double)st[j] - st[j - 1]; cnt++; } CHECK(sum / cnt > 4410 - 120 && sum / cnt < 4410 + 120, "after the change to 150 BPM a step is %.0f samples (want 4410)", sum / cnt); }
+                (void)e1;
+                wt_midi_in(&S, 0xFu | (0xFCu << 8));
+                CHECK(!S.seq.run, "Stop did not stop the sequencer");
+                wt_midi_in(&S, 0xFu | (0xFAu << 8)); CHECK(S.seq.run, "Start did not start it again");
+                wt_midi_in(&S, 0xFu | (0xFCu << 8)); wt_midi_in(&S, 0xFu | (0xFBu << 8)); CHECK(S.seq.run, "Continue did not resume it");
+            } else if (phase == 1 || phase == 2) {
+                (void)n_ev; (void)i2;
+            }
+            if (phase == 2) CHECK(g_ev_n <= 1 && !S.clk.seen, "a clock on the other port moved the sequencer (%d events)", g_ev_n);
+            if (phase == 3) CHECK(g_ev_n == 0 && !S.seq.run, "Start was obeyed with start / stop following off (%d events)", g_ev_n);
+        }
+        wt_seq_log = 0;
+        S.p[P_CLK_SRC] = 0;
     }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

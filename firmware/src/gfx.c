@@ -38,7 +38,16 @@ static const palette_t PALETTES[] = {
     {"CYAN", {NEUTRALS, RGB(60, 180, 235), RGB(150, 225, 255)}},
     {"RED", {NEUTRALS, RGB(232, 76, 60), RGB(255, 132, 112)}},
     {"MONO", {NEUTRALS, RGB(196, 196, 202), RGB(236, 236, 240)}},
+    /* Producer Tools' dark scheme: charcoal body, hairline 3A3A40, muted grey labels, orange and violet accents */
+    {"PRODUCER", {RGB(58, 58, 64), RGB(96, 98, 108), RGB(156, 163, 175), RGB(245, 160, 64), RGB(184, 156, 245)}},
 };
+#define C_BG RGB(30, 31, 35)         /* Producer Tools' dark body */
+#define C_CELL RGB(40, 41, 47)       /* an empty step / key */
+#define C_VIOLET RGB(150, 112, 230)
+#define C_VTINT RGB(63, 53, 96)      /* a step with a note */
+#define C_MINT RGB(95, 191, 160)
+#define C_YEL RGB(252, 196, 57)
+#define C_INK RGB(236, 234, 228)
 #define NPALETTES (sizeof(PALETTES) / sizeof(PALETTES[0]))
 static uint16_t pal[5];
 #define C_LINE pal[0]                /* 1 rules, separators */

@@ -73,7 +73,7 @@ static const wpage_t PAGES[] = {
     {"REMOVE BARS", B_SEQ, K_DIALS, {"VP_RFROM", "VP_RCNT", "VP_RGO", 0}, {"FROM BAR", "HOW MANY", "REMOVE", 0}},
     {"PATTERN 2", B_SEQ, K_DIALS, {"VP_PAT", "VP_TRANS", "VP_CLEAR", 0}, {"PATTERN", "TRANSPOSE", "CLEAR", 0}},
     {"PLAY SETUP", B_SEQ, K_DIALS, {"BPM", "ACCENT", "SLIDE", 0}, {"TEMPO", "ACCENT", "SLIDE TIME", 0}},
-    {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", 0, 0}, {"SLOT", "WHAT", 0, 0}},
+    {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", "VP_NPOS", "VP_NCH"}, {"SLOT", "WHAT", "PLACE", "LETTER"}},
     {"MASTER FX", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"DISTORT", "DRIVE", "COMPRESS", "OUTPUT"}},
     {"SYNTH FX", B_FX, K_DIALS, {"SYN_DIST", "SYN_DRIVE", "DL_SEND", "RV_SEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
     {"SIDECHAIN", B_FX, K_DIALS, {"SC_AMT", "SC_REL", 0, 0}, {"DUCK", "RECOVER", 0, 0}},
@@ -106,11 +106,14 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
 /* the pattern's own settings are shown on dials too: "virtual" parameters after the synth's (ids P_COUNT ..), kept in the pattern */
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_END };
+/* the characters a saved sound's name is typed from (SAVE page: one knob picks the place, one the letter) */
+static const char NCHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+#define NNCH ((int)sizeof NCHARS - 1)
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO"};
-static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH"};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1};
 static int pmin(int id) { return id < P_COUNT ? wt_param_desc[id].min : VP_MIN[id - P_COUNT]; }
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -140,6 +143,7 @@ static struct {
     uint8_t slot, what, armed, msg;             /* SAVE page: the slot (0..19), what to store, waiting for the second press, the last result (0 none, 1 saved, 2 erased, 3 failed) */
     uint32_t armed_t, msg_t;
     char toast[24], toast2[24]; uint32_t toast_t;           /* a message over the screen for a moment (the table PRESETS chose) */
+    char sname[12]; uint8_t npos;               /* SAVE page: the name being typed (11 places, space padded) and the place being edited */
     char pname[14];                             /* the loaded patch's name */
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
@@ -255,6 +259,7 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING || id == VP_GDENS || id == VP_GSPICE || id == VP_DGDENS) { fmt_pct(b, v); return; }
     if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }
     if (id == P_SYN_DRIVE || id == P_DR_DRIVE || id == P_DR_RVSEND || id == P_DR_DLSEND) { fmt_pct(b, v * 100 / 127); return; }
+    if (id == VP_NCH) { b[0] = NCHARS[v % NNCH]; if (b[0] == ' ') b[0] = '_'; b[1] = 0; return; }
     if (id == VP_SLOT) { b[0] = 'U'; fmt_int(b + 1, v); return; }
     if (id == P_BPM || id >= P_COUNT) { if (id == VP_SWING) fmt_pct(b, v); else fmt_int(b, v); return; }
     if (id >= P_FX0 && id <= P_FX_DLSEND && wt_param_desc[id].max == 127) {      /* the effects' pots: percent */
@@ -313,6 +318,8 @@ static void wui_vsync(void)
         v[29] = (int16_t)(wui.opf & 1); v[30] = (int16_t)((wui.opf & 2) ? 1 : (wui.opf & 4) ? -1 : 0);
         v[31] = (int16_t)(dr ? wt_dpat_loop_bar(&drums.pat[drums.cur % WT_NDPAT]) : wt_pat_loop_bar(cur_pat()));
         v[32] = wui.rfrom; v[33] = wui.rcnt; v[34] = (int16_t)((wui.opf & 8) ? 1 : 0);
+        v[35] = (int16_t)(wui.npos + 1);
+        { const char *cp = NCHARS; int k = 0; while (cp[k] && cp[k] != wui.sname[wui.npos]) k++; v[36] = (int16_t)(cp[k] ? k : 0); }
     }
     for (i = 0; i < 4; i++) {                       /* where each LFO / envelope goes (the first matrix slot it is the source of) */
         int sl = src_slot(MSRC[i], 0);
@@ -528,6 +535,20 @@ static int drums_load(void)                     /* before the audio runs */
     return 0;
 }
 
+static void wui_set_sname(const char *nm)       /* the name to start from: the loaded one (an old "U3 " prefix dropped) */
+{
+    int i = 0, k = 0;
+    if (nm[0] == 'U' && nm[1] >= '0' && nm[1] <= '9') { int j = 1; while (nm[j] >= '0' && nm[j] <= '9') j++; if (nm[j] == ' ') i = j + 1; }
+    for (; k < 11; k++) {
+        char c = nm[i] ? nm[i++] : ' ';
+        const char *cp = NCHARS;
+        if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+        while (*cp && *cp != c) cp++;
+        wui.sname[k] = *cp ? c : ' ';
+    }
+    wui.sname[11] = 0;
+}
+
 static void wui_load_patch(int n)
 {
     const char *nm;
@@ -540,6 +561,7 @@ static void wui_load_patch(int n)
     }
     wui.patch = (int8_t)n;
     str_cpy(wui.pname, nm, 13);
+    wui_set_sname(nm);
     wpatch_pending = 1;
     wq_put(WC_PATCH, 0, 0);
     {   uint32_t t0 = fm1_ms;                   /* the ISR takes it within a block (11 ms) */
@@ -566,7 +588,10 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
     else {
         if (wui.what == 0 || wui.what == 3) {
             char nm[12];
-            nm[0] = 'U'; fmt_int(nm + 1, wui.slot + 1); { uint32_t l = str_len(nm); nm[l] = ' '; str_cpy(nm + l + 1, wui.pname[0] ? wui.pname : "patch", 11 - (int)l - 1); }
+            int e = 11, k;
+            while (e > 0 && wui.sname[e - 1] == ' ') e--;
+            for (k = 0; k < e; k++) nm[k] = wui.sname[k];
+            if (!e) { str_cpy(nm, "PATCH", 12); } else nm[e] = 0;
             rc |= user_write(wui.slot, nm, ui_p);
             if (!rc) { str_cpy(wui.pname, nm, 13); wui.patch = (int8_t)(WT_NPATCHES + wui.slot); }
         }
@@ -608,6 +633,7 @@ static void wui_init(void)
     store_stat[3] = (int8_t)(drums_load() ? 1 : (plat_store_load(OBJ_SET, sbuf, sizeof sbuf) < 0 ? -1 : 0));
     wui_sync();
     str_cpy(wui.pname, wt_patch_names[0], 13);
+    wui_set_sname(wt_patch_names[0]);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
     wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1; wui.rfrom = 1; wui.rcnt = 1;
 }
@@ -703,6 +729,8 @@ static void wui_vset(int id, int v)
     case VP_DRATE: drums.pat[drums.cur % WT_NDPAT].rate = (uint8_t)v; break;
     case VP_DSWING: drums.pat[drums.cur % WT_NDPAT].swing = (uint8_t)v; break;
     case VP_DCLEAR: if (v) { wt_drums_clear(&drums.pat[drums.cur % WT_NDPAT]); wui.dclear = 1; wui.clear_t = fm1_ms; } break;
+    case VP_NPOS: wui.npos = (uint8_t)(v - 1); break;
+    case VP_NCH: wui.sname[wui.npos % 11] = NCHARS[v % NNCH]; wui.armed = 0; wui.msg = 0; break;
     case VP_SLOT: wui.slot = (uint8_t)(v - 1); wui.armed = 0; wui.msg = 0; break;
     case VP_WHAT: wui.what = (uint8_t)v; wui.armed = 0; wui.msg = 0; break;
     default:                                    /* VP_CLEAR: turned up, the pattern is emptied */
@@ -1324,29 +1352,29 @@ static void wui_steps(void)
         const wt_step_t *st = &q->step[i % WT_NSTEP];
         int in = i < len, outside = in && q->rsv[1] && (i < q->rsv[0] || i >= q->rsv[0] + q->rsv[1]);          /* outside the bar being looped: it does not play */
         int on = in && !outside && (st->flags & SF_ON) && (st->note[0] || (st->flags & SF_TIE));
-        uint16_t edge = !in ? C_LINE : i == pos ? C_MODB : i == held ? C_WHITE : on ? C_DIM : C_LINE;
-        cv_rect(x + 1, y, 28, 62, !in || outside ? RGB(14, 14, 18) : on ? RGB(30, 30, 38) : RGB(20, 20, 26));
-        cv_rect(x + 1, y, 28, 1, edge); cv_rect(x + 1, y + 61, 28, 1, edge); cv_rect(x + 1, y, 1, 62, edge); cv_rect(x + 28, y, 1, 62, edge);
-        if (i == pos || i == held) { cv_rect(x + 2, y + 1, 26, 1, edge); cv_rect(x + 2, y + 60, 26, 1, edge); }
-        if (in && step_covered(i)) cv_rect(x + 1, y + 57, 30, 4, C_AMB);                          /* ... and through the steps it lasts over */
+        uint16_t edge = !in ? C_BG : i == pos ? C_YEL : i == held ? C_WHITE : on ? C_VIOLET : C_LINE;
+        cv_rect(x + 2, y + 1, 26, 60, !in || outside ? C_BG : on ? C_VTINT : C_CELL);           /* a card: tinted when it has a note */
+        cv_rect(x + 2, y + 1, 26, 2, edge);
+        if (i == pos || i == held) { cv_rect(x + 2, y + 59, 26, 2, edge); cv_rect(x + 2, y + 1, 2, 60, edge); cv_rect(x + 26, y + 1, 2, 60, edge); }
+        if (in && !outside && step_covered(i)) cv_rect(x + 2, y + 56, 26, 3, C_MINT);                 /* ... and through the steps it lasts over */
         if (!in) continue;
         if (!on) {
             fmt_int(b, i + 1);
-            cv_text(x + 15 - text_w(&FONT_XS, b) / 2, y + 44, &FONT_XS, b, C_DIM);
+            cv_text(x + 15 - text_w(&FONT_XS, b) / 2, y + 44, &FONT_XS, b, outside ? C_LINE : C_DIM);
             continue;
         }
-        if (st->flags & SF_ACCENT) cv_rect(x + 3, y + 3, 24, 4, C_HI);
+        if (st->flags & SF_ACCENT) cv_rect(x + 4, y + 5, 22, 3, C_AMB);
         if (st->note[0]) {
             const felucca_font_t *ft;
             note_name(b, st->note[0] + (int)q->trans - 24);
             ft = text_w(&FONT_S, b) <= 26 ? &FONT_S : &FONT_XS;
-            cv_text(x + 15 - text_w(ft, b) / 2, y + 9, ft, b, C_AMB);
+            cv_text(x + 15 - text_w(ft, b) / 2, y + 9, ft, b, C_INK);
             {   int hgt = 6 + (st->vel * 30) / 127;
-                cv_rect(x + 6, y + 56 - hgt, 18, hgt, (st->flags & SF_ACCENT) ? C_HI : C_DIM);
+                cv_rect(x + 7, y + 54 - hgt, 16, hgt, (st->flags & SF_ACCENT) ? C_AMB : C_MINT);
             }
         }
         if (st->flags & SF_SLIDE) { cv_line(x + 4, y + 57, x + 26, y + 51, C_MODB); cv_line(x + 4, y + 58, x + 26, y + 52, C_MODB); }
-        if ((st->flags & SF_ON) && st->note[0] && ((st->flags >> 4) & 15)) cv_rect(x + 14, y + 57, 16, 4, C_AMB);      /* a long note: a bar along the bottom ... */
+        if ((st->flags & SF_ON) && st->note[0] && ((st->flags >> 4) & 15)) cv_rect(x + 14, y + 56, 16, 3, C_YEL);      /* a long note: a bar along the bottom ... */
         if (st->prob < 100) cv_rect(x + 23, y + 10, 4, 4, C_MODB);
     }
     if (held >= 0) {                                    /* the held step's values */
@@ -1549,6 +1577,9 @@ static void wui_content_page(void)
             if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 184, 21);
         return;
     }
+    if (pg->btn == B_SAVE) {
+        for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 112, 21);
+    } else
     for (i = 0; i < 4; i++)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
     if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4]) {      /* the SYNC page: what the clock is doing */
@@ -1591,8 +1622,18 @@ static void wui_content_page(void)
     }
     if (pg->btn == B_SAVE) {
         const char *nm = uname[wui.slot % NUSER];
-        cv_text(6, 150, &FONT_XS, wui.what == 1 ? "STORES ALL 16 PATTERNS" : wui.what == 2 ? "STORES DRUMS, KITS, MIDI SETUP" : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
-        if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 150, &FONT_XS, nm, C_HI);
+        if (wui.what == 0 || wui.what == 3) {               /* the name being typed, the place being edited underlined */
+            int k, x = 6; char c1[2];
+            cv_text(6, 40, &FONT_XS, "NAME", C_DIM);
+            for (k = 0; k < 11; k++) {
+                c1[0] = wui.sname[k] == ' ' ? '_' : wui.sname[k]; c1[1] = 0;
+                cv_text(x, 52, &FONT_M, c1, k == wui.npos ? C_HI : C_WHITE);
+                if (k == wui.npos) cv_rect(x, 72, 16, 2, C_HI);
+                x += 20;
+            }
+        }
+        cv_text(6, 160, &FONT_XS, wui.what == 1 ? "STORES ALL 16 PATTERNS" : wui.what == 2 ? "STORES DRUMS, KITS, MIDI SETUP" : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
+        if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 160, &FONT_XS, nm, C_HI);
         if (wui.armed) cv_text(6, 176, &FONT_M, "PRESS SAVE AGAIN", C_AMB);
         else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? RGB(255, 80, 70) : C_HI);
         else cv_text(6, 176, &FONT_S, "SAVE TWICE TO CONFIRM", C_DIM);
@@ -1629,7 +1670,7 @@ static void wui_draw(void)
     int band;
     wui.anim = 0;
     for (band = 0; band < 4; band++) {
-        cv_begin(240, 60, C_BLACK);
+        cv_begin(240, 60, C_BG);
         cv_oy = -band * 60;
         wui_content();
         cv_oy = 0;

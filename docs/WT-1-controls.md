@@ -678,6 +678,8 @@ Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to stor
 |---|---|---|
 | K1 | SLOT | User slot U1-U20 to save into. |
 | K2 | WHAT | PATCH, PATTERNS, BOTH, or ERASE the slot. Press SAVE twice to do it. |
+| K3 | PLACE |  |
+| K4 | LETTER |  |
 
 ### FX button
 

@@ -146,7 +146,7 @@ int main(int argc, char **argv)
     wt_drums_init(&drums);
     wt_synth_set_drums(&synth, &drums);
     for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
-    palette_set(1);
+    palette_set(5);
     wui_init();
     drain();
 
@@ -344,15 +344,21 @@ int main(int argc, char **argv)
     /* 6e. saving: a patch into a user slot and back, the patterns, erase, a failed write */
     {
         int id = P_OSC(0, O_WTPOS), saved, k, found;
+        char newname[16];
         wui.page = 0; wui.sel_down = 0;
         press(B_SAVE); CHECK(PAGES[wui.page].btn == B_SAVE, "SAVE opens %s", PAGES[wui.page].title);
         turn(EN_K1, 1); turn(EN_K1, 1);                              /* slot U3 */
         CHECK(wui.slot == 2, "slot %d", wui.slot);
         wui.page = (int8_t)page_named("OSC A"); turn(EN_K1, 1); saved = ui_p[id];
         wui.page = (int8_t)page_named("SAVE");
+        {   char c0 = wui.sname[1];                                  /* rename: K3 picks the place, K4 the letter */
+            turn(EN_K3, 1); CHECK(wui.npos == 1, "place %d", wui.npos);
+            turn(EN_K4, 1); CHECK(wui.sname[1] != c0, "letter not changed ('%c')", wui.sname[1]);
+            strcpy(newname, "X"); newname[0] = 0; { int e = 11; while (e > 0 && wui.sname[e - 1] == ' ') e--; memcpy(newname, wui.sname, (size_t)e); newname[e] = 0; }
+        }
         press(B_SAVE); CHECK(wui.armed && fs_saves == 0, "the first SAVE press stored (or did not arm)");
         snap("save_armed");
-        press(B_SAVE); CHECK(wui.msg == 1 && fs_saves == 1 && uname[2][0] == 'U', "not saved: msg %d saves %d name '%s'", wui.msg, fs_saves, uname[2]);
+        press(B_SAVE); CHECK(wui.msg == 1 && fs_saves == 1 && !strcmp(uname[2], newname), "not saved: msg %d saves %d name '%s'", wui.msg, fs_saves, uname[2]);
         snap("save_done");
         turn(EN_ALGO, 1);                                            /* next patch: a factory one (slot 3 is the only saved one: from U3 the next is the first factory) */
         for (k = 0; k < 20 && wui.patch >= WT_NPATCHES; k++) turn(EN_ALGO, 1);
@@ -360,7 +366,7 @@ int main(int argc, char **argv)
         for (k = 0; k < NPLIST && wui.patch != WT_NPATCHES + 2; k++) turn(EN_ALGO, -1);
         CHECK(wui.patch == WT_NPATCHES + 2, "ALGORITHM did not reach the saved patch (%d)", wui.patch);
         CHECK(ui_p[id] == saved, "saved patch loaded with WT POS %d, not %d", ui_p[id], saved);
-        CHECK(!strncmp(wui.pname, "U3 ", 3), "name '%s'", wui.pname);
+        CHECK(!strcmp(wui.pname, newname), "name '%s' not '%s'", wui.pname, newname);
         /* patterns */
         wui.page = (int8_t)page_named("SAVE"); turn(EN_K2, 1);
         wt_seq_clear(&synth.seq.pat[7]); synth.seq.pat[7].step[3].note[0] = 61; synth.seq.pat[7].step[3].flags = SF_ON; synth.seq.pat[7].len = 12;
@@ -805,7 +811,7 @@ int main(int argc, char **argv)
     {
         int pg = page_named("SYNTH FX"), x2, y2, lit = 0;
         wui.sel_down = 0; wui.sel_latched = 0; wui.page = (int8_t)pg; snap("synth_fx_text");
-        for (y2 = 190; y2 < 235; y2++) for (x2 = 100; x2 < 140; x2++) lit += fb[y2 * 240 + x2] != 0;     /* the gap between the two lower dials */
+        for (y2 = 190; y2 < 235; y2++) for (x2 = 100; x2 < 140; x2++) lit += fb[y2 * 240 + x2] != C_BG;     /* the gap between the two lower dials */
         CHECK(lit < 60, "SYNTH FX has stray text between its lower dials (%d pixels)", lit);
     }
     /* 6t. pattern length edits from the screens: double, halve, loop a bar, remove bars; synth and drums; the 64-step drum store */

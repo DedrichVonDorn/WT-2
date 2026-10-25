@@ -273,7 +273,7 @@ static void fm1_main(void)
         }
     }
     lcd_init();
-    palette_set(1);
+    palette_set(5);
     draw_text_box(0, 96, 240, &FONT_M, "WT-1", C_HI, 1);
     draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
     if (x0x_dbg.magic != DBG_MAGIC) {

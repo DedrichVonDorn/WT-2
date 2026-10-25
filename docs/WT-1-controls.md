@@ -48,7 +48,7 @@ Destinations: both oscillators' WT POS, WARP, DETUNE, LEVEL, PAN, pitch (SEMITON
 
 ## Modulating with LFOs and envelopes (the easy way)
 
-Open **LFO 1** or **LFO 2** (LFO button): K3 **GOES TO** picks the destination (the first one after NONE is OSC A WT POS), K4 **AMOUNT** sets how much (plus or minus). The ENV button has **ENV 2 GOES TO** and **ENV 3 GOES TO** pages the same way. These use the first free matrix slot; the full list stays on MOD 1-8, and hold-SEL assigning still works. LFO shapes: SINE, TRIANGLE, SAW UP, SQUARE, S&H, SMOOTH, SAW DOWN.
+Open **LFO 1** or **LFO 2** (LFO button): K3 **GOES TO** picks the destination (the first one after NONE is OSC A WT POS), K4 **AMOUNT** sets how much (plus or minus). The ENV button has **ENV 2 GOES TO** and **ENV 3 GOES TO** pages the same way. These use the first free matrix slot; the full list stays on MOD 1-8, and hold-SEL assigning still works. LFO shapes: SINE, TRIANGLE, SAW UP, SQUARE, S&H, SMOOTH, SAW DOWN. **Tempo sync:** on the LFO 1 / LFO 2 pages K3 **SYNC TO TEMPO** makes the LFO run in note values of the tempo instead of the RATE knob: 4 BARS, 2 BARS, 1 BAR, 1/2 (also dotted), 1/4 (dotted, triplet), 1/8 (dotted, triplet), 1/16 (dotted, triplet), 1/32. FREE uses RATE. A synced LFO follows PLAY SETUP tempo, or the external MIDI clock, and its cycle restarts with the sequencer Start. The goes-to and amount are on the **LFO 1 GOES TO** / **LFO 2 GOES TO** pages.
 
 ## Saving
 

@@ -251,7 +251,7 @@ int wt_scale_step(int scale, int root, int note, int dir);       /* the next not
 typedef struct {
     float pos, r, period, corr;     /* position in ticks since Start, ticks per sample, samples per tick, a phase correction to spread over the next chunk */
     uint32_t ticks, smp, mark_ticks, mark_smp, last_rx, last_plan, pending;
-    uint8_t seen, started;
+    uint8_t seen, started, bpm_ok;
     float bpm;
 } wt_clk_t;
 struct wt_drums;

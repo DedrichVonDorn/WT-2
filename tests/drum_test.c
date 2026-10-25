@@ -324,6 +324,27 @@ int main(void)
         for (k = 0; k < 4; k++) wt_synth_render(&S, w, 256);
         CHECK(S.lfo_val[0] > 0, "a synced LFO starts its cycle with the sequencer");
     }
+    /* 12. the clock's tempo stays sane through Start, Stop, Continue and a pause (a count that restarts must not give an absurd tempo) */
+    {
+        static int16_t w[2 * 256];
+        double next_tick = 0, tp = 44100.0 * 60.0 / (24.0 * 120.0);
+        long total = 0;
+        int k, phase;
+        fresh();
+        wt_synth_set_param(&S, P_CLK_SRC, 2); wt_synth_set_param(&S, P_BPM, 90);
+        for (phase = 0; phase < 6; phase++) {
+            /* 0 the clock only (no Start), 1 Continue (straight after a long run of ticks: its count restarts low), 2 Stop, 3 Start, 4 a pause of the clock, 5 Continue */
+            if (phase == 3) wt_midi_in(&S, 0xFu | (0xFAu << 8));
+            if (phase == 2) wt_midi_in(&S, 0xFu | (0xFCu << 8));
+            if (phase == 1 || phase == 5) wt_midi_in(&S, 0xFu | (0xFBu << 8));
+            if (phase == 4) { for (k = 0; k < 44100 * 4 / 256; k++) { wt_synth_render(&S, w, 256); total += 256; } next_tick = (double)total; }       /* no ticks for 4 s */
+            for (k = 0; k < 44100 * 3 / 256; k++) {
+                while (next_tick < (double)total + 256.0) { wt_midi_in(&S, 0xFu | (0xF8u << 8)); next_tick += tp; }
+                wt_synth_render(&S, w, 256); total += 256;
+            }
+            CHECK(S.clk.bpm > 118.0f && S.clk.bpm < 122.0f, "phase %d: the clock reads %.1f BPM (want 120)", phase, S.clk.bpm);
+        }
+    }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

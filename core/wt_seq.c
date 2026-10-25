@@ -570,14 +570,17 @@ void wt_clk_plan(wt_synth_t *s, int nblk)
         if (n) {
             uint32_t dt;
             c->ticks += n; c->last_rx = c->smp; c->seen = 1;
-            if (c->ticks - c->mark_ticks >= 24u) {                    /* a beat of ticks: the tempo */
+            if ((int32_t)(c->ticks - c->mark_ticks) < 0 || (c->smp - c->mark_smp) > 44100u * 3u) {     /* the count was reset (Start, Continue) or the clock paused: start a new window */
+                c->mark_ticks = c->ticks; c->mark_smp = c->smp;
+            } else if (c->ticks - c->mark_ticks >= 24u) {              /* a beat of ticks: the tempo */
                 dt = c->smp - c->mark_smp;
                 if (dt > 0u) {
                     float rn = (float)(c->ticks - c->mark_ticks) / (float)dt;
-                    c->r = c->mark_ticks ? 0.7f * c->r + 0.3f * rn : rn;
+                    float lo = 30.0f * (24.0f / (60.0f * 44100.0f)), hi = 300.0f * (24.0f / (60.0f * 44100.0f));       /* only 30..300 BPM is a tempo */
+                    if (rn >= lo && rn <= hi) c->r = c->bpm_ok ? 0.7f * c->r + 0.3f * rn : rn;
+                    if (rn >= lo && rn <= hi) c->bpm_ok = 1;
                 }
                 c->mark_ticks = c->ticks; c->mark_smp = c->smp;
-                if (c->mark_ticks == 0u) c->mark_ticks = 1u;
             }
             if (c->started) {                                        /* phase: where the ticks say we are, against where we are (the ticks were queued about half a chunk ago) */
                 float where = (float)(c->ticks - 1u) + 0.5f * (float)(c->smp - c->last_plan) * c->r;
@@ -585,6 +588,7 @@ void wt_clk_plan(wt_synth_t *s, int nblk)
             }
         }
         c->last_plan = c->smp;
+        if (c->r < 30.0f * (24.0f / (60.0f * 44100.0f)) || c->r > 300.0f * (24.0f / (60.0f * 44100.0f))) c->r = rint;     /* never an absurd tempo */
         c->period = c->r > 0.0f ? 1.0f / c->r : 1.0f;
         c->bpm = c->r * (60.0f * 44100.0f / 24.0f);
         {   int alive = c->seen && (c->smp - c->last_rx) < 44100u;       /* no tick for a second: the clock has stopped, hold */
@@ -613,7 +617,7 @@ static void clk_msg(wt_synth_t *s, uint32_t st)
         wt_seq_play(s, 0); wt_seq_play(s, 1);
         if (s->dr) { wt_drums_play(s, 0); wt_drums_play(s, 1); }
     } else if (st == 0xFBu) {                                       /* Continue */
-        c->ticks = (uint32_t)(c->pos + 0.5f) + 1u; c->pending = 0; c->started = 1;
+        c->ticks = (uint32_t)(c->pos + 0.5f) + 1u; c->pending = 0; c->started = 1; c->mark_ticks = c->ticks; c->mark_smp = c->smp;
         wt_seq_resume(s);
         if (s->dr) wt_drums_resume(s);
     } else if (st == 0xFCu) {                                       /* Stop */

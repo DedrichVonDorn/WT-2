@@ -1436,7 +1436,7 @@ static void wui_content_page(void)
     }
     for (i = 0; i < 4; i++)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
-    if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N') {      /* the SYNC page: what the clock is doing */
+    if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4]) {      /* the SYNC page: what the clock is doing */
         char tb[24];
         if (!ui_p[P_CLK_SRC]) cv_text(6, 150, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
         else if (!synth.clk.seen) { cv_text(6, 150, &FONT_S, "WAITING FOR CLOCK ...", RGB(255, 190, 70)); wui.anim = 1; }

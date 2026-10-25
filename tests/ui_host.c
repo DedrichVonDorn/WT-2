@@ -801,6 +801,13 @@ int main(int argc, char **argv)
         CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 2 && synth.p[P_MIDI_OUTCH] == 3 && synth.p[P_USB_AUDIO] == 0, "setup not restored from the store");
         wq_put(WC_PARAM, P_MIDI_CH, 0); wq_put(WC_PARAM, P_MIDI_OUTCH, 0); wq_put(WC_PARAM, P_USB_AUDIO, 1); drain(); wui_sync();
     }
+    /* the SYNC page's text must not appear on SYNTH FX (it matched on the first three letters) */
+    {
+        int pg = page_named("SYNTH FX"), x2, y2, lit = 0;
+        wui.sel_down = 0; wui.sel_latched = 0; wui.page = (int8_t)pg; snap("synth_fx_text");
+        for (y2 = 190; y2 < 235; y2++) for (x2 = 100; x2 < 140; x2++) lit += fb[y2 * 240 + x2] != 0;     /* the gap between the two lower dials */
+        CHECK(lit < 60, "SYNTH FX has stray text between its lower dials (%d pixels)", lit);
+    }
     /* 7. fuzz: thousands of random presses and turns, drawing as it goes */
     {
         uint32_t rng = 7;

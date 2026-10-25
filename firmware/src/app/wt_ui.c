@@ -328,6 +328,7 @@ static int uobj_load(int k)                     /* object k of the patch store i
 /* record i of the object in sbuf (the stored parameter count may differ from this build's: records are stored at the stored width) */
 static uint8_t *urec_at(int i) { return sbuf + sizeof(st_head_t) + (uint32_t)i * (12u + 2u * ((st_head_t *)sbuf)->nparams); }
 
+static int16_t store_np[2], store_len[2], store_named[2], store_nrec[2];             /* what each patch object held at power-on: parameters per patch, its length in bytes, records, named records */
 static int8_t store_stat[4];                    /* what the flash held at power-on: the two patch objects, the patterns, the drums: 1 readable, 0 something there that was not understood, -1 nothing */
 static void user_scan(void)
 {
@@ -336,6 +337,17 @@ static void user_scan(void)
     for (k = 0; k < 2; k++) {
         int raw = plat_store_load(UOBJ[k], sbuf, sizeof sbuf);
         store_stat[k] = (int8_t)(raw < 0 ? -1 : 0);
+        store_len[k] = (int16_t)(raw < 0 ? 0 : raw); store_np[k] = store_nrec[k] = store_named[k] = 0;
+        if (raw >= (int)sizeof(st_head_t)) {                                                /* count what is in there, whatever the layout */
+            const st_head_t *hh = (const st_head_t *)sbuf;
+            int r2;
+            store_np[k] = (int16_t)hh->nparams; store_nrec[k] = (int16_t)hh->n;
+            if (hh->magic == WTP_MAGIC && hh->nparams > 0 && hh->nparams <= 400)
+                for (r2 = 0; r2 < hh->n && r2 < 32; r2++) {
+                    uint32_t off = sizeof(st_head_t) + (uint32_t)r2 * (12u + 2u * hh->nparams);
+                    if (off < (uint32_t)raw && sbuf[off]) store_named[k]++;
+                }
+        }
     }
     for (k = 0; k < 2; k++)
         if (uobj_load(k)) {
@@ -1458,6 +1470,17 @@ static void wui_content_page(void)
           sb[n++] = ' '; for (p2 = SN[store_stat[1] + 1]; *p2; p2++) sb[n++] = *p2;
           sb[n] = 0; }
         cv_text(6, 200, &FONT_XS, sb, C_DIM);
+        {   char ib[40]; uint32_t n = 0; const char *p2; char t2[8];
+            for (p2 = "OBJ A: "; *p2; p2++) ib[n++] = *p2;
+            fmt_int(t2, store_np[0]); for (p2 = t2; *p2; p2++) ib[n++] = *p2;
+            for (p2 = " PARAMS  "; *p2; p2++) ib[n++] = *p2;
+            fmt_int(t2, store_named[0]); for (p2 = t2; *p2; p2++) ib[n++] = *p2;
+            for (p2 = " / "; *p2; p2++) ib[n++] = *p2;
+            fmt_int(t2, store_nrec[0]); for (p2 = t2; *p2; p2++) ib[n++] = *p2;
+            for (p2 = " NAMED  "; *p2; p2++) ib[n++] = *p2;
+            fmt_int(t2, store_len[0]); for (p2 = t2; *p2; p2++) ib[n++] = *p2;
+            ib[n++] = 'B'; ib[n] = 0;
+            cv_text(6, 226, &FONT_XS, ib, C_DIM); }
         { uint32_t n = 0; const char *p2;
           for (p2 = "PATTERNS "; *p2; p2++) sb[n++] = *p2;
           for (p2 = SN[store_stat[2] + 1]; *p2; p2++) sb[n++] = *p2;

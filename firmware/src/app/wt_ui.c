@@ -578,6 +578,81 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
     }
 }
 
+/* ---- patches over USB: SysEx  F0 7D 'W' 'T' cmd args F7  (7-bit bytes; an int16 is three). The editor sends one request and waits for the answer.
+ *   01 HELLO                      -> 01 version nparams-lo nparams-hi nslots
+ *   02 LIST                       -> 02 nslots, then 11 name characters per slot (0 = empty)
+ *   03 PUT off cnt vals..         -> 03 status      (the patch is staged: off 0 starts it, the next off follows the last)
+ *   05 COMMIT slot mode name[11]  -> 05 status      (mode 0 save to the slot, 1 play it now, 2 both)
+ *   06 GET slot off cnt           -> 06 status off cnt vals..
+ *   07 ERASE slot                 -> 07 status
+ * status 0 ok, 1 empty slot, 2 incomplete, 3 out of order, 4 bad slot, 5 busy, 6 flash failed */
+static int16_t xstage[P_COUNT];
+static int xstaged;
+static int16_t xtmp[P_COUNT];
+static int sx_rd16(const uint8_t *q) { return (int16_t)(uint16_t)(q[0] | (q[1] << 7) | (q[2] << 14)); }
+static void sx_wr16(uint8_t *q, int v) { uint16_t u = (uint16_t)v; q[0] = (uint8_t)(u & 127); q[1] = (uint8_t)((u >> 7) & 127); q[2] = (uint8_t)(u >> 14); }
+static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: after the 7D 'W' 'T'; o: the whole answer F0 .. F7 (length returned, 0 = none) */
+{
+    uint32_t m = 0, i;
+    int st = 0;
+    o[m++] = 0xF0; o[m++] = 0x7D; o[m++] = 'W'; o[m++] = 'T';
+    if (!n) return 0;
+    switch (q[0]) {
+    case 1: o[m++] = 1; o[m++] = 1; o[m++] = (uint8_t)(P_COUNT & 127); o[m++] = (uint8_t)(P_COUNT >> 7); o[m++] = NUSER; break;
+    case 2:
+        o[m++] = 2; o[m++] = NUSER;
+        { int k; for (k = 0; k < NUSER; k++) for (i = 0; i < 11; i++) o[m++] = (uint8_t)(uname[k][i] & 127); }
+        break;
+    case 3: {
+        int off = n > 2 ? q[1] : 0, cnt = n > 2 ? q[2] : 0, k;
+        if (n != 3u + 3u * (uint32_t)cnt || off + cnt > P_COUNT) st = 3;
+        else if (off != 0 && off != xstaged) st = 3;
+        else { for (k = 0; k < cnt; k++) xstage[off + k] = (int16_t)sx_rd16(q + 3 + 3 * k); xstaged = off + cnt; }
+        o[m++] = 3; o[m++] = (uint8_t)st; break; }
+    case 5: {
+        int slot = n >= 14 ? q[1] : 255, mode = n >= 14 ? q[2] : 0;
+        char nm[12];
+        if (n < 14u || slot >= NUSER) st = 4;
+        else if (xstaged != P_COUNT) st = 2;
+        else if (wpatch_pending) st = 5;
+        else {
+            int e = 11;
+            for (i = 0; i < 11; i++) nm[i] = (char)(q[3 + i] ? q[3 + i] : ' ');
+            nm[11] = 0;
+            while (e > 0 && nm[e - 1] == ' ') e--;
+            if (!e) { str_cpy(nm, "PATCH", 12); } else nm[e] = 0;
+            if (mode == 0 || mode == 2) { wq_put(WC_ALLOFF, 0, 0); if (user_write(slot, nm, xstage)) st = 6; }
+            if (!st && (mode == 1 || mode == 2)) {
+                for (i = 0; i < P_COUNT; i++) wpatch[i] = xstage[i];
+                str_cpy(wui.pname, nm, 13); wui_set_sname(nm);
+                if (mode == 2) wui.patch = (int8_t)(WT_NPATCHES + slot);
+                wpatch_pending = 1;
+                wq_put(WC_PATCH, 0, 0);
+                {   uint32_t t0 = fm1_ms; while (wpatch_pending && fm1_ms - t0 < 100u) fm1_wdt_feed(); }
+                wui_sync();
+            }
+            wui.dirty = 1;
+        }
+        o[m++] = 5; o[m++] = (uint8_t)st; break; }
+    case 6: {
+        int slot = n > 3 ? q[1] : 255, off = n > 3 ? q[2] : 0, cnt = n > 3 ? q[3] : 0, k;
+        if (n < 4u || slot >= NUSER) st = 4;
+        else if (!uname[slot][0]) st = 1;
+        else if (off + cnt > P_COUNT || cnt > 64) st = 3;
+        else if (user_read(slot, xtmp)) st = 6;
+        o[m++] = 6; o[m++] = (uint8_t)st;
+        if (!st) { o[m++] = (uint8_t)off; o[m++] = (uint8_t)cnt; for (k = 0; k < cnt; k++) { sx_wr16(o + m, xtmp[off + k]); m += 3; } }
+        break; }
+    case 7: {
+        int slot = n > 1 ? q[1] : 255;
+        if (slot >= NUSER) st = 4; else { wq_put(WC_ALLOFF, 0, 0); if (user_write(slot, 0, 0)) st = 6; }
+        o[m++] = 7; o[m++] = (uint8_t)st; break; }
+    default: o[m++] = 0x7F; o[m++] = q[0]; break;
+    }
+    o[m++] = 0xF7;
+    return m;
+}
+
 static void wui_save_press(void)                /* the SAVE page's button: the first press arms, the second does it */
 {
     int rc = 0;

@@ -807,6 +807,52 @@ int main(int argc, char **argv)
         CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 2 && synth.p[P_MIDI_OUTCH] == 3 && synth.p[P_USB_AUDIO] == 0, "setup not restored from the store");
         wq_put(WC_PARAM, P_MIDI_CH, 0); wq_put(WC_PARAM, P_MIDI_OUTCH, 0); wq_put(WC_PARAM, P_USB_AUDIO, 1); drain(); wui_sync();
     }
+    /* patches over SysEx: stage in two chunks, save + play, list, read back, erase */
+    {
+        static uint8_t rq[700], rp[700];
+        int k, ok = 1, half = P_COUNT / 2;
+        uint32_t rl;
+        static int16_t want[P_COUNT];
+        for (k = 0; k < P_COUNT; k++) want[k] = (int16_t)(synth.p[k] + (k == P_OSC(0, O_WTPOS) ? 7 : 0));
+        rq[0] = 1; rl = wui_sysex(rq, 1, rp);
+        CHECK(rl == 10 && rp[4] == 1 && rp[6] + (rp[7] << 7) == P_COUNT && rp[8] == NUSER && rp[rl - 1] == 0xF7, "HELLO answer (len %u)", (unsigned)rl);
+        for (k = 0; k < 2; k++) {
+            int off = k ? half : 0, cnt = k ? P_COUNT - half : half, j;
+            rq[0] = 3; rq[1] = (uint8_t)off; rq[2] = (uint8_t)cnt;
+            for (j = 0; j < cnt; j++) sx_wr16(rq + 3 + 3 * j, want[off + j]);
+            rl = wui_sysex(rq, 3u + 3u * (uint32_t)cnt, rp);
+            ok &= rl == 7 && rp[5] == 0;
+        }
+        CHECK(ok, "SysEx PUT chunks refused");
+        rq[0] = 3; rq[1] = 1; rq[2] = 1; sx_wr16(rq + 3, 5); rl = wui_sysex(rq, 6, rp);
+        CHECK(rl == 7 && rp[5] == 3, "an out-of-order PUT was accepted (status %d)", rp[5]);
+        rq[0] = 5; rq[1] = 4; rq[2] = 2; memset(rq + 3, 0, 11); memcpy(rq + 3, "SYSEXTEST", 9);
+        rl = wui_sysex(rq, 14, rp);
+        CHECK(rl == 7 && rp[5] == 0, "COMMIT status %d", rp[5]);
+        drain();
+        CHECK(!strcmp(uname[4], "SYSEXTEST"), "slot name '%s'", uname[4]);
+        CHECK(synth.p[P_OSC(0, O_WTPOS)] == want[P_OSC(0, O_WTPOS)], "the patch was not played (WT POS %d)", synth.p[P_OSC(0, O_WTPOS)]);
+        rq[0] = 2; rl = wui_sysex(rq, 1, rp);
+        CHECK(rl == 4 + 2 + NUSER * 11 + 1 && !memcmp(rp + 6 + 4 * 11, "SYSEXTEST", 9), "LIST does not show the name");
+        ok = 1;
+        {   int off, j;
+            for (off = 0; off < P_COUNT; off += 64) {
+                int cnt = P_COUNT - off < 64 ? P_COUNT - off : 64;
+                rq[0] = 6; rq[1] = 4; rq[2] = (uint8_t)off; rq[3] = (uint8_t)cnt;
+                rl = wui_sysex(rq, 4, rp);
+                ok &= rl == 4 + 2 + 2 + 3 * (uint32_t)cnt + 1 && rp[5] == 0;
+                for (j = 0; ok && j < cnt; j++) ok &= sx_rd16(rp + 8 + 3 * j) == want[off + j];
+            }
+        }
+        CHECK(ok, "GET did not return what was stored");
+        rq[0] = 7; rq[1] = 4; rl = wui_sysex(rq, 2, rp);
+        CHECK(rl == 7 && rp[5] == 0 && !uname[4][0], "ERASE (status %d, name '%s')", rp[5], uname[4]);
+        rq[0] = 6; rq[1] = 4; rq[2] = 0; rq[3] = 4; rl = wui_sysex(rq, 4, rp);
+        CHECK(rp[5] == 1, "GET of an empty slot: status %d", rp[5]);
+        rq[0] = 99; rl = wui_sysex(rq, 1, rp);
+        CHECK(rp[4] == 0x7F, "an unknown command was not refused");
+        wui_sync();
+    }
     /* the SYNC page's text must not appear on SYNTH FX (it matched on the first three letters) */
     {
         int pg = page_named("SYNTH FX"), x2, y2, lit = 0;

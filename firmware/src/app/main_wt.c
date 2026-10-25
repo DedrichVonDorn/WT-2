@@ -379,7 +379,14 @@ static void fm1_main(void)
                 enter_uboot("UBOOT");
             }
         }
-        ota_service();                              /* M-UPGRADE handshake */
+        {   const uint8_t *fp; uint32_t fn;                  /* the editor's patch transfer (F0 7D 'W' 'T' ..), else the updater's handshake */
+            static uint8_t sxo[480];
+            if (ota_frame_get(&fp, &fn) && fn >= 4u && fp[0] == 0x7D && fp[1] == 'W' && fp[2] == 'T') {
+                uint32_t rl = wui_sysex(fp + 3, fn - 3u, sxo);
+                ota_frame_done();
+                if (rl) ota_wire_send(sxo, rl);
+            } else ota_service();                   /* M-UPGRADE handshake */
+        }
         if (usb.ota_req) {
             usb.ota_req = 0;
             wq_put(WC_ALLOFF, 0, 0);

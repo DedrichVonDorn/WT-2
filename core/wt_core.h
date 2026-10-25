@@ -124,7 +124,7 @@ enum {
     P_ARP_ON, P_ARP_MODE, P_ARP_RATE, P_ARP_OCT, P_ARP_GATE, P_ARP_SWING, P_ARP_LATCH,   /* the arpeggiator */
     P_EQ_ON, P_EQ_LOW, P_EQ_LOWF, P_EQ_MID, P_EQ_MIDF, P_EQ_Q, P_EQ_HIGH, P_EQ_HIGHF,    /* the EQ: gains in 0.1 dB, frequencies in Hz, Q in tenths */
     P_DR_KIT, P_DR_LEVEL, P_DR_SEQ, P_CORE2,
-    P_SYN_DIST, P_SYN_DRIVE, P_DR_DIST, P_DR_DRIVE, P_DR_RVSEND, P_DR_DLSEND,        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
+    P_SYN_DIST, P_SYN_DRIVE, P_DR_DIST, P_DR_DRIVE, P_DR_RVSEND, P_DR_DLSEND, P_SYN_LEVEL,        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))

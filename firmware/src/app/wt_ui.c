@@ -20,9 +20,10 @@
 #include "wt_int.h"
 
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER };
 static const wpage_t PAGES[] = {
     {"PERFORM", B_HOME, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
+    {"MIXER", B_HOME, K_MIXER, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUM KIT", B_HOME, K_DIALS, {"DR_KIT", "DR_LEVEL", "DR_SEQ", "VP_DPAT"}, {"KIT", "LEVEL", "WITH PLAY", "PATTERN"}},
     {"DRUM PATTERN", B_HOME, K_DIALS, {"VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR"}, {"LENGTH", "RATE", "SWING", "CLEAR"}},
@@ -118,7 +119,7 @@ static struct {
     uint8_t dirty, anim, rec, sp;               /* sp: the 16-step page of the step grid */
     int8_t held;                                /* the step key held on the STEPS page, -1 none */
     uint8_t held_used, last_note, rec_pos, clear_msg;
-    uint8_t dtrack, dsp, dclear;                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
+    uint8_t dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
     int8_t dheld;                               /* the drum step key held, -1 none */
     uint8_t dheld_used, dhits;
     uint8_t slot, what, armed, msg;             /* SAVE page: the slot (0..19), what to store, waiting for the second press, the last result (0 none, 1 saved, 2 erased, 3 failed) */
@@ -461,6 +462,7 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
     wui.msg_t = fm1_ms; wui.dirty = 1;
 }
 
+static void mixer_init(void);
 static void wui_init(void)
 {
     int p, i;
@@ -485,6 +487,7 @@ static void wui_init(void)
         wui_sync();
     }
     dmir_init();
+    mixer_init();
     user_scan();
     pat_load();
     drums_load();
@@ -565,11 +568,13 @@ static int on_mod_page(void) { const char *t = PAGES[wui.page].title; return t[0
 
 static void dsound_knob(int k, int32_t d);
 static void dsteps_knob(int k, int32_t d);
+static void mixer_knob(int k, int32_t d);
 
 static void wui_knob(int k, int32_t d)
 {
     int id = pid[wui.page][k], span, step, v;
     if (PAGES[wui.page].kind == K_DSOUND) { dsound_knob(k, d); return; }
+    if (PAGES[wui.page].kind == K_MIXER) { mixer_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_DSTEPS) { dsteps_knob(k, d); return; }
     if (id < 0) return;
     if (wui.sel_down && (dest_of[id] || !on_mod_page())) { wui.sel_used = 1; wui_mod_knob(id, d); return; }
@@ -732,12 +737,12 @@ static void rec_release(int key)                    /* a recorded key is let go 
 
 /* ---- the drums ---- */
 static int on_dsteps(void) { return PAGES[wui.page].kind == K_DSTEPS; }
-static int on_drum_page(void) { const wpage_t *g = &PAGES[wui.page]; return g->kind == K_DSTEPS || g->kind == K_DSOUND || (g->title[0] == 'D' && g->title[1] == 'R' && g->title[2] == 'U'); }
+static int on_drum_page(void) { const wpage_t *g = &PAGES[wui.page]; return g->kind == K_DSTEPS || g->kind == K_DSOUND || g->kind == K_MIXER || (g->title[0] == 'D' && g->title[1] == 'R' && g->title[2] == 'U'); }
 static wt_dpat_t *dpat(void) { return &drums.pat[drums.cur % WT_NDPAT]; }
 
 static void dpad(int t)                         /* a black key on a drum page: select the track, hit it; with REC on and the drums playing, write it */
 {
-    wui.dtrack = (uint8_t)t;
+    wui.dtrack = (uint8_t)t; wui.mch = (uint8_t)(t + 2);
     wq_put(WC_DHIT, (uint8_t)t, 100);
     if (wui.rec && drums.run && drums.pos >= 0) {
         wt_dpat_t *q = dpat();
@@ -774,6 +779,50 @@ static void dsteps_knob(int k, int32_t d)       /* DRUMS page: K1 the track; wit
         *st = (uint8_t)((*st & DS_ACCENT) | (v < 1 ? 1 : v > 127 ? 127 : v));
         wui.dheld_used = 1; wui.dirty = 1;
     }
+}
+/* ---- the mixer: the synth, the drum machine, and each drum track (its Level and Pan pots) ---- */
+static int8_t lvl_idx[2][WT_DTRACKS], pan_idx[2][WT_DTRACKS];
+static int pot_named(int kit, int t, const char *nm)
+{
+    int n = wt_drums_nparams(kit, t), i;
+    for (i = 0; i < n; i++) { const char *a = wt_drums_param(kit, t, i)->name, *b = nm; while (*a && ((*a | 32) == (*b | 32))) { a++; b++; } if (!*a && !*b) return i; }
+    return -1;
+}
+static void mixer_init(void)
+{
+    int k, t;
+    for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { lvl_idx[k][t] = (int8_t)pot_named(k, t, "level"); pan_idx[k][t] = (int8_t)pot_named(k, t, "pan"); }
+}
+static int mixer_value(int c)                   /* a channel's level, 0..1000 */
+{
+    int kit = ui_p[P_DR_KIT] & 1, t = c - 2;
+    if (c == 0) return ui_p[P_SYN_LEVEL];
+    if (c == 1) return ui_p[P_DR_LEVEL];
+    return lvl_idx[kit][t] >= 0 ? dmir[kit][t][lvl_idx[kit][t]] * 1000 / 127 : 0;
+}
+static void mixer_knob(int k, int32_t d)
+{
+    int kit = ui_p[P_DR_KIT] & 1, c = wui.mch, t = c - 2, v;
+    if (k == 0) { c += d > 0 ? 1 : -1; wui.mch = (uint8_t)(c < 0 ? 0 : c > 12 ? 12 : c); if (wui.mch >= 2) wui.dtrack = (uint8_t)(wui.mch - 2); wui.dirty = 1; return; }
+    if (d > 1 || d < -1) d *= 2;
+    if (k == 1) {                               /* level */
+        if (c < 2) {
+            int id = c == 0 ? P_SYN_LEVEL : P_DR_LEVEL;
+            v = ui_p[id] + (int)d * 20; v = v < 0 ? 0 : v > 1000 ? 1000 : v;
+            if (v != ui_p[id]) { ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); }
+        } else if (lvl_idx[kit][t] >= 0) {
+            int i = lvl_idx[kit][t];
+            v = dmir[kit][t][i] + (int)d * 2; v = v < 0 ? 0 : v > 127 ? 127 : v;
+            if (v != dmir[kit][t][i]) { dmir[kit][t][i] = (int8_t)v; wq_put(WC_DSET, (uint8_t)(kit << 4 | t), (int16_t)(i << 8 | v)); }
+        }
+    } else if (k == 2 && c >= 2 && pan_idx[kit][t] >= 0) {      /* pan */
+        int i = pan_idx[kit][t];
+        v = dmir[kit][t][i] + (int)d * 2; v = v < 0 ? 0 : v > 127 ? 127 : v;
+        if (v != dmir[kit][t][i]) { dmir[kit][t][i] = (int8_t)v; wq_put(WC_DSET, (uint8_t)(kit << 4 | t), (int16_t)(i << 8 | v)); }
+    } else if (k == 3 && c >= 2) {              /* mute: any turn toggles */
+        drums.mute[t] = (uint8_t)!drums.mute[t]; wq_put(WC_DMUTE, (uint8_t)t, drums.mute[t]);
+    }
+    wui.dirty = 1;
 }
 static int dsound_first(void) { int i; for (i = 0; i < NPAGE; i++) if (PAGES[i].kind == K_DSOUND) return i; return 0; }
 static void dsound_knob(int k, int32_t d)       /* SOUND pages: K1 the track, K2-K4 its pots (3 a page) */
@@ -1223,6 +1272,37 @@ static void wui_perf(void)
     wui.anim = 1;
 }
 
+/* the mixer: 13 faders (synth, drums, the 11 tracks), the selected one outlined, a muted track dimmed, a track flashes when it sounds */
+static void wui_mixer(void)
+{
+    int kit = ui_p[P_DR_KIT] & 1, c;
+    char b[24];
+    for (c = 0; c < 13; c++) {
+        int x = 4 + c * 18, lv = mixer_value(c), t = c - 2, sel = c == wui.mch, mute = c >= 2 && drums.mute[t];
+        int h = lv * 112 / 1000;
+        uint16_t col = mute ? C_LINE : c == 0 ? C_HI : c == 1 ? C_AMB : (dflash[t] ? C_WHITE : C_AMB);
+        const char *nm = c == 0 ? "SY" : c == 1 ? "DR" : wt_drums_track_name(kit, t);
+        cv_rect(x + 3, 46, 10, 114, RGB(16, 16, 22));
+        cv_rect(x + 3, 160 - h, 10, h, col);
+        cv_rect(x + 1, 160 - h - 1, 14, 2, sel ? C_WHITE : col);                          /* the fader cap */
+        if (sel) { cv_rect(x, 44, 16, 1, C_WHITE); cv_rect(x, 161, 16, 1, C_WHITE); cv_rect(x, 44, 1, 118, C_WHITE); cv_rect(x + 15, 44, 1, 118, C_WHITE); }
+        cv_text(x + 8 - text_w(&FONT_XS, nm) / 2, 164, &FONT_XS, nm, sel ? C_HI : mute ? C_LINE : C_GRAY);
+    }
+    {   int c2 = wui.mch, t = c2 - 2;
+        cv_text(6, 186, &FONT_S, c2 == 0 ? "SYNTH" : c2 == 1 ? "DRUMS" : wt_drums_track_name(kit, t), C_HI);
+        fmt_pct(b, mixer_value(c2) / 10); cv_text(70, 186, &FONT_S, "LEVEL", C_GRAY); cv_text(116, 186, &FONT_S, b, C_HI);
+        if (c2 >= 2) {
+            int pi = pan_idx[kit][t], pv = pi >= 0 ? dmir[kit][t][pi] : 64;
+            cv_text(140, 186, &FONT_S, "PAN", C_GRAY);
+            if (pv == 64) str_cpy(b, "C", 3); else if (pv < 64) { b[0] = 'L'; fmt_int(b + 1, (64 - pv) * 100 / 64); } else { b[0] = 'R'; fmt_int(b + 1, (pv - 64) * 100 / 63); }
+            cv_text(170, 186, &FONT_S, b, C_HI);
+            if (drums.mute[t]) cv_text(200, 186, &FONT_S, "MUTE", RGB(255, 90, 70));
+        }
+    }
+    cv_text(6, 210, &FONT_XS, "K1 CHANNEL  K2 LEVEL  K3 PAN  K4 MUTE", C_GRAY);
+    cv_text(6, 224, &FONT_XS, "BLACK KEYS: HIT AND SELECT A DRUM TRACK", C_GRAY);
+}
+
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -1243,6 +1323,7 @@ static void wui_content_page(void)
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
     if (pg->kind == K_PERF) { wui_perf(); return; }
+    if (pg->kind == K_MIXER) { wui_mixer(); return; }
     if (pg->kind == K_DSTEPS) { wui_dsteps(); if (drums.run) wui.anim = 1; return; }
     if (pg->kind == K_DSOUND) { wui_dsound(); return; }
     if (pg->kind == K_OSC_A || pg->kind == K_OSC_B) {       /* the oscillator's own waveform on every one of its pages, its dials below */

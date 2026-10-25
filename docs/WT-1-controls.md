@@ -46,6 +46,12 @@ Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time
 
 ![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)
 
+## Mixer (HOME button, second page)
+
+One screen with a fader for the synth, the drums as a whole and each drum track: K1 channel, K2 level, K3 pan (drum tracks), K4 mute. The faders' lengths show the levels; a muted track is dim and a track flashes when it plays.
+
+![mixer](screens/page_MIXER.png)
+
 ## Drums (HOME button: 909 and 808)
 
 The drums are X0X's TR-909 and TR-808 engines. Press **HOME** until you reach DRUMS. Eleven tracks (909: BD SD LT MT HT RS CP CH OH CR RD; 808: BD SD LT MT HT RS CP CB CY OH CH).
@@ -96,6 +102,12 @@ Four free macros.
 | K2 | MACRO 2 | Free macro 2. |
 | K3 | MACRO 3 | Free macro 3. |
 | K4 | MACRO 4 | Free macro 4. |
+
+#### MIXER
+
+![MIXER](screens/page_MIXER.png)
+
+Thirteen faders: the synth (SY), the drum machine as a whole (DR), then the 11 drum tracks. K1 picks the channel (or hit a drum pad with a black key), K2 sets its level, K3 pans a drum track, K4 mutes / unmutes it. A drum track's level is its own LEVEL pot, so it also appears on the SOUND pages and is saved with the kit.
 
 #### DRUMS
 

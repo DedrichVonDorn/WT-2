@@ -97,7 +97,7 @@ static void params_init(void)
         pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", 2000, 12000, 6000);
         pd(P_DR_KIT, "DR_KIT", 0, 1, 0); pd(P_DR_LEVEL, "DR_LEVEL", 0, 1000, 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_CORE2, "CORE2", 0, 1, 1);
         pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40); pd(P_DR_DIST, "DR_DIST", 0, 7, 0); pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
-        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127);
+        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127); pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -951,6 +951,10 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];
         int dact = D && D->active;
+        if (s->p[P_SYN_LEVEL] != 1000) {                         /* the mixer: the synth's level (the drums' levels are their own pots) */
+            int32_t lv = s->p[P_SYN_LEVEL];
+            for (i = 0; i < WT_CTL; i++) { accL[i] = (int32_t)(((int64_t)accL[i] * lv) / 1000); accR[i] = (int32_t)(((int64_t)accR[i] * lv) / 1000); }
+        }
         if (s->p[P_SYN_DIST]) {                                  /* the synth's own distortion, before the drums join */
             wt_sdist_t *sd = &s->sdist[0];
             sdist_prep(sd, s->p[P_SYN_DIST], s->p[P_SYN_DRIVE]);

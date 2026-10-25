@@ -64,6 +64,7 @@ DESC = {
  'MACRO 2': 'Free macro 2.', 'MACRO 3': 'Free macro 3.', 'MACRO 4': 'Free macro 4.',
 }
 PAGE_NOTE = {
+ 'MIXER': 'Thirteen faders: the synth (SY), the drum machine as a whole (DR), then the 11 drum tracks. K1 picks the channel (or hit a drum pad with a black key), K2 sets its level, K3 pans a drum track, K4 mutes / unmutes it. A drum track\'s level is its own LEVEL pot, so it also appears on the SOUND pages and is saved with the kit.',
  'DRUMS': 'The drum grid: 11 tracks x 16 steps (see Drums below).', 'SOUND 1': 'K1 picks the drum track; K2-K4 are its first three pots (names and ranges come from the 909 / 808 engine).', 'SOUND 2': 'K1 track; K2-K4 its pots 4-6.', 'SOUND 3': 'K1 track; K2-K4 its pots 7-9.', 'SOUND 4': 'K1 track; K2-K3 its last pots.',
  'PERFORM': 'Four free macros.', 'STEPS': 'The step grid (see below).', 'SAVE': 'Press SAVE once to arm (the screen says PRESS SAVE AGAIN), a second time to store.',
 }
@@ -143,6 +144,9 @@ w('![armed](screens/save_armed.png) ![done](screens/save_done.png)\n')
 w('## Arpeggiator (ARP) and EQ (FX button)\n')
 w('Press **ARP**, turn K1 to ON, hold a chord: the notes play one at a time in time with the tempo (set on PLAY SETUP). Pages: ARP (on, mode, rate, octaves) and ARP 2 (gate, swing, latch). With ARP on, the keys feed the arpeggiator; the step sequencer is unaffected. The EQ pages follow the reverb pages on the FX button.\n')
 w('![arp](screens/page_arp_demo.png) ![eq](screens/page_eq_demo.png)\n')
+w('## Mixer (HOME button, second page)\n')
+w('One screen with a fader for the synth, the drums as a whole and each drum track: K1 channel, K2 level, K3 pan (drum tracks), K4 mute. The faders\' lengths show the levels; a muted track is dim and a track flashes when it plays.\n')
+w('![mixer](screens/page_MIXER.png)\n')
 w('## Drums (HOME button: 909 and 808)\n')
 w('The drums are X0X\'s TR-909 and TR-808 engines. Press **HOME** until you reach DRUMS. Eleven tracks (909: BD SD LT MT HT RS CP CH OH CR RD; 808: BD SD LT MT HT RS CP CB CY OH CH).\n')
 w('- **Black keys are the pads:** each hits its track and selects it. **White keys are steps** of the selected track (16 per page; OCT -/+ page to steps 17-32). Tap a step to switch it on or off; hold a step and turn **K2** for velocity, press **ENV** for accent, **SAVE** to clear it.')

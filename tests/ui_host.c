@@ -468,7 +468,8 @@ int main(int argc, char **argv)
         for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
         wui.page = (int8_t)page_named("OSC A"); wui.rec = 0; wui.sel_down = 0; wui.sel_latched = 0;
         press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "PERFORM"), "HOME opens %s", PAGES[wui.page].title);
-        press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "DRUMS"), "HOME again opens %s", PAGES[wui.page].title);
+        press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "MIXER"), "HOME again opens %s", PAGES[wui.page].title);
+        press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "DRUMS"), "HOME a third time opens %s", PAGES[wui.page].title);
         wt_drums_clear(&drums.pat[drums.cur]); wui.dtrack = 0; wui.dheld = -1;
         sim_keys = 1u << key_of_slot[3]; frame(); sim_keys = 0; frame();                 /* a tap: step 4 of the BD on */
         CHECK(drums.pat[drums.cur].st[0][3] == 100, "drum step %d", drums.pat[drums.cur].st[0][3]);
@@ -525,6 +526,32 @@ int main(int argc, char **argv)
     CHECK(ui_p[P_OSC(1, O_TABLE)] == 1, "PRESETS on an OSC B page did not change B's table (%d)", ui_p[P_OSC(1, O_TABLE)]);
     for (i = 0; i < 100; i++) frame();
     wui.page = (int8_t)page_named("OSC A"); ui_p[P_OSC(0, O_WTPOS)] = 467; snap("osc_a_square");
+    /* 6o. the mixer */
+    {
+        int k, kit = ui_p[P_DR_KIT] & 1, before;
+        wui.page = (int8_t)page_named("MIXER"); wui.mch = 0;
+        before = ui_p[P_SYN_LEVEL]; turn(EN_K2, -1);
+        CHECK(ui_p[P_SYN_LEVEL] < before && synth.p[P_SYN_LEVEL] == ui_p[P_SYN_LEVEL], "synth level did not move (%d)", ui_p[P_SYN_LEVEL]);
+        turn(EN_K1, 1); before = ui_p[P_DR_LEVEL]; turn(EN_K2, -1); CHECK(ui_p[P_DR_LEVEL] < before, "drums master level");
+        turn(EN_K1, 1);                                                                    /* channel 3: the bass drum */
+        CHECK(wui.mch == 2, "channel %d", wui.mch);
+        before = dmir[kit][0][lvl_idx[kit][0]]; turn(EN_K2, -1);
+        CHECK(dmir[kit][0][lvl_idx[kit][0]] < before && wt_drums_get(&drums, kit, 0, lvl_idx[kit][0]) == dmir[kit][0][lvl_idx[kit][0]], "a track's level reaches the engine");
+        turn(EN_K3, 1); CHECK(dmir[kit][0][pan_idx[kit][0]] > 64 && wt_drums_get(&drums, kit, 0, pan_idx[kit][0]) > 64, "pan");
+        turn(EN_K4, 1); CHECK(drums.mute[0] == 1, "mute"); snap("mixer_muted"); turn(EN_K4, 1); CHECK(drums.mute[0] == 0, "unmute");
+        for (k = 0; k < NKEYS; k++) if (black_slot[k] == 3) break;
+        sim_keys = 1u << k; frame(); sim_keys = 0; frame();
+        CHECK(wui.mch == 5, "a pad did not select its channel (%d)", wui.mch);
+        /* the synth level really lowers the synth in the mix, the drums stay */
+        { static int16_t w[2 * 4096]; int i2, n2, p1 = 0, p2 = 0;
+          wt_synth_all_off(&synth); wt_synth_set_param(&synth, P_SYN_LEVEL, 1000); wt_synth_note_on(&synth, 60, 100);
+          for (i2 = 0; i2 < 6; i2++) { wt_synth_render(&synth, w, 4096); if (i2 == 5) for (n2 = 0; n2 < 8192; n2++) { int v = w[n2] < 0 ? -w[n2] : w[n2]; if (v > p1) p1 = v; } }
+          wt_synth_all_off(&synth); for (i2 = 0; i2 < 40; i2++) wt_synth_render(&synth, w, 4096);
+          wt_synth_set_param(&synth, P_SYN_LEVEL, 250); wt_synth_note_on(&synth, 60, 100);
+          for (i2 = 0; i2 < 6; i2++) { wt_synth_render(&synth, w, 4096); if (i2 == 5) for (n2 = 0; n2 < 8192; n2++) { int v = w[n2] < 0 ? -w[n2] : w[n2]; if (v > p2) p2 = v; } }
+          CHECK(p2 * 100 < p1 * 40 && p2 > 0, "synth level 25%%: peak %d vs %d", p2, p1);
+          wt_synth_all_off(&synth); wt_synth_set_param(&synth, P_SYN_LEVEL, 1000); ui_p[P_SYN_LEVEL] = 1000; }
+    }
     /* 6i. OSC B on from the screen: B TABLE page, K4 */
     {
         static int16_t buf[2 * 256];

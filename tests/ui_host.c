@@ -815,7 +815,7 @@ int main(int argc, char **argv)
         static int16_t want[P_COUNT];
         for (k = 0; k < P_COUNT; k++) want[k] = (int16_t)(synth.p[k] + (k == P_OSC(0, O_WTPOS) ? 7 : 0));
         rq[0] = 1; rl = wui_sysex(rq, 1, rp);
-        CHECK(rl == 10 && rp[4] == 1 && rp[6] + (rp[7] << 7) == P_COUNT && rp[8] == NUSER && rp[rl - 1] == 0xF7, "HELLO answer (len %u)", (unsigned)rl);
+        CHECK(rl == 10 && rp[4] == 1 && rp[5] == 2 && rp[6] + (rp[7] << 7) == P_COUNT && rp[8] == NUSER && rp[rl - 1] == 0xF7, "HELLO answer (len %u)", (unsigned)rl);
         for (k = 0; k < 2; k++) {
             int off = k ? half : 0, cnt = k ? P_COUNT - half : half, j;
             rq[0] = 3; rq[1] = (uint8_t)(off & 127); rq[2] = (uint8_t)(off >> 7); rq[3] = (uint8_t)cnt;

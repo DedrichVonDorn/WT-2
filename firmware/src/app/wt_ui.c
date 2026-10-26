@@ -580,7 +580,7 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
 }
 
 /* ---- patches over USB: SysEx  F0 7D 'W' 'T' cmd args F7  (7-bit bytes; an int16 is three). The editor sends one request and waits for the answer.
- *   01 HELLO                      -> 01 version nparams-lo nparams-hi nslots
+ *   01 HELLO                      -> 01 version (2) nparams-lo nparams-hi nslots
  *   02 LIST                       -> 02 nslots, then 11 name characters per slot (0 = empty)
  *   03 PUT offlo offhi cnt vals.. -> 03 status      (the patch is staged: off 0 starts it, the next off follows the last)
  *   05 COMMIT slot mode name[11]  -> 05 status      (mode 0 save to the slot, 1 play it now, 2 both)
@@ -599,7 +599,7 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
     o[m++] = 0xF0; o[m++] = 0x7D; o[m++] = 'W'; o[m++] = 'T';
     if (!n) return 0;
     switch (q[0]) {
-    case 1: o[m++] = 1; o[m++] = 1; o[m++] = (uint8_t)(P_COUNT & 127); o[m++] = (uint8_t)(P_COUNT >> 7); o[m++] = NUSER; break;
+    case 1: o[m++] = 1; o[m++] = 2; o[m++] = (uint8_t)(P_COUNT & 127); o[m++] = (uint8_t)(P_COUNT >> 7); o[m++] = NUSER; break;
     case 2:
         o[m++] = 2; o[m++] = NUSER;
         { int k; for (k = 0; k < NUSER; k++) for (i = 0; i < 11; i++) o[m++] = (uint8_t)(uname[k][i] & 127); }

@@ -582,9 +582,9 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
 /* ---- patches over USB: SysEx  F0 7D 'W' 'T' cmd args F7  (7-bit bytes; an int16 is three). The editor sends one request and waits for the answer.
  *   01 HELLO                      -> 01 version nparams-lo nparams-hi nslots
  *   02 LIST                       -> 02 nslots, then 11 name characters per slot (0 = empty)
- *   03 PUT off cnt vals..         -> 03 status      (the patch is staged: off 0 starts it, the next off follows the last)
+ *   03 PUT offlo offhi cnt vals.. -> 03 status      (the patch is staged: off 0 starts it, the next off follows the last)
  *   05 COMMIT slot mode name[11]  -> 05 status      (mode 0 save to the slot, 1 play it now, 2 both)
- *   06 GET slot off cnt           -> 06 status off cnt vals..
+ *   06 GET slot offlo offhi cnt   -> 06 status offlo offhi cnt vals..   (offsets are 14 bits: a byte holds 7)
  *   07 ERASE slot                 -> 07 status
  * status 0 ok, 1 empty slot, 2 incomplete, 3 out of order, 4 bad slot, 5 busy, 6 flash failed */
 static int16_t xstage[P_COUNT];
@@ -605,10 +605,10 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
         { int k; for (k = 0; k < NUSER; k++) for (i = 0; i < 11; i++) o[m++] = (uint8_t)(uname[k][i] & 127); }
         break;
     case 3: {
-        int off = n > 2 ? q[1] : 0, cnt = n > 2 ? q[2] : 0, k;
-        if (n != 3u + 3u * (uint32_t)cnt || off + cnt > P_COUNT) st = 3;
+        int off = n > 3 ? q[1] | (q[2] << 7) : 0, cnt = n > 3 ? q[3] : 0, k;
+        if (n != 4u + 3u * (uint32_t)cnt || off + cnt > P_COUNT) st = 3;
         else if (off != 0 && off != xstaged) st = 3;
-        else { for (k = 0; k < cnt; k++) xstage[off + k] = (int16_t)sx_rd16(q + 3 + 3 * k); xstaged = off + cnt; }
+        else { for (k = 0; k < cnt; k++) xstage[off + k] = (int16_t)sx_rd16(q + 4 + 3 * k); xstaged = off + cnt; }
         o[m++] = 3; o[m++] = (uint8_t)st; break; }
     case 5: {
         int slot = n >= 14 ? q[1] : 255, mode = n >= 14 ? q[2] : 0;
@@ -636,13 +636,13 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
         }
         o[m++] = 5; o[m++] = (uint8_t)st; break; }
     case 6: {
-        int slot = n > 3 ? q[1] : 255, off = n > 3 ? q[2] : 0, cnt = n > 3 ? q[3] : 0, k;
-        if (n < 4u || slot >= NUSER) st = 4;
+        int slot = n > 4 ? q[1] : 255, off = n > 4 ? q[2] | (q[3] << 7) : 0, cnt = n > 4 ? q[4] : 0, k;
+        if (n < 5u || slot >= NUSER) st = 4;
         else if (!uname[slot][0]) st = 1;
         else if (off + cnt > P_COUNT || cnt > 64) st = 3;
         else if (user_read(slot, xtmp)) st = 6;
         o[m++] = 6; o[m++] = (uint8_t)st;
-        if (!st) { o[m++] = (uint8_t)off; o[m++] = (uint8_t)cnt; for (k = 0; k < cnt; k++) { sx_wr16(o + m, xtmp[off + k]); m += 3; } }
+        if (!st) { o[m++] = (uint8_t)(off & 127); o[m++] = (uint8_t)(off >> 7); o[m++] = (uint8_t)cnt; for (k = 0; k < cnt; k++) { sx_wr16(o + m, xtmp[off + k]); m += 3; } }
         break; }
     case 7: {
         int slot = n > 1 ? q[1] : 255;

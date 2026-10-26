@@ -818,13 +818,13 @@ int main(int argc, char **argv)
         CHECK(rl == 10 && rp[4] == 1 && rp[6] + (rp[7] << 7) == P_COUNT && rp[8] == NUSER && rp[rl - 1] == 0xF7, "HELLO answer (len %u)", (unsigned)rl);
         for (k = 0; k < 2; k++) {
             int off = k ? half : 0, cnt = k ? P_COUNT - half : half, j;
-            rq[0] = 3; rq[1] = (uint8_t)off; rq[2] = (uint8_t)cnt;
-            for (j = 0; j < cnt; j++) sx_wr16(rq + 3 + 3 * j, want[off + j]);
-            rl = wui_sysex(rq, 3u + 3u * (uint32_t)cnt, rp);
+            rq[0] = 3; rq[1] = (uint8_t)(off & 127); rq[2] = (uint8_t)(off >> 7); rq[3] = (uint8_t)cnt;
+            for (j = 0; j < cnt; j++) sx_wr16(rq + 4 + 3 * j, want[off + j]);
+            rl = wui_sysex(rq, 4u + 3u * (uint32_t)cnt, rp);
             ok &= rl == 7 && rp[5] == 0;
         }
         CHECK(ok, "SysEx PUT chunks refused");
-        rq[0] = 3; rq[1] = 1; rq[2] = 1; sx_wr16(rq + 3, 5); rl = wui_sysex(rq, 6, rp);
+        rq[0] = 3; rq[1] = 1; rq[2] = 0; rq[3] = 1; sx_wr16(rq + 4, 5); rl = wui_sysex(rq, 7, rp);
         CHECK(rl == 7 && rp[5] == 3, "an out-of-order PUT was accepted (status %d)", rp[5]);
         rq[0] = 5; rq[1] = 4; rq[2] = 2; memset(rq + 3, 0, 11); memcpy(rq + 3, "SYSEXTEST", 9);
         rl = wui_sysex(rq, 14, rp);
@@ -838,16 +838,16 @@ int main(int argc, char **argv)
         {   int off, j;
             for (off = 0; off < P_COUNT; off += 64) {
                 int cnt = P_COUNT - off < 64 ? P_COUNT - off : 64;
-                rq[0] = 6; rq[1] = 4; rq[2] = (uint8_t)off; rq[3] = (uint8_t)cnt;
-                rl = wui_sysex(rq, 4, rp);
-                ok &= rl == 4 + 2 + 2 + 3 * (uint32_t)cnt + 1 && rp[5] == 0;
-                for (j = 0; ok && j < cnt; j++) ok &= sx_rd16(rp + 8 + 3 * j) == want[off + j];
+                rq[0] = 6; rq[1] = 4; rq[2] = (uint8_t)(off & 127); rq[3] = (uint8_t)(off >> 7); rq[4] = (uint8_t)cnt;
+                rl = wui_sysex(rq, 5, rp);
+                ok &= rl == 4 + 2 + 3 + 3 * (uint32_t)cnt + 1 && rp[5] == 0;
+                for (j = 0; ok && j < cnt; j++) ok &= sx_rd16(rp + 9 + 3 * j) == want[off + j];
             }
         }
         CHECK(ok, "GET did not return what was stored");
         rq[0] = 7; rq[1] = 4; rl = wui_sysex(rq, 2, rp);
         CHECK(rl == 7 && rp[5] == 0 && !uname[4][0], "ERASE (status %d, name '%s')", rp[5], uname[4]);
-        rq[0] = 6; rq[1] = 4; rq[2] = 0; rq[3] = 4; rl = wui_sysex(rq, 4, rp);
+        rq[0] = 6; rq[1] = 4; rq[2] = 0; rq[3] = 0; rq[4] = 4; rl = wui_sysex(rq, 5, rp);
         CHECK(rp[5] == 1, "GET of an empty slot: status %d", rp[5]);
         rq[0] = 99; rl = wui_sysex(rq, 1, rp);
         CHECK(rp[4] == 0x7F, "an unknown command was not refused");

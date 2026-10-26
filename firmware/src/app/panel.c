@@ -3,12 +3,19 @@
 /* Physical panel: which matrix button / encoder carries which printed label (plat.h's
  * B_* / EN_*). HARDWARE CALIBRATION (hold OCT- and OCT+ while powering on) asks for each
  * label in turn; the table is kept in flash (OBJ_PANEL) and in .noinit. */
+#if WT_P37
+static const char *const B_NAME[NB] = {"FX", "KNOB BANK", "CHORD", "NOTE REPEAT", "PARA", "GLOBE", "PATCH", "BT",
+                                        "ARP", "SEQ", "SEQ PLAY", "SEQ REC", "OCTAVE-", "OCTAVE+", "SCALE", "FADER BANK", "<", ">"};
+static const char *const E_NAME[NE] = {"PAGES", "SOUNDS", "(unused)", "KNOB 1", "KNOB 2",
+                                        "KNOB 3", "KNOB 4", "CUTOFF", "RESONANCE"};
+#else
 static const char *const B_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE",
                                         "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
 static const char *const E_NAME[NE] = {"SELECT", "ALGORITHM", "PRESETS", "KNOB 1", "KNOB 2",
                                         "KNOB 3", "KNOB 4"};
+#endif
 #if BOARD_SMK37
-#define PANEL_MAGIC 0x50584E53u          /* "SNXP" (SMK-37 Pro): an FM-1 table never loads here */
+#define PANEL_MAGIC 0x32584E53u          /* "SNX2" (the P37 layout): an FM-1 table, or the first SMK one, never loads here */
 #define PANEL_NBTN FM1_NBTN              /* matrix buttons (smk_input.h ids 0..17) */
 #define PANEL_NENC FM1_NENC              /* encoders K1..K8 (0..7) */
 #else
@@ -34,9 +41,11 @@ panel_t panel __attribute__((section(".noinit")));
  * held at power-on) re-teaches all of it but K1. */
 static const panel_t PANEL_DEFAULT = {
     PANEL_MAGIC,
-    {14, 8, 9, 7, 13, 10, 12, 11, 6, 15, 16, 17, 4, 5},
-    {1, 2, 3, 4, 5, 6, 7},
-    {1, 1, 1, 1, 1, 1, 1},
+    /* FX, KNOB BANK (SEL: the modulation mode), CHORD (ENV), NOTE REPEAT (LFO), PARA (EDIT), GLOBE, PATCH (HOME), BT (SAVE), ARP, SEQ, PLAY, REC, OCT-, OCT+, SCALE, FADER BANK, <, > */
+    {14, 0, 9, 7, 13, 10, 12, 11, 6, 15, 16, 17, 4, 5, 8, 1, 2, 3},
+    /* K1 pages, K2 sounds, (presets: none), K5..K8 the screen's four knobs, K3 cutoff, K4 resonance */
+    {0, 1, 1, 4, 5, 6, 7, 2, 3},
+    {1, 1, 1, 1, 1, 1, 1, 1, 1},
 };
 #else
 static const panel_t PANEL_DEFAULT = {
@@ -97,14 +106,13 @@ static void panel_setup(void)
         panel.btn[i] = (uint8_t)id;
         used |= 1u << id;
     }
-#if BOARD_SMK37
-    used = 1u << SMK_ENC_MASTER;                    /* K1 is the MASTER pot: never taught a role */
-#else
     used = 0;
-#endif
     for (i = 0; i < NE; i++) {
         uint32_t e;
         int32_t st = 0;
+#if WT_P37
+        if (i == EN_PRESET) continue;               /* (the P37 has no PRESETS knob) */
+#endif
         draw_text_box(0, 80, 240, &FONT_S, "TURN RIGHT", C_GRAY, 1);
         draw_text_box(0, 100, 240, &FONT_M, E_NAME[i], C_WHITE, 1);
         for (e = 0; e < PANEL_NENC; e++)

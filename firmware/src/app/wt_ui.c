@@ -18,9 +18,14 @@
  * MODULATION BY HAND: hold SEL, choose the source with ALGORITHM, and turn the knob of the parameter you want it on
  * (on any page): the dial then shows that source's amount on it. SEL tapped (not held) opens the list pages MOD 1-8. */
 #include "wt_int.h"
+#if WT_P37
+#define KEYVEL(i) plat_key_vel(i)         /* the keybed's velocity */
+#else
+#define KEYVEL(i) 100
+#endif
 
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37 };
 static const wpage_t PAGES[] = {
     {"PERFORM", B_HOME, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
     {"MIXER", B_HOME, K_MIXER, {0, 0, 0, 0}, {0, 0, 0, 0}},
@@ -93,6 +98,9 @@ static const wpage_t PAGES[] = {
     {"SYNC", B_GLO, K_DIALS, {"CLK_SRC", "CLK_SS", 0, 0}, {"CLOCK FROM", "START / STOP", 0, 0}},
     {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
+#if WT_P37
+    {"P37 CONTROLS", -1, K_P37, {0, 0, 0, 0}, {0, 0, 0, 0}},          /* what the faders, wheels, pedal, pads and buttons read: for bring-up */
+#endif
 };
 #define NPAGE ((int)(sizeof PAGES / sizeof PAGES[0]))
 
@@ -152,6 +160,14 @@ static struct {
     uint8_t recst[NKEYS];                       /* REC live: the step a key wrote (+1), and when */
     uint32_t rec8[NKEYS], rt0, play_t;
     int8_t rpk; uint8_t ri;                     /* REC step by step: the key held and the step it wrote */
+#if WT_P37
+    uint8_t fbank, fb_down, fb_used, fpend;     /* the fader bank 0..3; FADER BANK held / a knob went to the assignment meanwhile; faders waiting to catch their value (bit each) */
+    uint32_t fb_t0, ft_t;                       /* FADER BANK pressed at; the fader readout shown since */
+    int16_t ft_id;                              /* the parameter of that readout, -1 none */
+    uint8_t flast[4], extnote[37], wcal;        /* the faders' last readings; the outer keys' notes; wheel calibration frames */
+    int16_t wrest[2], whi[2], wlo[2], bend_sent, mod_sent;      /* the wheels: rest reading, the extremes seen, what was sent */
+    uint8_t lastbtn, lastvel;                   /* the last button / key velocity (the P37 CONTROLS page) */
+#endif
 } wui;
 static int8_t dmir[2][WT_DTRACKS][12];            /* the drum pots as the screen knows them (the engines are only written through the queue) */
 static uint8_t dflash[WT_DTRACKS];
@@ -713,6 +729,9 @@ static void wui_init(void)
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui_set_sname(wt_patch_names[0]);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
+#if WT_P37
+    wui.fpend = 15; wui.ft_id = -1;             /* the faders do nothing until they meet their parameter's value */
+#endif
     wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1; wui.rfrom = 1; wui.rcnt = 1;
 }
 
@@ -1145,11 +1164,104 @@ static void dsound_knob(int k, int32_t d)       /* SOUND pages: K1 the track, K2
     }
 }
 
+#if WT_P37
+/* ---- the P37: faders in four banks, the wheels, the outer keys, cutoff / resonance knobs ---- */
+static int fdr_get(int bank, int slot)          /* the parameter on fader `slot` of bank `bank`, -1 none */
+{
+    int n = (bank & 3) * 4 + (slot & 3), v = (int)(uint16_t)ui_p[P_FDR0 + n / 2];
+    v = (n & 1) ? v >> 8 : v & 255;
+    return v ? v - 1 : -1;
+}
+static void fdr_set(int bank, int slot, int id)  /* id -1 = none */
+{
+    int n = (bank & 3) * 4 + (slot & 3), r = P_FDR0 + n / 2, v = (int)(uint16_t)ui_p[r], a = id + 1;
+    v = (n & 1) ? (v & 255) | (a << 8) : (v & 0xFF00) | a;
+    ui_p[r] = (int16_t)(uint16_t)v;
+    wq_put(WC_PARAM, (uint8_t)r, ui_p[r]);
+}
+static int fdr_ok(int id) { return id >= 0 && id < P_FDR0 && pmax(id) > pmin(id); }      /* a parameter a fader may take */
+static void ft_show(int id) { wui.ft_id = (int16_t)id; wui.ft_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1; }
+static void param_set(int id, int v)
+{
+    v = v < pmin(id) ? pmin(id) : v > pmax(id) ? pmax(id) : v;
+    if (v == ui_p[id]) return;
+    ui_p[id] = (int16_t)v;
+    wq_put(WC_PARAM, (uint8_t)id, (int16_t)v);
+    wui.dirty = 1;
+}
+static void param_bump(int id, int32_t d)       /* a knob's turn on a parameter that is not on the page (cutoff, resonance) */
+{
+    int span = pmax(id) - pmin(id), step = span >= 200 ? span / 100 : 1;
+    if (d > 1 || d < -1) d *= 2;
+    param_set(id, ui_p[id] + (int)d * step);
+    ft_show(id);
+}
+static void fdr_pending_all(void) { wui.fpend = 15; }
+static void p37_faders(void)
+{
+    int s;
+    for (s = 0; s < 4; s++) {
+        int raw = plat_fader(s), id = fdr_get(wui.fbank, s), cur;
+        if (!fdr_ok(id) || wui.fb_down) { wui.flast[s] = (uint8_t)raw; continue; }
+        cur = (ui_p[id] - pmin(id)) * 127 / (pmax(id) - pmin(id));
+        if ((wui.fpend >> s) & 1u) {            /* after a bank change the fader does nothing until it reaches the value */
+            if (raw - cur > 3 || cur - raw > 3) { wui.flast[s] = (uint8_t)raw; continue; }
+            wui.fpend &= (uint8_t)~(1u << s);
+        }
+        if (raw - wui.flast[s] > 1 || wui.flast[s] - raw > 1 || (raw != wui.flast[s] && (raw == 0 || raw == 127))) {
+            wui.flast[s] = (uint8_t)raw;
+            param_set(id, pmin(id) + ((pmax(id) - pmin(id)) * raw + 63) / 127);
+            ft_show(id);
+        }
+    }
+}
+static void p37_wheels(void)
+{
+    int w, raw[2];
+    raw[0] = plat_wheel(0); raw[1] = plat_wheel(1);
+    if (wui.wcal < 30) {                        /* the first frames: where the wheels rest */
+        for (w = 0; w < 2; w++) { wui.wrest[w] = (int16_t)(wui.wcal ? (wui.wrest[w] * 3 + raw[w]) / 4 : raw[w]); wui.whi[w] = (int16_t)(wui.wrest[w] + 100); wui.wlo[w] = (int16_t)(wui.wrest[w] - 100); }
+        wui.wcal++;
+        return;
+    }
+    for (w = 0; w < 2; w++) { if (raw[w] > wui.whi[w]) wui.whi[w] = (int16_t)raw[w]; if (raw[w] < wui.wlo[w]) wui.wlo[w] = (int16_t)raw[w]; }
+    {   int dev = raw[0] - wui.wrest[0], rng = dev > 0 ? wui.whi[0] - wui.wrest[0] : wui.wrest[0] - wui.wlo[0], bend;
+        if (dev < 8 && dev > -8) dev = 0;
+        bend = dev * 8191 / rng;
+        bend = bend < -8192 ? -8192 : bend > 8191 ? 8191 : bend;
+        if (bend - wui.bend_sent > 40 || wui.bend_sent - bend > 40 || (bend == 0 && wui.bend_sent != 0)) { wui.bend_sent = (int16_t)bend; wq_put(WC_BEND, 0, (int16_t)bend); }
+    }
+    {   int dev = raw[1] - wui.wrest[1], a, rng, m;
+        a = dev < 0 ? -dev : dev;
+        rng = wui.whi[1] - wui.wrest[1]; if (wui.wrest[1] - wui.wlo[1] > rng) rng = wui.wrest[1] - wui.wlo[1];
+        m = a < 8 ? 0 : a * 127 / rng;
+        m = m > 127 ? 127 : m;
+        if (m != wui.mod_sent) { wui.mod_sent = (int16_t)m; wq_put(WC_MOD, 0, (int16_t)m); }
+    }
+}
+#endif
+
 static void wui_input(void)
 {
     uint32_t k = plat_keys(), diff = k ^ wui.keys, i, b = plat_buttons(), edge = b & ~wui.bprev, rel = wui.bprev & ~b;
     int32_t d;
     int steps = on_steps_page(), stepkeys = steps && !wui.rec, dpg = on_dsteps(), dany = on_drum_page();
+#if WT_P37
+    {   int32_t ev;                             /* the keybed's outer keys (C3 .. E3, G#5 .. C6): plain notes, with their velocity */
+        while ((ev = plat_extkey_take()) >= 0) {
+            int key = (int)(ev >> 8) % 37, vel = (int)(ev & 255);
+            if (vel) {
+                int n = 48 + key + wui.oct * 12;
+                n = n < 0 ? 0 : n > 127 ? 127 : n;
+                if (wui.extnote[key]) wq_put(WC_OFF, wui.extnote[key], 0);
+                wui.extnote[key] = (uint8_t)n; wui.lastvel = (uint8_t)vel;
+                wq_put(WC_ON, (uint8_t)n, (int16_t)vel);
+            } else if (wui.extnote[key]) { wq_put(WC_OFF, wui.extnote[key], 0); wui.extnote[key] = 0; }
+        }
+        p37_wheels();
+        p37_faders();
+    }
+#endif
     for (i = 0; i < NKEYS; i++)
         if ((diff >> i) & 1u) {
             int down = (k >> i) & 1u;
@@ -1174,7 +1286,7 @@ static void wui_input(void)
                 if (n < 0) n = 0;
                 if (n > 127) n = 127;
                 wui.keynote[i] = (uint8_t)n;
-                wq_put(WC_ON, (uint8_t)n, 100);
+                wq_put(WC_ON, (uint8_t)n, KEYVEL((int)i));
                 if (wui.rec) record_note(ui_snap(n), (int)i);
             }
         }
@@ -1232,6 +1344,39 @@ static void wui_input(void)
         wui.dirty = 1;
     }
     wui.bprev = b;
+#if WT_P37
+    if (edge) wui.lastbtn = (uint8_t)(__builtin_ctz(edge) + 1);
+    if (edge & (1u << B_SCALE)) { wui.page = (int8_t)title_page("SCALE"); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
+    if (edge & (1u << B_FBANK)) { wui.fb_down = 1; wui.fb_used = 0; wui.fb_t0 = fm1_ms ? fm1_ms : 1; wui.dirty = 1; }
+    if (rel & (1u << B_FBANK)) {                /* a tap: the next fader bank; held, with knobs turned: the assignment */
+        if (!wui.fb_used && fm1_ms - wui.fb_t0 < 450u) { wui.fbank = (uint8_t)((wui.fbank + 1) & 3); ft_show(-1); }
+        wui.fb_down = 0; fdr_pending_all(); wui.dirty = 1;
+    }
+    if (wui.fb_down) {                          /* FADER BANK held: the four knobs choose what the four faders do (a parameter, in the order of the list) */
+        for (i = 0; i < 4u; i++) {
+            d = plat_enc(EN_K1 + (int)i);
+            if (d) {
+                int id = fdr_get(wui.fbank, (int)i), dir = d > 0 ? 1 : -1, n;
+                for (n = 0; n < P_FDR0 + 1; n++) { id += dir; if (id >= P_FDR0) id = 0; if (id < 0) id = P_FDR0 - 1; if (fdr_ok(id)) break; }
+                fdr_set(wui.fbank, (int)i, id);
+                wui.fb_used = 1; wui.dirty = 1;
+            }
+        }
+    } else if (wui.fb_used) wui.fb_used = 0;
+    if (edge & ((1u << B_PREV) | (1u << B_NEXT))) {                          /* < and >: a bar of the grid, else the pattern */
+        int dir = (edge & (1u << B_NEXT)) ? 1 : -1;
+        if (steps && wui.held < 0) { int maxp = (cur_pat()->len - 1) / 16, sp = wui.sp + dir; wui.sp = (uint8_t)(sp < 0 ? 0 : sp > maxp ? maxp : sp); }
+        else if (dpg && wui.dheld < 0) { int maxp = (dpat()->len - 1) / 16, sp = wui.dsp + dir; wui.dsp = (uint8_t)(sp < 0 ? 0 : sp > maxp ? maxp : sp); }
+        else if (dany) { int c = drums.next != 255 ? drums.next : drums.cur; wq_put(WC_DQUEUE, (uint8_t)((c + dir + WT_NDPAT) % WT_NDPAT), 0); wui.dsp = 0; }
+        else { int c = synth.seq.next != 255 ? synth.seq.next : synth.seq.cur; wq_put(WC_QUEUE, (uint8_t)((c + dir + WT_NPAT) % WT_NPAT), 0); wui.sp = 0; }
+        wui.dirty = 1;
+    }
+    {   d = plat_enc(EN_CUT); if (d) param_bump(P_F_CUTOFF, d);
+        d = plat_enc(EN_RES); if (d) param_bump(P_F_RESO, d);
+    }
+    if (wui.ft_t && fm1_ms - wui.ft_t > 1200u && !wui.fb_down) { wui.ft_t = 0; wui.ft_id = -1; wui.dirty = 1; }
+    if (!wui.fb_down)
+#endif
     for (i = 0; i < 4u; i++) {
         d = plat_enc(EN_K1 + (int)i);
         if (d) { if (steps && wui.held >= 0 && !wui.rec) step_knob((int)i, d); else wui_knob((int)i, d); }
@@ -1271,6 +1416,10 @@ static void wui_input(void)
     wui_vsync();
     {   uint32_t lit = PAGES[wui.page].btn >= 0 ? 1u << PAGES[wui.page].btn : 0u;   /* the page's button is lit, and the keys held */
         if (wui.sel_down) lit |= 1u << B_SEL;
+#if WT_P37
+        if (wui.fbank) lit |= 1u << B_FBANK;
+        if (PAGES[wui.page].title[0] == 'S' && PAGES[wui.page].title[1] == 'C' && !PAGES[wui.page].title[5]) lit |= 1u << B_SCALE;
+#endif
         if (synth.seq.run || drums.run) lit |= 1u << B_PLAY;
         if (wui.rec) lit |= 1u << B_REC;
         if (ui_p[P_ARP_ON]) lit |= 1u << B_ARP;
@@ -1618,6 +1767,9 @@ static void wui_mixer(void)
     cv_text(6, 224, &FONT_XS, "BLACK KEYS: HIT AND SELECT A DRUM TRACK", C_GRAY);
 }
 
+#if WT_P37
+static void wui_p37page(void);
+#endif
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -1639,6 +1791,9 @@ static void wui_content_page(void)
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
     if (pg->kind == K_PERF) { wui_perf(); return; }
+#if WT_P37
+    if (pg->kind == K_P37) { wui_p37page(); wui.anim = 1; return; }
+#endif
     if (pg->kind == K_MIXER) { wui_mixer(); return; }
     if (pg->kind == K_DSTEPS) { wui_dsteps(); if (drums.run) wui.anim = 1; return; }
     if (pg->kind == K_DSOUND) { wui_dsound(); return; }
@@ -1719,9 +1874,68 @@ static void wui_content_page(void)
     }
 }
 
+#if WT_P37
+static void p37_row(int y, const char *label, int a, int b2, int c, int d, int n)      /* a label and up to four numbers */
+{
+    char t[12];
+    int v[4], i, x = 104;
+    v[0] = a; v[1] = b2; v[2] = c; v[3] = d;
+    cv_text(6, y, &FONT_S, label, C_GRAY);
+    for (i = 0; i < n; i++) { fmt_int(t, v[i]); cv_text(x, y, &FONT_S, t, C_HI); x += 34; }
+}
+static void wui_p37page(void)                   /* what the controls report: the faders, the wheels, the pedal, the pads, the last button and key */
+{
+    int p, mx = 0;
+    for (p = 0; p < 16; p++) { int q = plat_pad_press(p); if (q > mx) mx = q; }
+    p37_row(46, "FADERS", plat_fader(0), plat_fader(1), plat_fader(2), plat_fader(3), 4);
+    p37_row(66, "WHEEL RAW", plat_wheel(0), plat_wheel(1), 0, 0, 2);
+    p37_row(86, "BEND MOD", wui.bend_sent, wui.mod_sent, 0, 0, 2);
+    p37_row(106, "PEDAL", plat_pedal(), 0, 0, 0, 1);
+    p37_row(126, "PAD PRESS", mx, 0, 0, 0, 1);
+    p37_row(146, "LAST KEY V", wui.lastvel, 0, 0, 0, 1);
+    p37_row(166, "LAST BUTTON", wui.lastbtn, 0, 0, 0, 1);
+    p37_row(186, "FADER BANK", wui.fbank + 1, 0, 0, 0, 1);
+    cv_text(6, 214, &FONT_XS, "THE BUTTON NUMBER IS ITS ROLE + 1", C_DIM);
+}
+static void wui_p37overlay(void)                 /* the fader assignment while FADER BANK is held, or the readout of a fader / cutoff knob just moved */
+{
+    char b[16];
+    int i;
+    if (wui.fb_down && fm1_ms - wui.fb_t0 > 450u) {
+        cv_rect(8, 60, 224, 140, RGB(10, 10, 16)); cv_rect(8, 60, 224, 2, C_HI); cv_rect(8, 198, 224, 2, C_HI);
+        fmt_int(b, wui.fbank + 1);
+        cv_text(14, 66, &FONT_S, "FADER BANK", C_HI); cv_text(104, 66, &FONT_S, b, C_AMB);
+        cv_text(124, 70, &FONT_XS, "TURN K5-K8", C_GRAY);
+        for (i = 0; i < 4; i++) {
+            int id = fdr_get(wui.fbank, i);
+            fmt_int(b, i + 1);
+            cv_text(14, 92 + i * 24, &FONT_S, "F", C_GRAY); cv_text(24, 92 + i * 24, &FONT_S, b, C_GRAY);
+            cv_text(44, 92 + i * 24, &FONT_S, id >= 0 ? pname(id) : "-", C_WHITE);
+        }
+        wui.anim = 1;
+    } else if (wui.ft_t) {
+        if (wui.ft_id >= 0 && wui.ft_id < P_COUNT) {
+            wui_value(b, wui.ft_id, ui_p[wui.ft_id]);
+            cv_rect(0, 214, 240, 26, RGB(10, 10, 16)); cv_rect(0, 214, 240, 2, C_HI);
+            cv_text(8, 220, &FONT_S, pname(wui.ft_id), C_GRAY); cv_text(232 - text_w(&FONT_S, b), 220, &FONT_S, b, C_HI);
+        } else {                                                 /* a bank change: the four assignments */
+            int k;
+            cv_rect(0, 196, 240, 44, RGB(10, 10, 16)); cv_rect(0, 196, 240, 2, C_HI);
+            fmt_int(b, wui.fbank + 1);
+            cv_text(8, 200, &FONT_XS, "FADERS", C_GRAY); cv_text(54, 200, &FONT_XS, b, C_AMB);
+            for (k = 0; k < 4; k++) { int id = fdr_get(wui.fbank, k); cv_text(8 + (k & 1) * 118, 214 + (k >> 1) * 12, &FONT_XS, id >= 0 ? pname(id) : "-", C_WHITE); }
+        }
+        wui.anim = 1;
+    }
+}
+#endif
+
 static void wui_content(void)
 {
     wui_content_page();
+#if WT_P37
+    wui_p37overlay();
+#endif
     if (wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
         int ni = nav_index(wui.navbtn), n = nav_count(ni), j;
         char nb[8];

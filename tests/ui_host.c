@@ -82,6 +82,15 @@ static int32_t sim_enc[NE];
 uint32_t plat_buttons(void) { return sim_buttons; }
 uint32_t plat_keys(void) { return sim_keys; }
 int32_t plat_enc(int role) { int32_t d = sim_enc[role]; sim_enc[role] = 0; return d; }
+#if WT_P37
+static int sim_fader[4], sim_wheel[2] = {512, 0}, sim_extq[32], sim_extn, sim_extr;
+int plat_fader(int i) { return sim_fader[i & 3]; }
+int plat_key_vel(int i) { (void)i; return 90; }
+int32_t plat_extkey_take(void) { return sim_extr < sim_extn ? sim_extq[sim_extr++ % 32] : -1; }
+int plat_wheel(int i) { return sim_wheel[i & 1]; }
+int plat_pedal(void) { return 0; }
+int plat_pad_press(int p) { (void)p; return 64; }
+#endif
 uint32_t plat_cpu_pct(void) { return 37; }
 uint32_t plat_cpu_peak_pct(void) { return 55; }
 int plat_cpu2_on(void) { return 1; }
@@ -136,6 +145,72 @@ static int page_named(const char *t) { int i; for (i = 0; i < NPAGE; i++) if (!s
 static int g_ev_k[32], g_ev_n[32]; static uint32_t g_ev_t[32]; static int g_nev;
 void logger(int kind, int note, int vel, int accent, uint32_t t) { (void)vel; (void)accent; if (g_nev < 32) { g_ev_k[g_nev] = kind; g_ev_n[g_nev] = note; g_ev_t[g_nev] = t; g_nev++; } }
 
+#if WT_P37
+static void p37_tests(void)
+{
+    int i, v;
+    /* the faders: bank 1 is MIX (master, synth level, drum level, reverb send), the others AMP ENV, MOD, OSC */
+    CHECK(fdr_get(0, 0) == P_MASTER && fdr_get(0, 3) == P_FX_RVSEND && fdr_get(1, 0) == P_ENV(0, E_ATK) && fdr_get(3, 3) == P_OSC(1, O_WARP), "default fader banks wrong (%d %d %d %d)", fdr_get(0, 0), fdr_get(0, 3), fdr_get(1, 0), fdr_get(3, 3));
+    ui_p[P_MASTER] = 500; wq_put(WC_PARAM, P_MASTER, 500); drain();
+    sim_fader[0] = 10; frame();
+    CHECK(ui_p[P_MASTER] == 500, "a fader moved the master before it met the value (%d)", ui_p[P_MASTER]);
+    sim_fader[0] = 64; frame(); frame();                            /* 500 of 1000 = fader 63..64: caught */
+    sim_fader[0] = 100; frame();
+    CHECK(ui_p[P_MASTER] > 750 && ui_p[P_MASTER] < 820 && synth.p[P_MASTER] == ui_p[P_MASTER], "fader 1 -> MASTER %d (synth %d)", ui_p[P_MASTER], synth.p[P_MASTER]);
+    /* FADER BANK tapped: the next bank, its faders wait to meet their values */
+    press(B_FBANK);
+    CHECK(wui.fbank == 1 && fdr_get(wui.fbank, 0) == P_ENV(0, E_ATK), "FADER BANK tap: bank %d", wui.fbank);
+    v = ui_p[P_ENV(0, E_ATK)]; sim_fader[0] = 120; frame();
+    CHECK(ui_p[P_ENV(0, E_ATK)] == v, "a fader jumped its new parameter");
+    snap("p37_fader_bank");
+    /* FADER BANK held and K5 turned: fader 1 of the bank takes another parameter, kept in the patch values */
+    sim_buttons |= 1u << B_FBANK; frame();
+    for (i = 0; i < 40; i++) frame();
+    turn(EN_K1, 1);
+    snap("p37_fader_assign");
+    sim_buttons &= ~(1u << B_FBANK); frame();
+    CHECK(wui.fbank == 1 && fdr_get(1, 0) != P_ENV(0, E_ATK) && fdr_get(1, 1) == P_ENV(0, E_DEC), "assignment: fader 1 -> %d", fdr_get(1, 0));
+    drain();
+    CHECK(synth.p[P_FDR0 + 2] == ui_p[P_FDR0 + 2], "the assignment did not reach the synth's parameters");
+    for (i = 0; i < 3; i++) press(B_FBANK);
+    CHECK(wui.fbank == 0, "four banks do not wrap (%d)", wui.fbank);
+    /* the wheels: the first frames set the rest; then a turn bends, the mod wheel rises */
+    for (i = 0; i < 40; i++) frame();
+    sim_wheel[0] = 900; sim_wheel[1] = 600; frame();
+    CHECK(wui.bend_sent > 4000, "pitch wheel up: bend %d", wui.bend_sent);
+    CHECK(wui.mod_sent > 0, "mod wheel: %d", wui.mod_sent);
+    sim_wheel[0] = 512; sim_wheel[1] = 0; frame();
+    CHECK(wui.bend_sent == 0 && wui.mod_sent == 0, "wheels at rest: bend %d mod %d", wui.bend_sent, wui.mod_sent);
+    /* the outer keys: C6 (key 36) and C3 (key 0) play, with their velocity */
+    sim_extq[sim_extn++ % 32] = 36 << 8 | 110; frame();
+    v = 0; for (i = 0; i < WT_NVOICES; i++) if (synth.v[i].active && synth.v[i].note == 84) v = 1;
+    CHECK(v, "C6 does not sound");
+    sim_extq[sim_extn++ % 32] = 36 << 8 | 0; sim_extq[sim_extn++ % 32] = 0 << 8 | 80; frame();
+    v = 0; for (i = 0; i < WT_NVOICES; i++) if (synth.v[i].active && synth.v[i].note == 48 && synth.v[i].gate) v = 1;
+    CHECK(v, "C3 does not sound");
+    sim_extq[sim_extn++ % 32] = 0 << 8 | 0; frame();
+    /* the knobs: K1 pages, K3 cutoff, K4 resonance; SCALE opens the scale page */
+    wui.page = 0; turn(EN_SELECT, 1); CHECK(wui.page == 1, "K1 did not turn the page (%d)", wui.page);
+    v = ui_p[P_F_CUTOFF]; turn(EN_CUT, 3); CHECK(ui_p[P_F_CUTOFF] > v, "K3 cutoff %d -> %d", v, ui_p[P_F_CUTOFF]);
+    v = ui_p[P_F_RESO]; turn(EN_RES, 3); CHECK(ui_p[P_F_RESO] > v, "K4 resonance %d -> %d", v, ui_p[P_F_RESO]);
+    snap("p37_cutoff_readout");
+    press(B_SCALE); CHECK(!strcmp(PAGES[wui.page].title, "SCALE"), "SCALE opens %s", PAGES[wui.page].title);
+    CHECK((last_lit >> B_SCALE) & 1u, "the SCALE LED is not lit on the scale page");
+    sim_buttons |= 1u << B_SEL; frame(); sim_buttons = 0; frame();      /* KNOB BANK = the modulation mode (a tap latches it) */
+    CHECK(wui.sel_latched, "KNOB BANK did not start the modulation mode");
+    press(B_SEL); CHECK(!wui.sel_latched, "KNOB BANK again did not end it");
+    /* < and >: a bar of the grid on STEPS, else the pattern */
+    wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 32; frame();
+    press(B_NEXT); CHECK(wui.sp == 1, "> did not page the grid (%d)", wui.sp);
+    press(B_NEXT); CHECK(wui.sp == 1, "> went past the last bar (%d)", wui.sp);
+    press(B_PREV); CHECK(wui.sp == 0, "< did not page back (%d)", wui.sp);
+    wui.page = (int8_t)page_named("VOICE"); v = synth.seq.cur;
+    press(B_NEXT); drain(); frame();
+    CHECK((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) == (v + 1) % WT_NPAT, "> did not queue the next pattern");
+    wui.page = (int8_t)page_named("P37 CONTROLS"); sim_fader[2] = 77; frame(); snap("p37_controls");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     int i, p;
@@ -149,6 +224,11 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
+#if WT_P37
+    p37_tests();
+    printf("ui_host (P37): %d checks, %d failed; pictures in %s/\n", checks, fails, outdir);
+    return fails ? 1 : 0;
+#endif
 
     /* 1. every page draws, with nothing out of bounds */
     for (p = 0; p < NPAGE; p++) {

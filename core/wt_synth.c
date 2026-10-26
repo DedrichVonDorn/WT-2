@@ -106,6 +106,18 @@ static void params_init(void)
         pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
         pd(P_LFO1_KEY, "LFO1_KEY", 0, 2, 0); pd(P_LFO2_KEY, "LFO2_KEY", 0, 2, 0);
         pd(P_LFO1_POL, "LFO1_POL", 0, 2, 0); pd(P_LFO2_POL, "LFO2_POL", 0, 2, 0);
+        {   /* the P37's fader banks: MIX, AMP ENV, MOD, OSC */
+            static const int DEF[16] = {P_MASTER, P_SYN_LEVEL, P_DR_LEVEL, P_FX_RVSEND,
+                                        P_ENV(0, E_ATK), P_ENV(0, E_DEC), P_ENV(0, E_SUS), P_ENV(0, E_REL),
+                                        P_LFO(0, 1), P_LFO(1, 1), P_MAC0, P_MAC0 + 1,
+                                        P_OSC(0, O_WTPOS), P_OSC(1, O_WTPOS), P_OSC(0, O_WARP), P_OSC(1, O_WARP)};
+            int f;
+            for (f = 0; f < 8; f++) {
+                char nm[8] = "FDR0";
+                nm[3] = (char)('0' + f);
+                pd(P_FDR0 + f, nm, -32768, 32767, (int)(int16_t)(uint16_t)((DEF[2 * f] + 1) | ((DEF[2 * f + 1] + 1) << 8)));
+            }
+        }
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);

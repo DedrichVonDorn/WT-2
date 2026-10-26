@@ -30,6 +30,10 @@ if [ -f build/gen/felucca_font.h ]; then
   cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
      -o build/ui_host tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
   ./build/ui_host build/ui
+  mkdir -p build/ui_p37
+  cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_P37=1 -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
+     -o build/ui_host_p37 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
+  ./build/ui_host_p37 build/ui_p37
 fi
 ./build-host.sh >/dev/null
 if command -v emcc >/dev/null 2>&1; then ./web/build.sh >/dev/null && node web/test_wasm.mjs; fi

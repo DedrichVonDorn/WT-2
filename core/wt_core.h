@@ -134,6 +134,8 @@ enum {
     P_LFO1_SYNC, P_LFO2_SYNC,                   /* an LFO's rate as a note value of the tempo: 0 free (its RATE), 1..15 from 4 bars to 1/32 (wt_lfo_div_names) */               /* scale mode: the scale (0 off), its root note (0 = C), and whether the sequencer's playback is held to it too */        /* per source: distortion on the synth / on the drums, and the drums' own sends (the synth's are P_FX_RVSEND / _DLSEND) */                                                           /* the drums: kit (909 / 808), level, the drum sequencer follows PLAY; the second core renders them (device) */
     P_LFO1_KEY, P_LFO2_KEY,                     /* an LFO restarting at a note: 0 free-running, 1 at every note, 2 at the first note of a phrase (none held) */
     P_LFO1_POL, P_LFO2_POL,                     /* an LFO's swing: 0 both ways, 1 positive only (0 .. top), 2 negative only (bottom .. 0); each at full strength */
+    P_FDR0,                                     /* the P37's faders, 4 banks x 4: P_FDR0 .. P_FDR0 + 7, two assignments each (a parameter number + 1, 0 = none; low byte, high byte) */
+    P_FDR7 = P_FDR0 + 7,
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))

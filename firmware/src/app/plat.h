@@ -16,11 +16,27 @@
 #define X0X_POOL __attribute__((section(".pool")))
 #endif
 
+#ifndef WT_P37
+#if BOARD_SMK37
+#define WT_P37 1                       /* the MKE-P37 / SMK-37: 8 knobs, 4 faders, wheels, 37 keys, 18 buttons */
+#else
+#define WT_P37 0
+#endif
+#endif
+
 /* panel controls, by printed label (Felucca's panel.c map turns these into matrix ids; Felucca
  * calls the second button SCL, the panel prints SEL) */
 enum { B_FX, B_SEL, B_ENV, B_LFO, B_EDIT, B_GLO, B_HOME, B_SAVE, B_ARP, B_SEQ, B_PLAY, B_REC,
-       B_OCTDN, B_OCTUP, NB };
-enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
+       B_OCTDN, B_OCTUP,
+#if WT_P37
+       B_SCALE, B_FBANK, B_PREV, B_NEXT,           /* the P37's other four: SCALE (the scale page), FADER BANK, < and > (KNOB BANK is B_SEL) */
+#endif
+       NB };
+enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4,
+#if WT_P37
+       EN_CUT, EN_RES,                             /* the P37's two more: the filter's cutoff and resonance */
+#endif
+       NE };
 
 #define NKEYS 27                       /* F3 .. G5 */
 
@@ -28,6 +44,14 @@ uint32_t plat_ms(void);
 uint32_t plat_buttons(void);           /* held: bit B_* */
 uint32_t plat_keys(void);              /* held: bit k = key k (0 = F3) */
 int32_t plat_enc(int role);            /* detents since the last call, + = clockwise; EN_* */
+#if WT_P37
+int plat_fader(int i);                 /* the P37's faders 0..3, 0..127 */
+int plat_key_vel(int i);               /* velocity 1..127 of the last press of note key i (0 = F3) */
+int32_t plat_extkey_take(void);        /* the outer keybed keys (C3..E3 and G#5..C6): key (0..36) << 8 | velocity, 0 = released; -1 none */
+int plat_wheel(int i);                 /* the wheels' raw readings 0..1023: 0 pitch, 1 mod */
+int plat_pedal(void);                  /* raw 0..1023 */
+int plat_pad_press(int pad);           /* pressure 0..127 of a hardware pad while it is held */
+#endif
 uint32_t plat_master(void);            /* MASTER pot, 0..4096 gain Q12 */
 int plat_battery(void);                /* 0..3 bars, 4 = powered by a USB host, -1 = not read yet */
 void plat_leds(uint32_t buttons, uint32_t keys);   /* lit: bit B_*, bit key */

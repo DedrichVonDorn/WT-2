@@ -259,7 +259,7 @@ static void safe_main(void)
 
 static void fm1_main(void)
 {
-    int32_t knob = 512 * 16;
+    int32_t knob __attribute__((unused)) = 512 * 16;
     uint32_t last_frame = 0, k;
     {
         uint32_t f = irq_save();
@@ -330,7 +330,11 @@ static void fm1_main(void)
     fm1_guard_lock_top();
     fm1_irq_enable_all();
     fm1_delay_ms(30);
+#if WT_P37
+    if ((fm1_in.buttons & FM1_OCT_BOTH) == FM1_OCT_BOTH)
+#else
     if ((fm1_in.buttons & 3u) == 3u)
+#endif
         panel_setup();                              /* OCT- + OCT+ held at power-on */
     STAGE("4 INTERRUPTS ON");
     fm1_delay_ms(300);
@@ -351,6 +355,7 @@ static void fm1_main(void)
             if (b > 0)
                 batt_raw = batt_raw ? batt_raw + (b - batt_raw) / 32 : b;
         }
+#if !WT_P37          /* (the P37's K1 turns the pages; its master level is the MASTER parameter, on a fader) */
         {
             int32_t a = fm1_adc_read(FM1_ADC_MASTER);
             if (a >= 0) {
@@ -360,6 +365,7 @@ static void fm1_main(void)
                 master_q12 = (k10 * k10) >> 8;           /* 0 .. ~4096 */
             }
         }
+#endif
         {   /* OCT- + OCT+ held 5 s: update mode (Felucca's, unchanged) */
             static uint32_t t0, shown;
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);

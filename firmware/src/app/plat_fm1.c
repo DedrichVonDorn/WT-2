@@ -19,9 +19,21 @@ int32_t plat_enc(int role)
 {
     if (role < 0 || role >= NE)
         return 0;
+#if WT_P37
+    if (role == EN_PRESET)
+        return 0;                                       /* (no knob for it: K2 is SOUNDS) */
+#endif
     return fm1_enc_take(panel.enc[role]) * panel.dir[role];
 }
 
+#if WT_P37
+int plat_fader(int i) { return fm1_in.fader[i & 3]; }
+int plat_key_vel(int i) { int v = fm1_in.key_vel[SMK_KEY_F3 + (uint32_t)i]; return v < 1 ? 100 : v; }
+int32_t plat_extkey_take(void) { return smk_extkey_take(); }
+int plat_wheel(int i) { return fm1_in.wheel[i & 1]; }
+int plat_pedal(void) { return fm1_in.pedal; }
+int plat_pad_press(int pad) { return fm1_in.pad_press[pad & 15]; }
+#endif
 static volatile uint32_t master_q12 = 2048;
 uint32_t plat_master(void) { return master_q12; }
 
@@ -42,7 +54,6 @@ int plat_battery(void)
  * show the 16 white keys (the steps; HOME: the patterns), lit bright and dim dim in the colour of the part on
  * screen (app/main_fm1.c smk_pads, after the frame). The keybed has no LEDs: what the FM-1 shows on its black
  * keys (tracks, slices, part mutes) is on the screen only. */
-static uint8_t smk_fbank;                           /* FADER BANK: 0 = A, 1 = B (main_fm1.c smk_faders); its LED */
 static uint32_t smk_keys_lit, smk_keys_dim;         /* the key picture of the last frame, for the pads */
 static void led_pos_init(void) {}
 void plat_glow(int on) { (void)on; }
@@ -55,7 +66,6 @@ void plat_leds(uint32_t buttons, uint32_t keys)
     for (i = 0; i < NB; i++)
         if ((buttons >> i) & 1u)
             nl[panel.btn[i]] = 1;
-    nl[SMK_BTN_FADER_BANK] = smk_fbank != 0;
     for (i = 0; i < SMK_NLED; i++)
         fm1_led[i] = nl[i];
     smk_keys_lit = keys;

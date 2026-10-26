@@ -104,6 +104,7 @@ static void params_init(void)
         pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
         pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
         pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
+        pd(P_LFO1_KEY, "LFO1_KEY", 0, 2, 0); pd(P_LFO2_KEY, "LFO2_KEY", 0, 2, 0);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -545,6 +546,10 @@ void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
     uint32_t best = 0xFFFFFFFFu;
     note = clampi(note, 0, 127);
     vel = clampi(vel, 1, 127);
+    {   int held = 0, l;                                         /* an LFO set to restart: at every note, or only when no note is sounding */
+        for (l = 0; l < WT_NVOICES; l++) if (s->v[l].active && s->v[l].gate) held = 1;
+        for (l = 0; l < 2; l++) { int k = s->p[P_LFO1_KEY + l]; if (k == 1 || (k == 2 && !held)) s->lfo_ph[l] = 0; }
+    }
     if (accent) vel += (127 - vel) * s->p[P_ACCENT] / 1000;      /* an accent lifts the velocity towards the top */
     if (mode != 0) {
         wt_voice_t *v = &s->v[0];

@@ -487,6 +487,7 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 | K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
 | K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
 | K3 | SYNC TO TEMPO |  |
+| K4 | RESTART |  |
 
 #### LFO 1 GOES TO
 
@@ -506,6 +507,7 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 | K1 | SHAPE | LFO shape: SINE, TRIANGLE, SAW, SQUARE, S&H, SMOOTH. |
 | K2 | RATE | LFO speed. On a pattern page: step length 1/16, 1/16T, 1/32 or 1/8T. On the arpeggiator page: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 of the tempo. |
 | K3 | SYNC TO TEMPO |  |
+| K4 | RESTART |  |
 
 #### LFO 2 GOES TO
 

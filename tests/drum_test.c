@@ -324,6 +324,27 @@ int main(void)
         for (k = 0; k < 4; k++) wt_synth_render(&S, w, 256);
         CHECK(S.lfo_val[0] > 0, "a synced LFO starts its cycle with the sequencer");
     }
+    /* 11b. LFO restart: free-running keeps its phase at a note, EVERY NOTE restarts it, FIRST NOTE only when nothing is held */
+    {
+        static int16_t w[2 * 256];
+        int pass, k;
+        for (pass = 0; pass < 3; pass++) {
+            fresh();
+            wt_synth_set_param(&S, P_LFO(0, 0), 2); wt_synth_set_param(&S, P_LFO(0, 1), 300);
+            wt_synth_set_param(&S, P_LFO1_KEY, pass);
+            for (k = 0; k < 20; k++) wt_synth_render(&S, w, 256);
+            wt_synth_note_on(&S, 60, 100);
+            wt_synth_render(&S, w, 16);
+            if (pass == 0) CHECK(S.lfo_ph[0] > 100000u, "a free-running LFO was restarted (phase %u)", (unsigned)S.lfo_ph[0]);
+            else CHECK(S.lfo_ph[0] < 4000000u, "LFO restart %d: the first note left the phase at %u", pass, (unsigned)S.lfo_ph[0]);
+            for (k = 0; k < 20; k++) wt_synth_render(&S, w, 256);
+            wt_synth_note_on(&S, 64, 100);                           /* a second note while the first is held */
+            wt_synth_render(&S, w, 16);
+            if (pass == 1) CHECK(S.lfo_ph[0] < 4000000u, "EVERY NOTE did not restart on the second note (%u)", (unsigned)S.lfo_ph[0]);
+            if (pass == 2) CHECK(S.lfo_ph[0] > 4000000u, "FIRST NOTE restarted on a held chord (%u)", (unsigned)S.lfo_ph[0]);
+            wt_synth_all_off(&S);
+        }
+    }
     /* 12. the clock's tempo stays sane through Start, Stop, Continue and a pause (a count that restarts must not give an absurd tempo) */
     {
         static int16_t w[2 * 256];

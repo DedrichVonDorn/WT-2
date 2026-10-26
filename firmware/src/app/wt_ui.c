@@ -585,7 +585,7 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
  *   02 LIST                       -> 02 nslots, then 11 name characters per slot (0 = empty)
  *   03 PUT offlo offhi cnt vals.. -> 03 status      (the patch is staged: off 0 starts it, the next off follows the last)
  *   05 COMMIT slot mode name[11]  -> 05 status      (mode 0 save to the slot, 1 play it now, 2 both)
- *   06 GET slot offlo offhi cnt   -> 06 status offlo offhi cnt vals..   (offsets are 14 bits: a byte holds 7)
+ *   06 GET slot offlo offhi cnt   (slot 127: the sound playing now) -> 06 status offlo offhi cnt vals..   (offsets are 14 bits: a byte holds 7)
  *   07 ERASE slot                 -> 07 status
  * status 0 ok, 1 empty slot, 2 incomplete, 3 out of order, 4 bad slot, 5 busy, 6 flash failed */
 static int16_t xstage[P_COUNT];
@@ -638,9 +638,10 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
         o[m++] = 5; o[m++] = (uint8_t)st; break; }
     case 6: {
         int slot = n > 4 ? q[1] : 255, off = n > 4 ? q[2] | (q[3] << 7) : 0, cnt = n > 4 ? q[4] : 0, k;
-        if (n < 5u || slot >= NUSER) st = 4;
-        else if (!uname[slot][0]) st = 1;
+        if (n < 5u || (slot >= NUSER && slot != 127)) st = 4;
+        else if (slot != 127 && !uname[slot][0]) st = 1;
         else if (off + cnt > P_COUNT || cnt > 64) st = 3;
+        else if (slot == 127) { for (k = 0; k < P_COUNT; k++) xtmp[k] = synth.p[k]; }            /* 127: the sound playing now, as the knobs have it */
         else if (user_read(slot, xtmp)) st = 6;
         o[m++] = 6; o[m++] = (uint8_t)st;
         if (!st) { o[m++] = (uint8_t)(off & 127); o[m++] = (uint8_t)(off >> 7); o[m++] = (uint8_t)cnt; for (k = 0; k < cnt; k++) { sx_wr16(o + m, xtmp[off + k]); m += 3; } }

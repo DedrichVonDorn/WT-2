@@ -845,6 +845,8 @@ int main(int argc, char **argv)
             }
         }
         CHECK(ok, "GET did not return what was stored");
+        rq[0] = 6; rq[1] = 127; rq[2] = 0; rq[3] = 0; rq[4] = 8; rl = wui_sysex(rq, 5, rp);
+        CHECK(rl == 4 + 2 + 3 + 24 + 1 && rp[5] == 0 && sx_rd16(rp + 9) == synth.p[0], "GET of the live sound (status %d)", rp[5]);
         rq[0] = 7; rq[1] = 4; rl = wui_sysex(rq, 2, rp);
         CHECK(rl == 7 && rp[5] == 0 && !uname[4][0], "ERASE (status %d, name '%s')", rp[5], uname[4]);
         rq[0] = 6; rq[1] = 4; rq[2] = 0; rq[3] = 0; rq[4] = 4; rl = wui_sysex(rq, 5, rp);

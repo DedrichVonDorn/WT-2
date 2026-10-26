@@ -105,6 +105,7 @@ static void params_init(void)
         pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
         pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
         pd(P_LFO1_KEY, "LFO1_KEY", 0, 2, 0); pd(P_LFO2_KEY, "LFO2_KEY", 0, 2, 0);
+        pd(P_LFO1_POL, "LFO1_POL", 0, 2, 0); pd(P_LFO2_POL, "LFO2_POL", 0, 2, 0);
     }
     for (i = 0; i < 8; i++) {
         mkname(nm, "MX", i + 1, "_SRC"); pd(P_MX(i, 0), nm, 0, S_COUNT - 1, 0);
@@ -664,6 +665,8 @@ static void lfo_block(wt_synth_t *s)
             int32_t a = (int32_t)(s->lfo_rnd[i][0] >> 17) * 2 - 32768, b = (int32_t)(s->lfo_rnd[i][1] >> 17) * 2 - 32768;
             out = a + (int32_t)(((int64_t)(b - a) * t) >> 16); }
         }
+        { int pol = s->p[P_LFO1_POL + i];                       /* positive only: the shape from 0 up to the top; negative only: from the bottom up to 0 */
+          if (pol == 1) out = (out + 32767) >> 1; else if (pol == 2) out = (out - 32767) >> 1; }
         s->lfo_val[i] = out;
     }
 }

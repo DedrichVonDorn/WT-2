@@ -497,6 +497,7 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 |---|---|---|
 | K1 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
 | K2 | AMOUNT | How far the warp mode is pushed. |
+| K3 | POLARITY |  |
 
 #### LFO 2
 
@@ -517,6 +518,7 @@ The waveform shown is this oscillator's own table at its WT POS (it moves with m
 |---|---|---|
 | K1 | GOES TO | Where this LFO / envelope sends its modulation (OSC A WT POS first). Chooses the destination in the matrix. |
 | K2 | AMOUNT | How far the warp mode is pushed. |
+| K3 | POLARITY |  |
 
 #### MOD 1
 

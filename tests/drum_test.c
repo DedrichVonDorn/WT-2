@@ -345,6 +345,20 @@ int main(void)
             wt_synth_all_off(&S);
         }
     }
+    /* 11c. LFO polarity: up and down swings both ways, up only never goes below 0, down only never above 0, all reach the full range */
+    {
+        static int16_t w[2 * 256];
+        int pass, k, lo, hi;
+        for (pass = 0; pass < 3; pass++) {
+            fresh();
+            wt_synth_set_param(&S, P_LFO(0, 0), 1); wt_synth_set_param(&S, P_LFO(0, 1), 700); wt_synth_set_param(&S, P_LFO1_POL, pass);
+            lo = 99999; hi = -99999;
+            for (k = 0; k < 200; k++) { wt_synth_render(&S, w, 256); if (S.lfo_val[0] < lo) lo = S.lfo_val[0]; if (S.lfo_val[0] > hi) hi = S.lfo_val[0]; }
+            if (pass == 0) CHECK(lo < -30000 && hi > 30000, "bipolar LFO range %d .. %d", lo, hi);
+            if (pass == 1) CHECK(lo >= 0 && hi > 30000, "positive-only LFO range %d .. %d", lo, hi);
+            if (pass == 2) CHECK(hi <= 0 && lo < -30000, "negative-only LFO range %d .. %d", lo, hi);
+        }
+    }
     /* 12. the clock's tempo stays sane through Start, Stop, Continue and a pause (a count that restarts must not give an absurd tempo) */
     {
         static int16_t w[2 * 256];

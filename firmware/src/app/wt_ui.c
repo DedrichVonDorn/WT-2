@@ -55,9 +55,9 @@ static const wpage_t PAGES[] = {
     {"ENV 2 GOES TO", B_ENV, K_DIALS, {"VP_MD2", "VP_MA2", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
     {"ENV 3 GOES TO", B_ENV, K_DIALS, {"VP_MD3", "VP_MA3", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
     {"LFO 1", B_LFO, K_DIALS, {"LFO1_SHAPE", "LFO1_RATE", "LFO1_SYNC", "LFO1_KEY"}, {"SHAPE", "RATE", "SYNC TO TEMPO", "RESTART"}},
-    {"LFO 1 GOES TO", B_LFO, K_DIALS, {"VP_MD0", "VP_MA0", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
+    {"LFO 1 GOES TO", B_LFO, K_DIALS, {"VP_MD0", "VP_MA0", "LFO1_POL", 0}, {"GOES TO", "AMOUNT", "POLARITY", 0}},
     {"LFO 2", B_LFO, K_DIALS, {"LFO2_SHAPE", "LFO2_RATE", "LFO2_SYNC", "LFO2_KEY"}, {"SHAPE", "RATE", "SYNC TO TEMPO", "RESTART"}},
-    {"LFO 2 GOES TO", B_LFO, K_DIALS, {"VP_MD1", "VP_MA1", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
+    {"LFO 2 GOES TO", B_LFO, K_DIALS, {"VP_MD1", "VP_MA1", "LFO2_POL", 0}, {"GOES TO", "AMOUNT", "POLARITY", 0}},
     {"MOD 1", B_LFO, K_DIALS, {"MX1_SRC", "MX1_DST", "MX1_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 2", B_LFO, K_DIALS, {"MX2_SRC", "MX2_DST", "MX2_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 3", B_LFO, K_DIALS, {"MX3_SRC", "MX3_DST", "MX3_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
@@ -200,6 +200,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_MIDI_DRCH || id == P_MIDI_OUTCH) return v ? 0 : "OFF";
     if (id == P_USB_AUDIO || id == P_CLK_SS) return E_ONOFF[v & 1];
     if (id == P_CLK_SRC) return E_CLK[v > 2 ? 2 : v];
+    if (id == P_LFO1_POL || id == P_LFO2_POL) { static const char *const LP[3] = {"UP + DOWN", "UP ONLY", "DOWN ONLY"}; return LP[v > 2 ? 2 : v]; }
     if (id == P_LFO1_KEY || id == P_LFO2_KEY) { static const char *const LK[3] = {"FREE", "EVERY NOTE", "FIRST NOTE"}; return LK[v > 2 ? 2 : v]; }
     if (id == P_LFO1_SYNC || id == P_LFO2_SYNC) return wt_lfo_div_names[v > 15 ? 15 : v];
     if (id == P_ROOT) return E_ROOT[v % 12];

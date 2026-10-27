@@ -50,6 +50,7 @@ int plat_key_vel(int i);               /* velocity 1..127 of the last press of n
 int32_t plat_extkey_take(void);        /* the outer keybed keys (C3..E3 and G#5..C6): key (0..36) << 8 | velocity, 0 = released; -1 none */
 int plat_wheel(int i);                 /* the wheels' raw readings 0..1023: 0 pitch, 1 mod */
 int plat_pedal(void);                  /* raw 0..1023 */
+uint32_t plat_pads(void);              /* the note keys (as plat_keys) that the pads are holding
 int plat_pad_press(int pad);           /* pressure 0..127 of a hardware pad while it is held */
 #endif
 uint32_t plat_master(void);            /* MASTER pot, 0..4096 gain Q12 */

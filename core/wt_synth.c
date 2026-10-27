@@ -95,7 +95,7 @@ static void params_init(void)
         pd(P_EQ_ON, "EQ_ON", 0, 1, 1); pd(P_EQ_LOW, "EQ_LOW", -120, 120, 0); pd(P_EQ_LOWF, "EQ_LOWF", 40, 400, 120);
         pd(P_EQ_MID, "EQ_MID", -120, 120, 0); pd(P_EQ_MIDF, "EQ_MIDF", 200, 8000, 1000); pd(P_EQ_Q, "EQ_Q", 3, 40, 10);
         pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", 2000, 12000, 6000);
-        pd(P_DR_KIT, "DR_KIT", 0, 1, 0); pd(P_DR_LEVEL, "DR_LEVEL", 0, 1000, 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_CORE2, "CORE2", 0, 1, 1);
+        pd(P_DR_KIT, "DR_KIT", 0, 1, 0); pd(P_DR_LEVEL, "DR_LEVEL", 0, 1000, 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", 0, 1000, 1000); pd(P_CORE2, "CORE2", 0, 1, 1);
         pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40); pd(P_DR_DIST, "DR_DIST", 0, 7, 0); pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
         pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127); pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
         pd(P_SC_AMT, "SC_AMT", 0, 1000, 0); pd(P_SC_REL, "SC_REL", 0, 1000, 450);

@@ -89,6 +89,8 @@ int plat_key_vel(int i) { (void)i; return 90; }
 int32_t plat_extkey_take(void) { return sim_extr < sim_extn ? sim_extq[sim_extr++ % 32] : -1; }
 int plat_wheel(int i) { return sim_wheel[i & 1]; }
 int plat_pedal(void) { return 0; }
+static uint32_t sim_pads;
+uint32_t plat_pads(void) { return sim_pads; }
 int plat_pad_press(int p) { (void)p; return 64; }
 #endif
 uint32_t plat_cpu_pct(void) { return 37; }
@@ -196,17 +198,31 @@ static void p37_tests(void)
     snap("p37_cutoff_readout");
     press(B_SCALE); CHECK(!strcmp(PAGES[wui.page].title, "SCALE"), "SCALE opens %s", PAGES[wui.page].title);
     CHECK((last_lit >> B_SCALE) & 1u, "the SCALE LED is not lit on the scale page");
-    sim_buttons |= 1u << B_SEL; frame(); sim_buttons = 0; frame();      /* KNOB BANK = the modulation mode (a tap latches it) */
-    CHECK(wui.sel_latched, "KNOB BANK did not start the modulation mode");
-    press(B_SEL); CHECK(!wui.sel_latched, "KNOB BANK again did not end it");
-    /* < and >: a bar of the grid on STEPS, else the pattern */
-    wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 32; frame();
-    press(B_NEXT); CHECK(wui.sp == 1, "> did not page the grid (%d)", wui.sp);
-    press(B_NEXT); CHECK(wui.sp == 1, "> went past the last bar (%d)", wui.sp);
-    press(B_PREV); CHECK(wui.sp == 0, "< did not page back (%d)", wui.sp);
-    wui.page = (int8_t)page_named("VOICE"); v = synth.seq.cur;
-    press(B_NEXT); drain(); frame();
-    CHECK((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) == (v + 1) % WT_NPAT, "> did not queue the next pattern");
+    wui.page = (int8_t)page_named("VOICE"); v = ui_p[P_MASTER];                /* KNOB BANK is the shift: held, K1 is the master volume (and does not turn the page) */
+    sim_buttons |= 1u << B_SEL; frame(); turn(EN_SELECT, -2); sim_buttons = 0; frame();
+    CHECK(ui_p[P_MASTER] < v && wui.page == (int8_t)page_named("VOICE"), "KNOB BANK + K1: master %d -> %d, page %d", v, ui_p[P_MASTER], wui.page);
+    CHECK(!wui.sel_latched && !wui.sel_down, "a KNOB BANK tap latched or stuck");
+    /* < jumps to OSC A, > to the drums; > held and a pad: that drum sound; the black keys play the synth on the drum pages */
+    wui.page = (int8_t)page_named("VOICE");
+    press(B_PREV); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "< opens %s", PAGES[wui.page].title);
+    press(B_NEXT); CHECK(!strcmp(PAGES[wui.page].title, "DRUMS"), "> opens %s", PAGES[wui.page].title);
+    sim_buttons |= 1u << B_NEXT; frame();
+    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 10) break;
+    sim_keys = sim_pads = 1u << i; frame(); sim_keys = sim_pads = 0; frame(); sim_buttons &= ~(1u << B_NEXT); frame();
+    CHECK(wui.dtrack == 2 && !strcmp(PAGES[wui.page].title, "DRUMS"), "> + top-row pad 3: track %d", wui.dtrack);
+    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 2) break;
+    sim_buttons |= 1u << B_NEXT; frame(); sim_keys = sim_pads = 1u << i; frame(); sim_keys = sim_pads = 0; frame(); sim_buttons &= ~(1u << B_NEXT); frame();
+    CHECK(wui.dtrack == 9 && !wui.dacc, "> + bottom-row pad 2: track %d", wui.dtrack);
+    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 0) break;
+    sim_buttons |= 1u << B_NEXT; frame(); sim_keys = sim_pads = 1u << i; frame(); sim_keys = sim_pads = 0; frame(); sim_buttons &= ~(1u << B_NEXT); frame();
+    CHECK(wui.dacc, "> + bottom-left pad did not select ACCENT");
+    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 4) break;
+    sim_keys = 1u << i; frame(); sim_keys = 0; frame();
+    CHECK(dpat()->st[wui.dtrack][4] == (100 | DS_ACCENT), "an accent-mode tap: step %d", dpat()->st[wui.dtrack][4]);
+    wui.dtrack = 2; wui.dacc = 0;
+    for (i = 0; i < NKEYS; i++) if (black_slot[i] == 5) break;
+    sim_keys = 1u << i; frame(); v = 0; for (i = 0; i < WT_NVOICES; i++) if (synth.v[i].active) v = 1; sim_keys = 0; frame();
+    CHECK(wui.dtrack == 2 && v, "a black key on the drum page changed the track (%d) or was silent", wui.dtrack);
     wui.page = (int8_t)page_named("P37 CONTROLS"); sim_fader[2] = 77; frame(); snap("p37_controls");
 }
 #endif

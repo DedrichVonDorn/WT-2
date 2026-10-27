@@ -32,6 +32,7 @@ int plat_key_vel(int i) { int v = fm1_in.key_vel[SMK_KEY_F3 + (uint32_t)i]; retu
 int32_t plat_extkey_take(void) { return smk_extkey_take(); }
 int plat_wheel(int i) { return fm1_in.wheel[i & 1]; }
 int plat_pedal(void) { return fm1_in.pedal; }
+uint32_t plat_pads(void) { return fm1_in.pnotes & ((1u << NKEYS) - 1u); }
 int plat_pad_press(int pad) { return fm1_in.pad_press[pad & 15]; }
 #endif
 static volatile uint32_t master_q12 = 2048;

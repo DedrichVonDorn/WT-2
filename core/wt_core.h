@@ -136,6 +136,7 @@ enum {
     P_LFO1_POL, P_LFO2_POL,                     /* an LFO's swing: 0 both ways, 1 positive only (0 .. top), 2 negative only (bottom .. 0); each at full strength */
     P_FDR0,                                     /* the P37's faders, 4 banks x 4: P_FDR0 .. P_FDR0 + 7, two assignments each (a parameter number + 1, 0 = none; low byte, high byte) */
     P_FDR7 = P_FDR0 + 7,
+    P_DR_ACCENT,                                /* how far an accented drum step lifts its hit towards full level, 0..1000 */
     P_COUNT
 };
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))

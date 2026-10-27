@@ -31,6 +31,7 @@ static const wpage_t PAGES[] = {
     {"MIXER", B_HOME, K_MIXER, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUM KIT", B_HOME, K_DIALS, {"DR_KIT", "DR_LEVEL", "DR_SEQ", "VP_DPAT"}, {"KIT", "LEVEL", "WITH PLAY", "PATTERN"}},
+    {"DRUM ACCENT", B_HOME, K_DIALS, {"DR_ACCENT", 0, 0, 0}, {"AMOUNT", 0, 0, 0}},
     {"DRUM LENGTH", B_HOME, K_DIALS, {"VP_LDBL", "VP_LHALF", "VP_LLOOP", 0}, {"DOUBLE", "HALVE", "LOOP BAR", 0}},
     {"DRUM REMOVE BARS", B_HOME, K_DIALS, {"VP_RFROM", "VP_RCNT", "VP_RGO", 0}, {"FROM BAR", "HOW MANY", "REMOVE", 0}},
     {"DRUM PATTERN", B_HOME, K_DIALS, {"VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR"}, {"LENGTH", "RATE", "SWING", "CLEAR"}},
@@ -145,7 +146,7 @@ static struct {
     uint8_t rfrom, rcnt, opf;                                                      /* the remove-bars settings; flashes of the edit dials (bit 0 double, 1 first half, 2 second half, 3 remove) */
     uint8_t gdens, grange, gspice, groll, dgstyle, dgdens, dgroll;     /* the generators' settings and the "rolled" flashes */
     int8_t navbtn; uint8_t nav_used; uint32_t nav_t;                  /* a page button being held: its keys jump to its pages */
-    uint8_t dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
+    uint8_t dacc, dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
     int8_t dheld;                               /* the drum step key held, -1 none */
     uint8_t dheld_used, dhits;
     uint8_t slot, what, armed, msg;             /* SAVE page: the slot (0..19), what to store, waiting for the second press, the last result (0 none, 1 saved, 2 erased, 3 failed) */
@@ -879,18 +880,18 @@ static void wui_knob(int k, int32_t d)
 static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
 
 /* hold a page button and press a white key: jump straight to one of its pages (the keys light, the screen lists them) */
-static const struct { int8_t btn; const char *name; const char *t[8]; } NAV[] = {
+static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = {
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
     {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
     {B_LFO, "LFO", {"LFO 1", "LFO 1 GOES TO", "LFO 2", "LFO 2 GOES TO", "MOD 1", 0, 0, 0}},
-    {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", "DRUM LENGTH", "DRUM REMOVE BARS"}},
+    {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", "DRUM ACCENT", "DRUM LENGTH", "DRUM REMOVE BARS"}},
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
 };
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
 static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
-static int nav_count(int ni) { int n = 0; while (n < 8 && NAV[ni].t[n]) n++; return n; }
+static int nav_count(int ni) { int n = 0; while (n < 9 && NAV[ni].t[n]) n++; return n; }
 static int title_page(const char *t)
 {
     int i;
@@ -1066,7 +1067,7 @@ static void dstep_press(int slot, uint32_t b)
     if (i >= WT_DSTEPS) return;
     st = &dpat()->st[wui.dtrack][i];
     wui.dheld = (int8_t)i; wui.dheld_used = 0;
-    if (b & (1u << B_ENV)) { *st = (uint8_t)(*st ? *st ^ DS_ACCENT : 100 | DS_ACCENT); wui.dheld_used = 1; }
+    if ((b & (1u << B_ENV)) || wui.dacc) { *st = (uint8_t)(*st ? *st ^ DS_ACCENT : 100 | DS_ACCENT); wui.dheld_used = 1; }
     else if (!*st) { *st = 100; wui.dheld_used = 1; }
     wui.dirty = 1;
 }
@@ -1078,7 +1079,7 @@ static void dstep_release(void)
 static void dsteps_knob(int k, int32_t d)       /* DRUMS page: K1 the track; with a step held K2 its velocity */
 {
     if (d > 1 || d < -1) d *= 2;
-    if (k == 0 && wui.dheld < 0) { int t = wui.dtrack + (int)d; wui.dtrack = (uint8_t)(t < 0 ? 0 : t >= WT_DTRACKS ? WT_DTRACKS - 1 : t); wui.dirty = 1; }
+    if (k == 0 && wui.dheld < 0) { int t = wui.dtrack + (int)d; wui.dacc = 0; wui.dtrack = (uint8_t)(t < 0 ? 0 : t >= WT_DTRACKS ? WT_DTRACKS - 1 : t); wui.dirty = 1; }
     else if (k == 1 && wui.dheld >= 0) {
         uint8_t *st = &dpat()->st[wui.dtrack][wui.dheld];
         int v = (*st & 127) + (int)d * 3;
@@ -1270,7 +1271,14 @@ static void wui_input(void)
                 if (wui.recst[i] || wui.rpk == (int)i) rec_release((int)i);
             }
             if (down && wui.navbtn >= 0 && white_slot[i] >= 0 && nav_index(wui.navbtn) >= 0) { nav_jump(white_slot[i]); continue; }       /* a page button held: this key is a shortcut to one of its pages */
+#if WT_P37
+            if (down && (b & (1u << B_NEXT)) && ((plat_pads() >> i) & 1u)) { { int s = white_slot[i], t = s >= 8 ? s - 8 : s >= 1 && s <= 3 ? s + 7 : -1;       /* the top row left to right: the drum sounds in the sequencer's order, then 9-11 on the bottom row after the ACCENT pad */
+                if (s == 0) { wui.dacc = 1; wui.dirty = 1; }
+                else if (t >= 0) { wui.dacc = 0; dpad(t); }
+                continue; } }    /* > held + pad: that drum sound (selected and sounded), or ACCENT: the steps tapped next take / lose the accent */
+#else
             if (dany && black_slot[i] >= 0) { if (down) dpad(black_slot[i]); continue; }              /* on the drum pages the black keys are the pads */
+#endif
             if (dpg && white_slot[i] >= 0) { if (down) dstep_press(white_slot[i], b); else if (wui.dheld == wui.dsp * 16 + white_slot[i]) dstep_release(); continue; }
             if (stepkeys && wui.held >= 0 && down && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) {
                 /* a step is held and another key goes down: that key's pitch is the step's note (it sounds, so you hear what you set) */
@@ -1326,7 +1334,9 @@ static void wui_input(void)
     if (edge & (1u << B_REC)) { rec_finish_pending(fm1_ms); wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1; }
     if (edge & (1u << B_SEL)) {
         if (wui.sel_latched) { wui.sel_latched = 0; wui.sel_down = 0; wui.sel_ignore = 1; }       /* a press while the mode stays on: it ends */
+#if !WT_P37                                     /* (on the P37 KNOB BANK is only a shift: no mode, no page) */
         else { wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms; }
+#endif
         wui.dirty = 1;
     }
     for (i = 0; i < (uint32_t)B_OCTDN; i++)
@@ -1339,7 +1349,9 @@ static void wui_input(void)
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
         if (wui.sel_ignore) wui.sel_ignore = 0;
+#if !WT_P37
         else if (!wui.sel_used && fm1_ms - wui.sel_t0 < 600u) wui.sel_latched = 1;
+#endif
         else wui.sel_down = 0;
         wui.dirty = 1;
     }
@@ -1363,13 +1375,8 @@ static void wui_input(void)
             }
         }
     } else if (wui.fb_used) wui.fb_used = 0;
-    if (edge & ((1u << B_PREV) | (1u << B_NEXT))) {                          /* < and >: a bar of the grid, else the pattern */
-        int dir = (edge & (1u << B_NEXT)) ? 1 : -1;
-        if (steps && wui.held < 0) { int maxp = (cur_pat()->len - 1) / 16, sp = wui.sp + dir; wui.sp = (uint8_t)(sp < 0 ? 0 : sp > maxp ? maxp : sp); }
-        else if (dpg && wui.dheld < 0) { int maxp = (dpat()->len - 1) / 16, sp = wui.dsp + dir; wui.dsp = (uint8_t)(sp < 0 ? 0 : sp > maxp ? maxp : sp); }
-        else if (dany) { int c = drums.next != 255 ? drums.next : drums.cur; wq_put(WC_DQUEUE, (uint8_t)((c + dir + WT_NDPAT) % WT_NDPAT), 0); wui.dsp = 0; }
-        else { int c = synth.seq.next != 255 ? synth.seq.next : synth.seq.cur; wq_put(WC_QUEUE, (uint8_t)((c + dir + WT_NPAT) % WT_NPAT), 0); wui.sp = 0; }
-        wui.dirty = 1;
+    if (edge & ((1u << B_PREV) | (1u << B_NEXT))) {                          /* < jumps to OSC A, > to the drum sequencer (with > held, a pad picks a drum sound) */
+        wui.page = (int8_t)title_page((edge & (1u << B_NEXT)) ? "DRUMS" : "OSC A"); wui.held = -1; wui.dheld = -1; wui.dirty = 1;
     }
     {   d = plat_enc(EN_CUT); if (d) param_bump(P_F_CUTOFF, d);
         d = plat_enc(EN_RES); if (d) param_bump(P_F_RESO, d);
@@ -1382,6 +1389,9 @@ static void wui_input(void)
         if (d) { if (steps && wui.held >= 0 && !wui.rec) step_knob((int)i, d); else wui_knob((int)i, d); }
     }
     d = plat_enc(EN_SELECT);
+#if WT_P37
+    if (d && (b & (1u << B_SEL))) { param_bump(P_MASTER, d); d = 0; }      /* KNOB BANK is the shift: with it, K1 is the master volume */
+#endif
     if (d) { wui.page = (int8_t)(((int)wui.page + (d > 0 ? 1 : NPAGE - 1)) % NPAGE); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
     d = plat_enc(EN_ALGO);
     if (d) {
@@ -1415,7 +1425,7 @@ static void wui_input(void)
     }
     wui_vsync();
     {   uint32_t lit = PAGES[wui.page].btn >= 0 ? 1u << PAGES[wui.page].btn : 0u;   /* the page's button is lit, and the keys held */
-        if (wui.sel_down) lit |= 1u << B_SEL;
+        if (wui.sel_down || wui.bprev & (1u << B_SEL)) lit |= 1u << B_SEL;
 #if WT_P37
         if (wui.fbank) lit |= 1u << B_FBANK;
         if (PAGES[wui.page].title[0] == 'S' && PAGES[wui.page].title[1] == 'C' && !PAGES[wui.page].title[5]) lit |= 1u << B_SCALE;
@@ -1691,7 +1701,7 @@ static void wui_dsteps(void)
     }
     if (pos >= wui.dsp * 16 && pos < wui.dsp * 16 + 16) cv_rect(30 + (pos - wui.dsp * 16) * 13, 42, 12, 2, C_MODB);
     str_cpy(b, E_KIT[kit], 6); cv_text(6, 192, &FONT_S, b, C_AMB);
-    cv_text(40, 192, &FONT_S, wt_drums_track_name(kit, wui.dtrack), C_HI);
+    cv_text(40, 192, &FONT_S, wui.dacc ? "ACCENT" : wt_drums_track_name(kit, wui.dtrack), wui.dacc ? C_AMB : C_HI);
     fmt_int(b, (drums.next != 255 ? drums.next : drums.cur) + 1); cv_text(76, 192, &FONT_S, "PAT", C_GRAY); cv_text(104, 192, &FONT_S, b, C_HI);
     cv_text(130, 192, &FONT_S, "LEN", C_GRAY); fmt_int(b, len); cv_text(158, 192, &FONT_S, b, C_HI);
     if (len > 16) { fmt_int(b, wui.dsp + 1); cv_text(184, 192, &FONT_S, "PG", C_GRAY); cv_text(204, 192, &FONT_S, b, C_HI); }
@@ -1700,6 +1710,7 @@ static void wui_dsteps(void)
         cv_text(6, 214, &FONT_XS, v ? "K2 VELOCITY  ENV ACCENT  SAVE CLEAR" : "RELEASE: OFF", C_GRAY);
         if (v) { fmt_int(b, v & 127); cv_text(190, 192, &FONT_S, b, C_HI); if (v & DS_ACCENT) cv_text(214, 192, &FONT_S, "ACC", C_HI); }
     } else if (q->llen) { fmt_int(b, wt_dpat_loop_bar(q)); cv_text(6, 214, &FONT_XS, "LOOPING BAR", C_AMB); cv_text(80, 214, &FONT_XS, b, C_HI); cv_text(96, 214, &FONT_XS, "(HOME > DRUM LENGTH)", C_GRAY); }
+    else if (wui.dacc) cv_text(6, 214, &FONT_XS, "ACCENT: TAP STEPS  > + A DRUM PAD ENDS", C_AMB);
     else cv_text(6, 214, &FONT_XS, wui.rec ? "REC: HIT THE PADS WHILE IT PLAYS" : "BLACK KEYS: PADS   WHITE KEYS: STEPS", C_GRAY);
 }
 

@@ -91,7 +91,8 @@ static void dev_add(wt_synth_t *s, wt_drums_t *D, int blk, int track, int v)    
     float vel;
     if (track == 0 && blk < 32) D->kickmask |= 1u << blk;                    /* the sidechain ducks for a muted kick too (a ghost kick) */
     if (D->nev >= 96 || !wt_track_audible(s, track)) return;          /* muted, or not the solo */
-    vel = (v & DS_ACCENT) ? 1.0f : (float)(v & 127) * (0.75f / 127.0f);
+    vel = (float)(v & 127) * (0.75f / 127.0f);
+    if (v & DS_ACCENT) vel += (1.0f - vel) * (float)s->p[P_DR_ACCENT] * 0.001f;
     D->ev[D->nev].blk = (uint8_t)blk; D->ev[D->nev].track = (uint8_t)track; D->ev[D->nev].vel = vel;
     D->nev++;
 }

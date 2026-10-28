@@ -22,7 +22,7 @@ void wt_drums_set(wt_drums_t *D, int kit, int track, int i, int v) { if (kit) dr
 void wt_drums_clear(wt_dpat_t *p)
 {
     int t, i;
-    for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) p->st[t][i] = 0;
+    for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) { p->st[t][i] = 0; dx_set(p, t, i, 0); }
     p->len = 16; p->rate = SR_16; p->swing = 50; p->lstart = p->llen = 0; p->rsv[0] = p->rsv[1] = p->rsv[2] = 0;
 }
 
@@ -34,7 +34,7 @@ void wt_drums_init(wt_drums_t *D)
     drum909_init(&D->d9);
     drum808_init(&D->d8);
     for (i = 0; i < WT_NDPAT; i++) wt_drums_clear(&D->pat[i]);
-    D->next = 255; D->pos = -1;
+    D->next = 255; D->pos = -1; D->rng = 2463534242u;
     /* pattern 1: a four-on-the-floor beat to hear the kits with */
     for (i = 0; i < 16; i += 4) D->pat[0].st[0][i] = 110 | DS_ACCENT * (i == 0);
     D->pat[0].st[1][4] = 100; D->pat[0].st[1][12] = 100 | DS_ACCENT;
@@ -86,13 +86,19 @@ void wt_drums_queue(wt_synth_t *s, int pat)
     if (!D->run) { D->cur = (uint8_t)pat; D->next = 255; } else D->next = (uint8_t)pat;
 }
 
-static void dev_add(wt_synth_t *s, wt_drums_t *D, int blk, int track, int v)       /* v: 1..127, + DS_ACCENT */
+static void dev_add(wt_synth_t *s, wt_drums_t *D, int blk, int track, int v, int soft)       /* v: 1..127, + DS_ACCENT; soft: the soft accent */
 {
     float vel;
     if (track == 0 && blk < 32) D->kickmask |= 1u << blk;                    /* the sidechain ducks for a muted kick too (a ghost kick) */
     if (D->nev >= 96 || !wt_track_audible(s, track)) return;          /* muted, or not the solo */
     vel = (float)(v & 127) * (0.75f / 127.0f);
-    if (v & DS_ACCENT) vel += (1.0f - vel) * (float)s->p[P_DR_ACCENT] * 0.001f;
+    if ((v & DS_ACCENT) || soft) {               /* an accent: the level it sets (fixed) or adds (relative), on a scale that reaches full at 127 */
+        int a = s->p[(v & DS_ACCENT) ? P_DR_ACCENT : P_DR_SOFT], n = a >= 128 ? a - 128 : (v & 127) + a;
+        float x;
+        n = n < 1 ? 1 : n > 127 ? 127 : n;
+        x = (float)n * (1.0f / 127.0f);
+        vel = x * (0.75f + 0.25f * x);
+    }
     D->ev[D->nev].blk = (uint8_t)blk; D->ev[D->nev].track = (uint8_t)track; D->ev[D->nev].vel = vel;
     D->nev++;
 }
@@ -102,7 +108,7 @@ static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
 {
     int b, i, t;
     D->nev = 0; D->kickmask = 0;
-    for (i = 0; i < D->nhit; i++) dev_add(s, D, 0, D->hit_t[i], D->hit_v[i]);
+    for (i = 0; i < D->nhit; i++) dev_add(s, D, 0, D->hit_t[i], D->hit_v[i], 0);
     D->nhit = 0;
     if (!D->run) return;
     for (b = 0; b < nblk; b++) {
@@ -127,7 +133,14 @@ static void drums_events(wt_synth_t *s, wt_drums_t *D, int nblk)
                 D->pos = (int16_t)pos;
             }
             for (t = 0; t < WT_DTRACKS; t++)
-                if (D->pos < WT_DSTEPS && p->st[t][D->pos]) dev_add(s, D, b, t, p->st[t][D->pos]);
+                if (D->pos < WT_DSTEPS && p->st[t][D->pos]) {
+                    int e = dx_get(p, t, D->pos), skip = e >> 1;
+                    if (skip) {                                          /* a probability: the dice */
+                        D->rng ^= D->rng << 13; D->rng ^= D->rng >> 17; D->rng ^= D->rng << 5;
+                        if ((int)(D->rng % 100u) < skip * 2) continue;
+                    }
+                    dev_add(s, D, b, t, p->st[t][D->pos], e & DX_SOFT);
+                }
             D->len_q8 = dstep_len_q8(s, p, D->n);
             D->n++;
         }
@@ -211,7 +224,7 @@ void wt_drums_generate(wt_synth_t *s, int pat, int style, int density)
     kit = s->p[P_DR_KIT] ? 1 : 0;
     ch = kit ? 10 : 7; oh = kit ? 9 : 8;                           /* closed / open hat: the tracks differ between the kits */
     len = p->len < 1 ? 16 : p->len > WT_DSTEPS ? WT_DSTEPS : p->len;
-    for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) p->st[t][i] = 0;
+    for (t = 0; t < WT_DTRACKS; t++) for (i = 0; i < WT_DSTEPS; i++) { p->st[t][i] = 0; dx_set(p, t, i, 0); }
     for (i = 0; i < len; i++) {
         int beat = i % 16;
         uint8_t vel = (uint8_t)(86 + DRND() % 30u);
@@ -238,8 +251,8 @@ void wt_drums_generate(wt_synth_t *s, int pat, int style, int density)
 }
 
 /* ---- editing a drum pattern: the same as the synth's (wt_seq.c) ---- */
-static void dp_clear_step(wt_dpat_t *p, int i) { int t; for (t = 0; t < WT_DTRACKS; t++) p->st[t][i] = 0; }
-static void dp_move(wt_dpat_t *p, int to, int from) { int t; for (t = 0; t < WT_DTRACKS; t++) p->st[t][to] = p->st[t][from]; }
+static void dp_clear_step(wt_dpat_t *p, int i) { int t; for (t = 0; t < WT_DTRACKS; t++) p->st[t][i] = 0, dx_set(p, t, i, 0); }
+static void dp_move(wt_dpat_t *p, int to, int from) { int t; for (t = 0; t < WT_DTRACKS; t++) { p->st[t][to] = p->st[t][from]; dx_set(p, t, to, dx_get(p, t, from)); } }
 
 int wt_dpat_double(wt_dpat_t *p)
 {

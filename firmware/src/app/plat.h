@@ -16,6 +16,10 @@
 #define X0X_POOL __attribute__((section(".pool")))
 #endif
 
+#ifndef WT_NODRUMS
+#define WT_NODRUMS 0                   /* 1: the WT2 build: no drums (VARIANT=wt2, tools/build.py): the second core renders voices */
+#endif
+
 #ifndef WT_P37
 #if BOARD_SMK37
 #define WT_P37 1                       /* the MKE-P37 / SMK-37: 8 knobs, 4 faders, wheels, 37 keys, 18 buttons */
@@ -50,7 +54,8 @@ int plat_key_vel(int i);               /* velocity 1..127 of the last press of n
 int32_t plat_extkey_take(void);        /* the outer keybed keys (C3..E3 and G#5..C6): key (0..36) << 8 | velocity, 0 = released; -1 none */
 int plat_wheel(int i);                 /* the wheels' raw readings 0..1023: 0 pitch, 1 mod */
 int plat_pedal(void);                  /* raw 0..1023 */
-uint32_t plat_pads(void);              /* the note keys (as plat_keys) that the pads are holding
+void plat_pad_leds(const uint8_t rgb[16][3]);   /* the 16 pad lights, top row first, left to right (0..255 each; 0 = off) */
+uint32_t plat_pads(void);              /* the note keys (as plat_keys) that the pads are holding */
 int plat_pad_press(int pad);           /* pressure 0..127 of a hardware pad while it is held */
 #endif
 uint32_t plat_master(void);            /* MASTER pot, 0..4096 gain Q12 */

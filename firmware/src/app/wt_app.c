@@ -110,8 +110,10 @@ static int wt_boot(void)
     for (i = 0; i < WT_NTABLES; i++)
         rc |= wt_table_build_levels(&wtab[i], NAME[i], frames[i], wt_fac_nint[i], wt_fac_nsrc[i], wt_fac_expand[i], 1, wtab_mem[i], WT_TAB_SAMPLES);
     wt_synth_init(&synth);
+#if !WT_NODRUMS
     wt_drums_init(&drums);
     wt_synth_set_drums(&synth, &drums);
+#endif
     for (i = 0; i < WT_NTABLES; i++) wt_synth_set_table(&synth, i, &wtab[i]);
     for (i = 0; i < 3; i++) {
         str_cpy(wsmp[i].name, LN[i], sizeof wsmp[i].name);

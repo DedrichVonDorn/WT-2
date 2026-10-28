@@ -24,6 +24,9 @@ echo "scene seq:"; ./build/device_core_test build/dev_ref_seq.wav pluck seq
 # the drums: every track of both kits, the drum sequencer's timing, one core = two cores, under the memory and undefined-behaviour checkers
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -Icore -o build/drum_test tests/drum_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
 ./build/drum_test
+# the drawn LFO shapes (WT2): the breakpoints' tables and the LFO reading them
+cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_LFOSHAPES=1 -Icore -o build/lfo_test tests/lfo_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
+./build/lfo_test
 # the device's screens and controls on the Mac, under the memory and undefined-behaviour checkers (needs build/gen/felucca_font.h: run ./build-fw.sh once)
 if [ -f build/gen/felucca_font.h ]; then
   mkdir -p build/ui
@@ -34,9 +37,13 @@ if [ -f build/gen/felucca_font.h ]; then
   cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_P37=1 -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
      -o build/ui_host_p37 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
   ./build/ui_host_p37 build/ui_p37
+  mkdir -p build/ui_w2
+  cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
+     -o build/ui_host_w2 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
+  ./build/ui_host_w2 build/ui_w2
 fi
 ./build-host.sh >/dev/null
-if command -v emcc >/dev/null 2>&1; then ./web/build.sh >/dev/null && node web/test_wasm.mjs; fi
+if command -v emcc >/dev/null 2>&1; then ./web/build.sh >/dev/null && node web/test_wasm.mjs && ./web/build-wt2.sh >/dev/null && node web/test_wasm2.mjs; fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="
   for N in 256 512; do

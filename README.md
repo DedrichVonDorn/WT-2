@@ -36,7 +36,11 @@ brew install emscripten                  # once
 ./web/build.sh                           # build/web/wt1.wasm and build/web/wt1.html (one self-contained page)
 node web/test_wasm.mjs                   # the wasm render against the native render
 open out/wt1-editor.html                 # or any copy of build/web/wt1.html; Chrome or Edge, click "Start audio"
+./web/build-wt2.sh                       # the separate WT-2 editor (drawn LFO shapes, chorus, vowel filter, no drums): build/web/wt2.html
+node web/test_wasm2.mjs                  # its checks
 ```
+
+WT-2 (the drumless FM-1 build) has its own manual, `docs/WT-2-FM1-manual.md`, and its own editor, `out/wt2-editor.html` (`open-editor-wt2.command`).
 
 The page runs the same core as the firmware (WebAssembly in an AudioWorklet at 44.1 kHz). The wasm render is **bit-identical** to the Mac
 build (0 LSB difference over a 1 s, 3-voice pad), so what you hear in the editor is what the device will play. It has:

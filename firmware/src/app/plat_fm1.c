@@ -32,6 +32,12 @@ int plat_key_vel(int i) { int v = fm1_in.key_vel[SMK_KEY_F3 + (uint32_t)i]; retu
 int32_t plat_extkey_take(void) { return smk_extkey_take(); }
 int plat_wheel(int i) { return fm1_in.wheel[i & 1]; }
 int plat_pedal(void) { return fm1_in.pedal; }
+void plat_pad_leds(const uint8_t rgb[16][3])
+{
+    int p;
+    for (p = 0; p < 16; p++) padled_set((uint32_t)p, rgb[p][0], rgb[p][1], rgb[p][2]);
+    padled_flush();
+}
 uint32_t plat_pads(void) { return fm1_in.pnotes & ((1u << NKEYS) - 1u); }
 int plat_pad_press(int pad) { return fm1_in.pad_press[pad & 15]; }
 #endif
@@ -162,6 +168,7 @@ int plat_cpu2_set(int on)
         fm1_cpu1_hold();
         return 0;
     }
+    fm1_power_init();                                   /* VDC14 1.50 V, SYSVDD 1.35 V (never lowered): both cores run reliably only above the boot loader's levels (hal/fm1_power.h) */
     {
         int locked = fm1_guard_top_locked();            /* at boot the top is not locked yet: leave it so */
         if (locked)

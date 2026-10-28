@@ -24,14 +24,32 @@
 #define KEYVEL(i) 100
 #endif
 
+/* WT2 on the FM-1: one button per place (SEL OSC A, EDIT OSC B, HOME FILTER, LFO and a fast double tap for MOD, ENV, ARP, FX, SEQ, GLOBAL, SAVE); SEL is no longer a mode */
+#define WT_W2 (WT_NODRUMS && !WT_P37)
+#if WT_W2
+#define BT_OSCA B_SEL
+#define BT_OSCB B_EDIT
+#define BT_FILT B_HOME
+#define BT_MOD  B_LFO                      /* reached by a fast double tap on LFO */
+#define BT_PERF B_GLO
+#define BT_ARP  B_ARP
+#else
+#define BT_OSCA B_EDIT
+#define BT_OSCB B_EDIT
+#define BT_FILT B_EDIT
+#define BT_MOD  B_LFO
+#define BT_PERF B_HOME
+#define BT_ARP  B_ARP
+#endif
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37 };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED };
 static const wpage_t PAGES[] = {
-    {"PERFORM", B_HOME, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
+    {"PERFORM", BT_PERF, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
+#if !WT_NODRUMS
     {"MIXER", B_HOME, K_MIXER, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUM KIT", B_HOME, K_DIALS, {"DR_KIT", "DR_LEVEL", "DR_SEQ", "VP_DPAT"}, {"KIT", "LEVEL", "WITH PLAY", "PATTERN"}},
-    {"DRUM ACCENT", B_HOME, K_DIALS, {"DR_ACCENT", 0, 0, 0}, {"AMOUNT", 0, 0, 0}},
+    {"DRUM ACCENT", B_HOME, K_DIALS, {"DR_ACCENT", "DR_SOFT", 0, 0}, {"LOUD ACCENT", "SOFT ACCENT", 0, 0}},
     {"DRUM LENGTH", B_HOME, K_DIALS, {"VP_LDBL", "VP_LHALF", "VP_LLOOP", 0}, {"DOUBLE", "HALVE", "LOOP BAR", 0}},
     {"DRUM REMOVE BARS", B_HOME, K_DIALS, {"VP_RFROM", "VP_RCNT", "VP_RGO", 0}, {"FROM BAR", "HOW MANY", "REMOVE", 0}},
     {"DRUM PATTERN", B_HOME, K_DIALS, {"VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR"}, {"LENGTH", "RATE", "SWING", "CLEAR"}},
@@ -40,20 +58,21 @@ static const wpage_t PAGES[] = {
     {"SOUND 2", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"SOUND 3", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"SOUND 4", B_HOME, K_DSOUND, {0, 0, 0, 0}, {0, 0, 0, 0}},
-    {"OSC A", B_EDIT, K_OSC_A, {"A_WTPOS", "A_DETUNE", "A_UNI", "A_LEVEL"}, {"WT POS", "DETUNE", "UNISON", "LEVEL"}},
-    {"A WARP", B_EDIT, K_OSC_A, {"A_WARPMODE", "A_WARP", "A_FM", "A_PD"}, {"WARP", "AMOUNT", "FM FROM B", "PD FROM B"}},
-    {"A TABLE", B_EDIT, K_OSC_A, {"A_TABLE", "A_TABLE2", "A_MORPH", "A_PHASE"}, {"TABLE", "MORPH TO", "MORPH", "PHASE"}},
-    {"A TUNE", B_EDIT, K_OSC_A, {"A_OCT", "A_SEMI", "A_FINE", "A_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
-    {"FILTER", B_EDIT, K_DIALS, {"F_TYPE", "F_CUTOFF", "F_RESO", "F_DRIVE"}, {"TYPE", "CUTOFF", "RESONANCE", "DRIVE"}},
-    {"FILTER 2", B_EDIT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
-    {"OSC B", B_EDIT, K_OSC_B, {"B_ON", "B_WTPOS", "B_UNI", "B_LEVEL"}, {"OSC B", "WT POS", "UNISON", "LEVEL"}},
-    {"B WARP", B_EDIT, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
-    {"B TABLE", B_EDIT, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_DETUNE"}, {"TABLE", "MORPH TO", "MORPH", "DETUNE"}},
-    {"B TUNE", B_EDIT, K_OSC_B, {"B_OCT", "B_SEMI", "B_FINE", "B_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
-    {"SUB", B_EDIT, K_DIALS, {"SUB_ON", "SUB_WAVE", "SUB_PW", "SUB_LEVEL"}, {"ON", "WAVE", "PULSE W", "LEVEL"}},
-    {"SUB 2", B_EDIT, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
-    {"NOISE", B_EDIT, K_DIALS, {"NOI_ON", "NOI_TYPE", "NOI_LEVEL", "NOI_STEREO"}, {"ON", "COLOUR", "LEVEL", "STEREO"}},
-    {"NOISE 2", B_EDIT, K_DIALS, {"NOI_FILTER", "NOI_PAN", "NOI_SMP", "NOI_SMP_LEVEL"}, {"FILTER", "PAN", "SAMPLE", "SMP LEVEL"}},
+#endif
+    {"OSC A", BT_OSCA, K_OSC_A, {"A_WTPOS", "A_DETUNE", "A_UNI", "A_LEVEL"}, {"WT POS", "DETUNE", "UNISON", "LEVEL"}},
+    {"A WARP", BT_OSCA, K_OSC_A, {"A_WARPMODE", "A_WARP", "A_FM", "A_PD"}, {"WARP", "AMOUNT", "FM FROM B", "PD FROM B"}},
+    {"A TABLE", BT_OSCA, K_OSC_A, {"A_TABLE", "A_TABLE2", "A_MORPH", "A_PHASE"}, {"TABLE", "MORPH TO", "MORPH", "PHASE"}},
+    {"A TUNE", BT_OSCA, K_OSC_A, {"A_OCT", "A_SEMI", "A_FINE", "A_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
+    {"FILTER", BT_FILT, K_DIALS, {"F_TYPE", "F_CUTOFF", "F_RESO", "F_DRIVE"}, {"TYPE", "CUTOFF", "RESONANCE", "DRIVE"}},
+    {"FILTER 2", BT_FILT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
+    {"OSC B", BT_OSCB, K_OSC_B, {"B_ON", "B_WTPOS", "B_UNI", "B_LEVEL"}, {"OSC B", "WT POS", "UNISON", "LEVEL"}},
+    {"B WARP", BT_OSCB, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
+    {"B TABLE", BT_OSCB, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_DETUNE"}, {"TABLE", "MORPH TO", "MORPH", "DETUNE"}},
+    {"B TUNE", BT_OSCB, K_OSC_B, {"B_OCT", "B_SEMI", "B_FINE", "B_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
+    {"SUB", BT_FILT, K_DIALS, {"SUB_ON", "SUB_WAVE", "SUB_PW", "SUB_LEVEL"}, {"ON", "WAVE", "PULSE W", "LEVEL"}},
+    {"SUB 2", BT_FILT, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
+    {"NOISE", BT_FILT, K_DIALS, {"NOI_ON", "NOI_TYPE", "NOI_LEVEL", "NOI_STEREO"}, {"ON", "COLOUR", "LEVEL", "STEREO"}},
+    {"NOISE 2", BT_FILT, K_DIALS, {"NOI_FILTER", "NOI_PAN", "NOI_SMP", "NOI_SMP_LEVEL"}, {"FILTER", "PAN", "SAMPLE", "SMP LEVEL"}},
     {"AMP ENV", B_ENV, K_DIALS, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"AMP ENV 2", B_ENV, K_DIALS, {"AMP_DLY", "AMP_HLD", 0, 0}, {"DELAY", "HOLD", 0, 0}},
     {"ENV 2", B_ENV, K_DIALS, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
@@ -64,14 +83,18 @@ static const wpage_t PAGES[] = {
     {"LFO 1 GOES TO", B_LFO, K_DIALS, {"VP_MD0", "VP_MA0", "LFO1_POL", 0}, {"GOES TO", "AMOUNT", "POLARITY", 0}},
     {"LFO 2", B_LFO, K_DIALS, {"LFO2_SHAPE", "LFO2_RATE", "LFO2_SYNC", "LFO2_KEY"}, {"SHAPE", "RATE", "SYNC TO TEMPO", "RESTART"}},
     {"LFO 2 GOES TO", B_LFO, K_DIALS, {"VP_MD1", "VP_MA1", "LFO2_POL", 0}, {"GOES TO", "AMOUNT", "POLARITY", 0}},
-    {"MOD 1", B_LFO, K_DIALS, {"MX1_SRC", "MX1_DST", "MX1_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 2", B_LFO, K_DIALS, {"MX2_SRC", "MX2_DST", "MX2_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 3", B_LFO, K_DIALS, {"MX3_SRC", "MX3_DST", "MX3_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 4", B_LFO, K_DIALS, {"MX4_SRC", "MX4_DST", "MX4_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 5", B_LFO, K_DIALS, {"MX5_SRC", "MX5_DST", "MX5_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 6", B_LFO, K_DIALS, {"MX6_SRC", "MX6_DST", "MX6_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 7", B_LFO, K_DIALS, {"MX7_SRC", "MX7_DST", "MX7_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
-    {"MOD 8", B_LFO, K_DIALS, {"MX8_SRC", "MX8_DST", "MX8_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+#if WT_LFOSHAPES
+    {"SHAPE DRAW", B_LFO, K_LFOED, {0, 0, 0, 0}, {"SHAPE", "POINT", "HEIGHT", "TIME"}},
+    {"SHAPE CURVE", B_LFO, K_LFOED, {0, 0, 0, 0}, {"SHAPE", "POINT", "CURVE", 0}},
+#endif
+    {"MOD 1", BT_MOD, K_DIALS, {"MX1_SRC", "MX1_DST", "MX1_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 2", BT_MOD, K_DIALS, {"MX2_SRC", "MX2_DST", "MX2_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 3", BT_MOD, K_DIALS, {"MX3_SRC", "MX3_DST", "MX3_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 4", BT_MOD, K_DIALS, {"MX4_SRC", "MX4_DST", "MX4_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 5", BT_MOD, K_DIALS, {"MX5_SRC", "MX5_DST", "MX5_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 6", BT_MOD, K_DIALS, {"MX6_SRC", "MX6_DST", "MX6_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 7", BT_MOD, K_DIALS, {"MX7_SRC", "MX7_DST", "MX7_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+    {"MOD 8", BT_MOD, K_DIALS, {"MX8_SRC", "MX8_DST", "MX8_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"STEPS", B_SEQ, K_STEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"PATTERN", B_SEQ, K_DIALS, {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR"}, {"LENGTH", "RATE", "SWING", "DIRECTION"}},
     {"GENERATE", B_SEQ, K_DIALS, {"VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL"}, {"DENSITY", "RANGE", "SPICE", "ROLL"}},
@@ -80,10 +103,19 @@ static const wpage_t PAGES[] = {
     {"PATTERN 2", B_SEQ, K_DIALS, {"VP_PAT", "VP_TRANS", "VP_CLEAR", 0}, {"PATTERN", "TRANSPOSE", "CLEAR", 0}},
     {"PLAY SETUP", B_SEQ, K_DIALS, {"BPM", "ACCENT", "SLIDE", 0}, {"TEMPO", "ACCENT", "SLIDE TIME", 0}},
     {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", "VP_NPOS", "VP_NCH"}, {"SLOT", "WHAT", "PLACE", "LETTER"}},
+#if !WT_W2
     {"MASTER FX", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"DISTORT", "DRIVE", "COMPRESS", "OUTPUT"}},
+#endif
     {"SYNTH FX", B_FX, K_DIALS, {"SYN_DIST", "SYN_DRIVE", "DL_SEND", "RV_SEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
+#if !WT_NODRUMS
     {"SIDECHAIN", B_FX, K_DIALS, {"SC_AMT", "SC_REL", 0, 0}, {"DUCK", "RECOVER", 0, 0}},
+#endif
+#if !WT_NODRUMS
     {"DRUM FX", B_FX, K_DIALS, {"DR_DIST", "DR_DRIVE", "DR_DLSEND", "DR_RVSEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
+#endif
+#if WT_LFOSHAPES
+    {"CHORUS", B_FX, K_DIALS, {"CH_MIX", "CH_RATE", "CH_DEPTH", 0}, {"MIX", "RATE", "DEPTH", 0}},
+#endif
     {"DELAY", B_FX, K_DIALS, {"DL_SEND", "DL_TIME", "DL_FDBK", "BPM"}, {"SYNTH SEND", "TIME", "FEEDBACK", "TEMPO"}},
     {"DELAY 2", B_FX, K_DIALS, {"DL_TONE", "DL_LEVEL", "DL_HPF", "DL_TYPE"}, {"TONE", "RETURN", "HI-PASS", "TYPE"}},
     {"TAPE", B_FX, K_DIALS, {"DL_WEAR", "DL_PING", 0, 0}, {"WEAR", "PING-PONG", 0, 0}},
@@ -91,8 +123,8 @@ static const wpage_t PAGES[] = {
     {"REVERB 2", B_FX, K_DIALS, {"RV_HPF", 0, 0, 0}, {"HI-PASS", 0, 0, 0}},
     {"EQ", B_FX, K_DIALS, {"EQ_LOW", "EQ_MID", "EQ_HIGH", "EQ_ON"}, {"LOW", "MID", "HIGH", "EQ"}},
     {"EQ 2", B_FX, K_DIALS, {"EQ_LOWF", "EQ_MIDF", "EQ_Q", "EQ_HIGHF"}, {"LOW FREQ", "MID FREQ", "MID Q", "HIGH FREQ"}},
-    {"ARP", B_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
-    {"ARP 2", B_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
+    {"ARP", BT_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
+    {"ARP 2", BT_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
     {"SCALE", B_GLO, K_DIALS, {"SCALE", "ROOT", "SCALE_SEQ", 0}, {"SCALE", "ROOT", "HOLD SEQ TO IT", 0}},
     {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_DRCH", "MIDI_OUTCH", "USB_AUDIO"}, {"IN CHANNEL", "DRUM CHANNEL", "OUT CHANNEL", "USB AUDIO"}},
@@ -146,7 +178,7 @@ static struct {
     uint8_t rfrom, rcnt, opf;                                                      /* the remove-bars settings; flashes of the edit dials (bit 0 double, 1 first half, 2 second half, 3 remove) */
     uint8_t gdens, grange, gspice, groll, dgstyle, dgdens, dgroll;     /* the generators' settings and the "rolled" flashes */
     int8_t navbtn; uint8_t nav_used; uint32_t nav_t;                  /* a page button being held: its keys jump to its pages */
-    uint8_t dacc, dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
+    uint8_t dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
     int8_t dheld;                               /* the drum step key held, -1 none */
     uint8_t dheld_used, dhits;
     uint8_t slot, what, armed, msg;             /* SAVE page: the slot (0..19), what to store, waiting for the second press, the last result (0 none, 1 saved, 2 erased, 3 failed) */
@@ -159,7 +191,7 @@ static struct {
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
     uint8_t recst[NKEYS];                       /* REC live: the step a key wrote (+1), and when */
-    uint32_t rec8[NKEYS], rt0, play_t;
+    uint32_t rec8[NKEYS], rt0, play_t, lfo_t;
     int8_t rpk; uint8_t ri;                     /* REC step by step: the key held and the step it wrote */
 #if WT_P37
     uint8_t fbank, fb_down, fb_used, fpend;     /* the fader bank 0..3; FADER BANK held / a knob went to the assignment meanwhile; faders waiting to catch their value (bit each) */
@@ -168,6 +200,10 @@ static struct {
     uint8_t flast[4], extnote[37], wcal;        /* the faders' last readings; the outer keys' notes; wheel calibration frames */
     int16_t wrest[2], whi[2], wlo[2], bend_sent, mod_sent;      /* the wheels: rest reading, the extremes seen, what was sent */
     uint8_t lastbtn, lastvel;                   /* the last button / key velocity (the P37 CONTROLS page) */
+    uint16_t pdown;                             /* the pads held (bit per pad, top row first) */
+    uint8_t pmode, ntap, nextused, pheld_used, psave_st, psave_ex, pstep, pflash_g, plit_v[16];     /* pads: 0 play the sounds / 1 step entry; > taps counted; the pad held in entry mode and its step / what the step was before the tap; the flash colour */
+    int8_t pheld, pl_pad, pl_step;              /* the pad held (-1 none); the last tapped pad and its step (for the double tap) */
+    uint32_t pk_prev, ntap_t, pl_t, pflash_t, plit_t[16];     /* pads held a frame ago; when > was tapped; when the pad was tapped; when the mode flash began; when each pad was struck */
 #endif
 } wui;
 static int8_t dmir[2][WT_DTRACKS][12];            /* the drum pots as the screen knows them (the engines are only written through the queue) */
@@ -178,15 +214,24 @@ static int8_t white_slot[NKEYS], black_slot[NKEYS];      /* a key's step in the 
 static const char *const E_TABLES[3] = {"BASIC SHP", "FOLD-SINE", "ODD-EVEN"};
 static const char *const E_SUBW[4] = {"SINE", "TRIANGLE", "SQUARE", "PULSE"};
 static const char *const E_NOISE[5] = {"WHITE", "PINK", "BROWN", "GEIGER", "OFF"};
-static const char *const E_FILT[6] = {"OFF", "LP12", "LP24", "HP12", "BP12", "NOTCH"};
-static const char *const E_VMODE[3] = {"POLY", "MONO", "LEGATO"};
+static const char *const E_FILT[7] = {"OFF", "LP12", "LP24", "HP12", "BP12", "NOTCH", "VOWEL"};
+static const char *const E_VMODE[9] = {"POLY", "MONO", "LEGATO", "POLY 2", "POLY 3", "POLY 4", "POLY 5", "POLY 6", "POLY 7"};
 static const char *const E_ONOFF[2] = {"OFF", "ON"};
 static const char *const E_SMP[5] = {"NONE", "CRACKLE", "AIR", "RUMBLE", "(EMPTY)"};
+#if WT_LFOSHAPES
+#define LFO_NAME(v) ((v) < 7 ? E_LFO[(v)] : wt_lfoshape_name((v) - 7))
+#else
+#define LFO_NAME(v) E_LFO[(v) % 7]
+#endif
 static const char *const E_LFO[7] = {"SINE", "TRIANGLE", "SAW UP", "SQUARE", "S&H", "SMOOTH", "SAW DOWN"};
 static const char *const E_WARP[4] = {"OFF", "BEND", "SYNC", "MIRROR"};
 
 static const char *const E_CPU[3] = {"FULL", "AUTO", "SAVE"};
+#if WT_NODRUMS
+static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "SETUP+SHAPES", "ALL", "ERASE"};
+#else
 static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "DRUMS+SETUP", "ALL", "ERASE"};
+#endif
 /* BASIC SHAPES' 9 stored frames (the table sweeps smoothly between them; WT POS 0-100 % passes frame i at i / 8) */
 static const char *const SHAPE_NAME[9] = {"TRIANGLE", "SAW", "SQUARE", "SINE", "PULSE 37", "PULSE 25", "PULSE 17", "PULSE 10", "PULSE 5"};
 static const char *const E_DGS[3] = {"FOUR FLOOR", "BREAK", "RANDOM"};
@@ -235,10 +280,10 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_ARP_ON || id == P_ARP_LATCH || id == P_EQ_ON || id == P_SCALE_SEQ) return E_ONOFF[v & 1];
     if (id == P_SUB_WAVE) return E_SUBW[v & 3];
     if (id == P_NOI_TYPE) return E_NOISE[v > 4 ? 4 : v];
-    if (id == P_F_TYPE) return E_FILT[v % 6];
-    if (id == P_VOICEMODE) return E_VMODE[v % 3];
+    if (id == P_F_TYPE) return E_FILT[v < 0 ? 0 : v > 6 ? 6 : v];
+    if (id == P_VOICEMODE) return E_VMODE[v < 0 ? 0 : v > 8 ? 8 : v];
     if (id == P_NOI_SMP) return E_SMP[v > 4 ? 4 : v];
-    if (id == P_LFO(0, 0) || id == P_LFO(1, 0)) return E_LFO[v % 7];
+    if (id == P_LFO(0, 0) || id == P_LFO(1, 0)) return LFO_NAME(v < 0 ? 0 : v);
     if (id == P_OSC(0, O_WARPMODE) || id == P_OSC(1, O_WARPMODE)) return E_WARP[v & 3];
     if (id == P_OSC(0, O_ON) || id == P_OSC(1, O_ON) || id == P_SUB_ON || id == P_NOI_ON || id == P_FX0 + FX_DL_PING) return E_ONOFF[v & 1];
     if (id == P_FX0 + FX_DIST) return wt_fx_dist_names[v & 7];
@@ -260,8 +305,25 @@ static void fmt_pct(char *b, int v)
 
 static void wui_value(char *b, int id, int v)   /* the value as the screen shows it (b: 16 bytes) */
 {
+    if (id == P_DR_ACCENT || id == P_DR_SOFT) {  /* an accent: a velocity it sets (FIX 100) or adds (+50 / -50) */
+        int n = 0;
+        if (v >= 128) { str_cpy(b, "FIX ", 15); fmt_int(b + 4, v - 128); }
+        else { if (v > 0) b[n++] = '+'; fmt_int(b + n, v); }
+        return;
+    }
     const char *s = wui_enum(id, v);
     if (s) { str_cpy(b, s, 15); return; }
+#if WT_LFOSHAPES
+    if (id == P_CH_MIX || id == P_CH_DEPTH) { fmt_pct(b, v / 10); return; }
+    if (id == P_CH_RATE) { int hz10 = 1 + v * 39 / 1000; fmt_int(b, hz10 / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + hz10 % 10); b[n++] = 'H'; b[n++] = 'z'; b[n] = 0; } return; }
+#endif
+    if (id == P_F_CUTOFF && ui_p[P_F_TYPE] == 6) {                        /* a vowel filter: the cutoff is where it is between A E I O U */
+        int pos = v * 1024 / 1350, sg = pos >> 8, n;
+        if (sg > 3) sg = 3;
+        b[0] = "AEIOU"[sg]; b[1] = '>'; b[2] = "AEIOU"[sg + 1]; b[3] = ' ';
+        fmt_int(b + 4, (pos - sg * 256) * 100 / 256); n = (int)str_len(b); b[n++] = '%'; b[n] = 0;
+        return;
+    }
     if (id == P_EQ_LOW || id == P_EQ_MID || id == P_EQ_HIGH) {           /* dB with one decimal */
         int a = v < 0 ? -v : v, n = 0;
         if (v < 0) b[n++] = '-'; else if (v > 0) b[n++] = '+';
@@ -481,16 +543,61 @@ static int pat_load(void)                       /* the saved patterns into the s
 #define WTD_MAGIC 0x31445457u                   /* "WTD1" */
 static const uint8_t SETUP_ID[] = {P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
 #define NSETUP ((int)sizeof SETUP_ID)
+#if WT_LFOSHAPES
+/* (the editor's state, first) */
+static wt_lfoshape_t ushp[WT_NUSHAPE];
+static uint8_t ed_slot, ed_pt;
+static int on_lfoed(void) { return PAGES[wui.page].kind == K_LFOED; }
+static int ed_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+#define LFS_MAGIC 0x31534C46u                   /* "FLS1": 8 fixed records (n, x[16], y[16], c[16]) at the very end of the setup object */
+#define LFS_BYTES (4 + WT_NUSHAPE * (1 + 3 * WT_SHP_PTS))
+#define LFS_RESERVE LFS_BYTES
+static void lfs_init(void) { int k; for (k = 0; k < WT_NUSHAPE; k++) { wt_lfoshape_default(k, &ushp[k]); wt_synth_set_shape(&synth, k, &ushp[k]); } }
+static uint8_t *lfs_put(uint8_t *q)
+{
+    int k, i;
+    q[0] = 'F'; q[1] = 'L'; q[2] = 'S'; q[3] = '1'; q += 4;
+    for (k = 0; k < WT_NUSHAPE; k++) {
+        *q++ = ushp[k].n;
+        for (i = 0; i < WT_SHP_PTS; i++) *q++ = ushp[k].x[i];
+        for (i = 0; i < WT_SHP_PTS; i++) *q++ = (uint8_t)ushp[k].y[i];
+        for (i = 0; i < WT_SHP_PTS; i++) *q++ = (uint8_t)ushp[k].c[i];
+    }
+    return q;
+}
+static int lfs_load(void)
+{
+    int got = plat_store_load(OBJ_SET, sbuf, sizeof sbuf), k, i;
+    const uint8_t *q;
+    if (got < LFS_BYTES + (int)sizeof(st_head_t)) return 0;
+    q = sbuf + got - LFS_BYTES;
+    if (q[0] != 'F' || q[1] != 'L' || q[2] != 'S' || q[3] != '1') return 0;
+    q += 4;
+    for (k = 0; k < WT_NUSHAPE; k++) {
+        wt_lfoshape_t *sh = &ushp[k];
+        sh->n = (uint8_t)ed_clamp(q[0], 2, WT_SHP_PTS); q++;
+        for (i = 0; i < WT_SHP_PTS; i++) sh->x[i] = *q++;
+        for (i = 0; i < WT_SHP_PTS; i++) sh->y[i] = (int8_t)ed_clamp((int8_t)*q++, -127, 127);
+        for (i = 0; i < WT_SHP_PTS; i++) sh->c[i] = (int8_t)ed_clamp((int8_t)*q++, -100, 100);
+        for (i = 1; i < sh->n; i++) if (sh->x[i] < sh->x[i - 1]) sh->x[i] = sh->x[i - 1];
+        wt_synth_set_shape(&synth, k, sh);
+    }
+    return 1;
+}
+#else
+#define LFS_RESERVE 0
+#endif
 static int dr_npots(void) { int n = 0, k, t; for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) n += wt_drums_nparams(k, t); return n; }
 /* the drums: the kits' pots, the setup, then each pattern as its non-empty hits only (a 64-step pattern is 704 bytes dense, most of it zeros) */
 #define WTD2_MAGIC 0x32445457u                  /* "WTD2" */
+#define WTD3_MAGIC 0x33445457u                  /* "WTD3": as WTD2, and each hit also carries its extras (soft accent, probability) */
 static int drums_save(void)
 {
     st_head_t *h = (st_head_t *)sbuf;
-    uint8_t *q = sbuf + sizeof *h, *end = sbuf + PLAT_STORE_MAX;
+    uint8_t *q = sbuf + sizeof *h, *end = sbuf + PLAT_STORE_MAX - LFS_RESERVE;
     int k, t, i, n, pi;
-    if (sizeof *h + (uint32_t)dr_npots() + NSETUP + WT_NDPAT * 8u > PLAT_STORE_MAX) return -1;
-    h->magic = WTD2_MAGIC; h->nparams = (uint16_t)dr_npots(); h->n = WT_NDPAT;
+    if (sizeof *h + (uint32_t)dr_npots() + NSETUP + WT_NDPAT * 8u + LFS_RESERVE > PLAT_STORE_MAX) return -1;
+    h->magic = WTD3_MAGIC; h->nparams = (uint16_t)dr_npots(); h->n = WT_NDPAT;
     for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) *q++ = (uint8_t)dmir[k][t][i]; }
     for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];                              /* the setup: MIDI channels, USB audio, scale, clock */
     for (pi = 0; pi < WT_NDPAT; pi++) {
@@ -503,11 +610,14 @@ static int drums_save(void)
         for (t = 0; t < WT_DTRACKS; t++)
             for (i = 0; i < WT_DSTEPS; i++)
                 if (pp->st[t][i]) {
-                    if (q + 3 > end) return -2;                                                 /* too many hits for one store object */
-                    *q++ = (uint8_t)t; *q++ = (uint8_t)i; *q++ = pp->st[t][i]; nh++;
+                    if (q + 4 > end) return -2;                                                 /* too many hits for one store object */
+                    *q++ = (uint8_t)t; *q++ = (uint8_t)i; *q++ = pp->st[t][i]; *q++ = (uint8_t)dx_get(pp, t, i); nh++;
                 }
         cnt[0] = (uint8_t)nh; cnt[1] = (uint8_t)(nh >> 8);
     }
+#if WT_LFOSHAPES
+    q = lfs_put(q);
+#endif
     return plat_store_save(OBJ_SET, sbuf, (uint32_t)(q - sbuf));
 }
 static void dmir_init(void)
@@ -521,7 +631,8 @@ static int drums_load(void)                     /* before the audio runs */
     const st_head_t *h = (const st_head_t *)sbuf;
     const uint8_t *q = sbuf + sizeof *h, *end = sbuf + (got > 0 ? got : 0);
     if (got < (int)sizeof *h || h->n != WT_NDPAT || h->nparams != dr_npots()) return 0;
-    if (h->magic == WTD2_MAGIC) {
+    if (h->magic == WTD2_MAGIC || h->magic == WTD3_MAGIC) {
+        int rl = h->magic == WTD3_MAGIC ? 4 : 3;
         if (q + dr_npots() + NSETUP - 2 > end) return 0;
         for (k = 0; k < 2; k++) for (t = 0; t < WT_DTRACKS; t++) { n = wt_drums_nparams(k, t); for (i = 0; i < n; i++) { wt_drums_set(&drums, k, t, i, *q); dmir[k][t][i] = (int8_t)*q; q++; } }
         for (i = 0; i < NSETUP; i++) { wt_synth_set_param(&synth, SETUP_ID[i], *q); q++; }
@@ -532,8 +643,8 @@ static int drums_load(void)                     /* before the audio runs */
             wt_drums_clear(pp);
             pp->len = q[0]; pp->rate = q[1]; pp->swing = q[2]; pp->lstart = q[3]; pp->llen = q[4]; nh = q[5] | q[6] << 8; q += 7;
             if (pp->len < 1 || pp->len > WT_DSTEPS) pp->len = 16;
-            for (i = 0; i < nh && q + 3 <= end; i++, q += 3)
-                if (q[0] < WT_DTRACKS && q[1] < WT_DSTEPS) pp->st[q[0]][q[1]] = q[2];
+            for (i = 0; i < nh && q + rl <= end; i++, q += rl)
+                if (q[0] < WT_DTRACKS && q[1] < WT_DSTEPS) { pp->st[q[0]][q[1]] = q[2]; if (rl == 4) dx_set(pp, q[0], q[1], q[3]); }
         }
         return 1;
     }
@@ -722,16 +833,22 @@ static void wui_init(void)
         wui_sync();
     }
     dmir_init();
+#if WT_LFOSHAPES
+    lfs_init();
+#endif
     mixer_init();
     user_scan();
     store_stat[2] = (int8_t)(pat_load() > 0 ? 1 : -1);
+#if WT_LFOSHAPES
+    lfs_load();
+#endif
     store_stat[3] = (int8_t)(drums_load() ? 1 : (plat_store_load(OBJ_SET, sbuf, sizeof sbuf) < 0 ? -1 : 0));
     wui_sync();
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui_set_sname(wt_patch_names[0]);
     wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
 #if WT_P37
-    wui.fpend = 15; wui.ft_id = -1;             /* the faders do nothing until they meet their parameter's value */
+    wui.fpend = 15; wui.ft_id = -1; wui.pheld = -1; wui.pl_pad = -1;             /* the faders do nothing until they meet their parameter's value */
 #endif
     wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1; wui.rfrom = 1; wui.rcnt = 1;
 }
@@ -840,6 +957,52 @@ static void wui_vset(int id, int v)
 static int on_mod_page(void) { const char *t = PAGES[wui.page].title; return t[0] == 'M' && t[1] == 'O' && t[2] == 'D'; }   /* the matrix list pages: their knobs edit the slots */
 
 static void dsound_knob(int k, int32_t d);
+#if WT_LFOSHAPES
+/* ---- the LFO shape editor: breakpoints (x, height, curve) of the 8 drawn shapes ---- */
+static void lfoed_apply(void) { wt_synth_set_shape(&synth, ed_slot, &ushp[ed_slot]); wui.dirty = 1; }
+static void lfoed_knob(int k, int32_t d)
+{
+    wt_lfoshape_t *sh;
+    int step = d > 0 ? 1 : -1, draw = PAGES[wui.page].l[3] != 0, n;
+    if (!d) return;
+    if (k == 0) { ed_slot = (uint8_t)((ed_slot + step) & (WT_NUSHAPE - 1)); wui.dirty = 1; }
+    sh = &ushp[ed_slot]; n = sh->n;
+    if (ed_pt >= n) ed_pt = (uint8_t)(n - 1);
+    if (k == 1) { ed_pt = (uint8_t)ed_clamp(ed_pt + step, 0, n - 1); wui.dirty = 1; }
+    else if (k == 2 && draw) { sh->y[ed_pt] = (int8_t)ed_clamp(sh->y[ed_pt] + (int)d * 4, -127, 127); lfoed_apply(); }
+    else if (k == 2) { if (ed_pt == 0) ed_pt = 1; sh->c[ed_pt] = (int8_t)ed_clamp(sh->c[ed_pt] + (int)d * 8, -100, 100); lfoed_apply(); }
+    else if (k == 3 && draw && ed_pt > 0 && ed_pt < n - 1) { sh->x[ed_pt] = (uint8_t)ed_clamp(sh->x[ed_pt] + (int)d * 3, sh->x[ed_pt - 1], sh->x[ed_pt + 1]); lfoed_apply(); }
+}
+static void lfoed_key(int slot)                 /* the black keys: add a point, delete it, reset the shape, flip it, flatten its curves */
+{
+    wt_lfoshape_t *sh = &ushp[ed_slot];
+    int i, b;
+    if (ed_pt >= sh->n) ed_pt = (uint8_t)(sh->n - 1);
+    switch (slot) {
+    case 0:
+        if (sh->n >= WT_SHP_PTS) break;
+        b = ed_pt < sh->n - 1 ? ed_pt : sh->n - 2;
+        for (i = sh->n; i > b + 1; i--) { sh->x[i] = sh->x[i - 1]; sh->y[i] = sh->y[i - 1]; sh->c[i] = sh->c[i - 1]; }
+        sh->x[b + 1] = (uint8_t)((sh->x[b] + sh->x[b + 2]) / 2); sh->y[b + 1] = (int8_t)((sh->y[b] + sh->y[b + 2]) / 2); sh->c[b + 1] = 0;
+        sh->n++; ed_pt = (uint8_t)(b + 1); break;
+    case 1:
+        if (sh->n <= 2 || ed_pt == 0 || ed_pt >= sh->n - 1) break;
+        for (i = ed_pt; i < sh->n - 1; i++) { sh->x[i] = sh->x[i + 1]; sh->y[i] = sh->y[i + 1]; sh->c[i] = sh->c[i + 1]; }
+        sh->n--; break;
+    case 2: wt_lfoshape_default(ed_slot, sh); ed_pt = 0; break;
+    case 3: for (i = 0; i < sh->n; i++) sh->y[i] = (int8_t)-sh->y[i]; break;
+    case 4: for (i = 0; i < sh->n; i++) sh->c[i] = 0; break;
+    case 5: case 6:                                          /* bend the segment that ends at this point: up, down */
+        if (ed_pt == 0) ed_pt = 1;
+        sh->c[ed_pt] = (int8_t)ed_clamp(sh->c[ed_pt] + (slot == 5 ? 25 : -25), -100, 100); break;
+    default:                                                 /* 7, 8: LFO 1 / LFO 2 play this shape */
+        ui_p[P_LFO(slot - 7, 0)] = (int16_t)(7 + ed_slot); wq_put(WC_PARAM, (uint8_t)P_LFO(slot - 7, 0), (int16_t)(7 + ed_slot));
+        str_cpy(wui.toast, slot == 7 ? "LFO 1" : "LFO 2", 23); str_cpy(wui.toast2, wt_lfoshape_name(ed_slot), 23); wui.toast_t = fm1_ms ? fm1_ms : 1;
+        break;
+    }
+    lfoed_apply();
+}
+#endif
 static void dsteps_knob(int k, int32_t d);
 static void mixer_knob(int k, int32_t d);
 
@@ -848,6 +1011,9 @@ static void wui_knob(int k, int32_t d)
     int id = pid[wui.page][k], span, step, v;
     if (PAGES[wui.page].kind == K_DSOUND) { dsound_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_MIXER) { mixer_knob(k, d); return; }
+#if WT_LFOSHAPES
+    if (PAGES[wui.page].kind == K_LFOED) { lfoed_knob(k, d); return; }
+#endif
     if (PAGES[wui.page].kind == K_DSTEPS) { dsteps_knob(k, d); return; }
     if (id < 0) return;
     if (id == VP_LDBL || id == VP_LHALF || id == VP_RGO) {      /* the pattern edit dials act on every turn (clockwise; HALVE: either way, picking the half to keep) */
@@ -881,13 +1047,39 @@ static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
 
 /* hold a page button and press a white key: jump straight to one of its pages (the keys light, the screen lists them) */
 static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = {
+#if WT_W2
+    {B_SEL, "OSC A", {"OSC A", "A WARP", "A TABLE", "A TUNE", 0, 0, 0, 0}},
+    {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", 0, 0, 0, 0}},
+    {B_HOME, "FILTER", {"FILTER", "FILTER 2", "SUB", "SUB 2", "NOISE", "NOISE 2", 0, 0}},
+    {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
+#else
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
+#endif
+#if WT_NODRUMS
+#if WT_LFOSHAPES
+    {B_FX, "FX", {"SYNTH FX", "CHORUS", "DELAY", "REVERB", "EQ", 0, 0, 0}},
+#else
+    {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DELAY", "REVERB", "EQ", 0, 0, 0}},
+#endif
+#else
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
+#endif
     {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
+#if WT_W2
+    {B_LFO, "LFO", {"LFO 1", "LFO 1 GOES TO", "LFO 2", "LFO 2 GOES TO", "SHAPE DRAW", "SHAPE CURVE", "MOD 1", "MOD 2", "MOD 3"}},
+#else
     {B_LFO, "LFO", {"LFO 1", "LFO 1 GOES TO", "LFO 2", "LFO 2 GOES TO", "MOD 1", 0, 0, 0}},
+#endif
+#if WT_NODRUMS
+#else
     {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", "DRUM ACCENT", "DRUM LENGTH", "DRUM REMOVE BARS"}},
+#endif
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
+#if WT_W2
+    {B_GLO, "GLOBAL", {"PERFORM", "VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0}},
+#else
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
+#endif
 };
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
 static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
@@ -898,6 +1090,7 @@ static int title_page(const char *t)
     for (i = 0; i < NPAGE; i++) { const char *a = PAGES[i].title, *b = t; while (*a && *a == *b) { a++; b++; } if (!*a && !*b) return i; }
     return -1;
 }
+static int page_or(const char *t) { int p = title_page(t); return p < 0 ? wui.page : p; }      /* a page this build may not have: stay where we are */
 static void nav_jump(int slot)
 {
     int ni = nav_index(wui.navbtn), pg;
@@ -907,11 +1100,21 @@ static void nav_jump(int slot)
     wui.nav_used = 1;
 }
 
+#if WT_W2
+static int is_mod_page(int pg) { const char *t = PAGES[pg].title; return t[0] == 'M' && t[1] == 'O' && t[2] == 'D'; }
+#endif
 static void wui_button(int btn)                 /* a button was pressed: its first page, or its next one if it is already showing */
 {
     int i, first = -1, next = -1;
+#if WT_W2
+    int in_mod = btn == B_LFO && is_mod_page(wui.page);      /* LFO's pages and its MOD pages are two rings */
+#endif
     for (i = 0; i < NPAGE; i++)
-        if (PAGES[i].btn == btn) {
+        if (PAGES[i].btn == btn
+#if WT_W2
+            && (btn != B_LFO || is_mod_page(i) == in_mod)
+#endif
+            ) {
             if (first < 0) first = i;
             if (next < 0 && i > wui.page && PAGES[wui.page].btn == btn) next = i;
         }
@@ -1048,15 +1251,15 @@ static int on_dsteps(void) { return PAGES[wui.page].kind == K_DSTEPS; }
 static int on_drum_page(void) { const wpage_t *g = &PAGES[wui.page]; return g->kind == K_DSTEPS || g->kind == K_DSOUND || g->kind == K_MIXER || (g->title[0] == 'D' && g->title[1] == 'R' && g->title[2] == 'U'); }
 static wt_dpat_t *dpat(void) { return &drums.pat[drums.cur % WT_NDPAT]; }
 
-static void dpad(int t)                         /* a black key on a drum page: select the track, hit it; with REC on and the drums playing, write it */
+static void dpad(int t, int vel, int write)                       /* a black key on a drum page: select the track, hit it; with REC on and the drums playing, write it */
 {
     wui.dtrack = (uint8_t)t; wui.mch = (uint8_t)(t + 2);
-    wq_put(WC_DHIT, (uint8_t)t, 100);
-    if (wui.rec && drums.run && drums.pos >= 0) {
+    wq_put(WC_DHIT, (uint8_t)t, (int16_t)vel);
+    if (write && wui.rec && drums.run && drums.pos >= 0) {
         wt_dpat_t *q = dpat();
         int i = drums.pos + (drums.phase8 > 128 ? 1 : 0);
         if (i >= q->len) i = 0;
-        q->st[t][i] = 100;
+        q->st[t][i] = (uint8_t)vel; dx_set(q, t, i, 0);
     }
     wui.dirty = 1;
 }
@@ -1067,7 +1270,7 @@ static void dstep_press(int slot, uint32_t b)
     if (i >= WT_DSTEPS) return;
     st = &dpat()->st[wui.dtrack][i];
     wui.dheld = (int8_t)i; wui.dheld_used = 0;
-    if ((b & (1u << B_ENV)) || wui.dacc) { *st = (uint8_t)(*st ? *st ^ DS_ACCENT : 100 | DS_ACCENT); wui.dheld_used = 1; }
+    if (b & (1u << B_ENV)) { *st = (uint8_t)(*st ? *st ^ DS_ACCENT : 100 | DS_ACCENT); wui.dheld_used = 1; }
     else if (!*st) { *st = 100; wui.dheld_used = 1; }
     wui.dirty = 1;
 }
@@ -1079,7 +1282,7 @@ static void dstep_release(void)
 static void dsteps_knob(int k, int32_t d)       /* DRUMS page: K1 the track; with a step held K2 its velocity */
 {
     if (d > 1 || d < -1) d *= 2;
-    if (k == 0 && wui.dheld < 0) { int t = wui.dtrack + (int)d; wui.dacc = 0; wui.dtrack = (uint8_t)(t < 0 ? 0 : t >= WT_DTRACKS ? WT_DTRACKS - 1 : t); wui.dirty = 1; }
+    if (k == 0 && wui.dheld < 0) { int t = wui.dtrack + (int)d; wui.dtrack = (uint8_t)(t < 0 ? 0 : t >= WT_DTRACKS ? WT_DTRACKS - 1 : t); wui.dirty = 1; }
     else if (k == 1 && wui.dheld >= 0) {
         uint8_t *st = &dpat()->st[wui.dtrack][wui.dheld];
         int v = (*st & 127) + (int)d * 3;
@@ -1198,11 +1401,116 @@ static void param_bump(int id, int32_t d)       /* a knob's turn on a parameter 
     ft_show(id);
 }
 static void fdr_pending_all(void) { wui.fpend = 15; }
+/* ---- the pads: they play the drum sounds (the first 8 on the top row, left to right, the rest wrapping to the second row);
+ *      > tapped twice (>>) turns them into the drum step entry for the selected sound ---- */
+static int pad_of_slot(int slot) { return slot >= 8 ? slot - 8 : slot + 8; }       /* a white key's slot (bottom row first) -> the pad, top row first */
+static int acc_level(int st, int ex)            /* the velocity a step sounds at, 1..127 */
+{
+    int v = st & 127, a;
+    if (st & DS_ACCENT) a = ui_p[P_DR_ACCENT]; else if (ex & DX_SOFT) a = ui_p[P_DR_SOFT]; else return v < 1 ? 1 : v;
+    a = a >= 128 ? a - 128 : v + a;
+    return a < 1 ? 1 : a > 127 ? 127 : a;
+}
+static void pad_flash(int green) { wui.pflash_t = fm1_ms ? fm1_ms : 1; wui.pflash_g = (uint8_t)green; wui.dirty = 1; }
+static void pad_edit(int fader, int raw)        /* a held pad: fader 1 = velocity 1..127, fader 2 = probability 0..100 % (steps of 2) */
+{
+    wt_dpat_t *q = dpat();
+    uint8_t *st = &q->st[wui.dtrack][wui.pstep];
+    if (!*st) return;
+    if (fader == 0) *st = (uint8_t)((*st & DS_ACCENT) | (raw < 1 ? 1 : raw));
+    else dx_set(q, wui.dtrack, wui.pstep, (dx_get(q, wui.dtrack, wui.pstep) & DX_SOFT) | (((100 - raw * 100 / 127) / 2) << 1));
+    wui.pheld_used = 1; wui.dirty = 1;
+}
+static void pad_down(int p, int vel, uint32_t b)
+{
+    uint32_t now = fm1_ms ? fm1_ms : 1;
+    wt_dpat_t *q = dpat();
+    wui.plit_t[p] = now; wui.plit_v[p] = (uint8_t)vel; wui.pdown |= (uint16_t)(1u << p);
+    if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) { nav_jump(p); return; }
+    if (b & (1u << B_NEXT)) { wui.ntap = 0; if (p < WT_DTRACKS) dpad(p, vel, 0); return; }          /* > held: this pad's sound is the one the steps are entered for */
+    if (!wui.pmode) { if (p < WT_DTRACKS) dpad(p, vel, 1); return; }
+    {   int i = wui.dsp * 16 + p;
+        uint8_t *st;
+        int ex;
+        if (i >= q->len || i >= WT_DSTEPS) return;
+        st = &q->st[wui.dtrack][i]; ex = dx_get(q, wui.dtrack, i);
+        wui.pheld = (int8_t)p; wui.pstep = (uint8_t)i; wui.pheld_used = 0;
+        if (wui.pl_pad == p && wui.pl_step == i && now - wui.pl_t < 350u) {         /* a double tap: undo the single tap, then none -> loud -> soft -> none */
+            *st = wui.psave_st; ex = wui.psave_ex;
+            if (!*st) { *st = 100 | DS_ACCENT; ex = 0; }
+            else if (*st & DS_ACCENT) { *st &= 127; ex |= DX_SOFT; }
+            else if (ex & DX_SOFT) ex &= ~DX_SOFT;
+            else *st |= DS_ACCENT;
+            wui.pheld_used = 1; wui.pl_pad = -1;
+        } else {
+            wui.psave_st = *st; wui.psave_ex = (uint8_t)ex; wui.pl_pad = (int8_t)p; wui.pl_step = (int8_t)i; wui.pl_t = now;
+            if (!*st) { *st = 100; ex = 0; wui.pheld_used = 1; }
+        }
+        dx_set(q, wui.dtrack, i, ex);
+        if (*st) wq_put(WC_DHIT, wui.dtrack, (int16_t)acc_level(*st, ex));
+        wui.dirty = 1;
+    }
+}
+static void pad_up(int p)
+{
+    wui.pdown &= (uint16_t)~(1u << p);
+    if (wui.pmode && wui.pheld == p) {          /* a tap on a step that was on: off (unless it was edited, or was the first of a double tap) */
+        if (!wui.pheld_used) { wt_dpat_t *q = dpat(); q->st[wui.dtrack][wui.pstep] = 0; dx_set(q, wui.dtrack, wui.pstep, 0); }
+        wui.pheld = -1; wui.dirty = 1;
+    }
+}
+static void p37_pads(uint32_t pk, uint32_t b)
+{
+    uint32_t ch = pk ^ wui.pk_prev;
+    int i;
+    for (i = 0; i < NKEYS; i++)
+        if ((ch >> i) & 1u) {
+            int sl = white_slot[i];
+            if (sl < 0) continue;
+            if ((pk >> i) & 1u) pad_down(pad_of_slot(sl), KEYVEL(i), b); else pad_up(pad_of_slot(sl));
+        }
+}
+static void pad_col(uint8_t *o, int r, int g, int bl, int lvl)    /* a pad colour at a velocity: brightest at 127, dimmer below (and never quite dark) */
+{
+    int k = 45 + lvl * 210 / 127;
+    k = k * 40 / 100;                           /* (the LEDs are bright: a good deal less than full) */
+    o[0] = (uint8_t)(r * k / 255); o[1] = (uint8_t)(g * k / 255); o[2] = (uint8_t)(bl * k / 255);
+}
+static void p37_leds(void)                      /* the 16 pad lights: off by default; a struck pad; in step entry the steps (blue, loud accent magenta, soft accent violet) */
+{
+    uint8_t rgb[16][3];
+    uint32_t now = fm1_ms;
+    const wt_dpat_t *q = dpat();
+    int p, nexth = (int)((wui.bprev >> B_NEXT) & 1u);
+    for (p = 0; p < 16; p++) rgb[p][0] = rgb[p][1] = rgb[p][2] = 0;
+    if (wui.pflash_t && now - wui.pflash_t < 480u) {            /* entering (red) / leaving (green) step entry: two quick flashes */
+        uint32_t ph = now - wui.pflash_t;
+        if (ph < 120u || (ph >= 240u && ph < 360u))
+            for (p = 0; p < 16; p++) pad_col(rgb[p], wui.pflash_g ? 0 : 255, wui.pflash_g ? 255 : 0, 0, 127);
+    } else if (!on_steps_page()) {
+        for (p = 0; p < 16; p++) {
+            if (nexth) { if (p < WT_DTRACKS) pad_col(rgb[p], 255, 150, 0, p == wui.dtrack ? 127 : 25); continue; }       /* > held: the sounds, the chosen one bright */
+            if (wui.pmode) {
+                int i = wui.dsp * 16 + p;
+                if (i < q->len && i < WT_DSTEPS && q->st[wui.dtrack][i]) {
+                    int st = q->st[wui.dtrack][i], ex = dx_get(q, wui.dtrack, i), lv = acc_level(st, ex);
+                    if (st & DS_ACCENT) pad_col(rgb[p], 255, 0, 200, lv); else if (ex & DX_SOFT) pad_col(rgb[p], 130, 70, 255, lv); else pad_col(rgb[p], 0, 90, 255, lv);
+                }
+            } else if (((wui.pdown >> p) & 1u) || (wui.plit_t[p] && now - wui.plit_t[p] < 140u)) pad_col(rgb[p], 0, 220, 170, wui.plit_v[p]);
+        }
+    }
+    plat_pad_leds(rgb);
+}
 static void p37_faders(void)
 {
     int s;
     for (s = 0; s < 4; s++) {
         int raw = plat_fader(s), id = fdr_get(wui.fbank, s), cur;
+        if (s < 2 && wui.pmode && wui.pheld >= 0) {   /* a pad held in step entry: fader 1 is its velocity, fader 2 its probability */
+            if (raw - wui.flast[s] > 1 || wui.flast[s] - raw > 1) pad_edit(s, raw);
+            wui.flast[s] = (uint8_t)raw; wui.fpend |= (uint8_t)(1u << s);
+            continue;
+        }
         if (!fdr_ok(id) || wui.fb_down) { wui.flast[s] = (uint8_t)raw; continue; }
         cur = (ui_p[id] - pmin(id)) * 127 / (pmax(id) - pmin(id));
         if ((wui.fpend >> s) & 1u) {            /* after a bank change the fader does nothing until it reaches the value */
@@ -1247,6 +1555,9 @@ static void wui_input(void)
     uint32_t k = plat_keys(), diff = k ^ wui.keys, i, b = plat_buttons(), edge = b & ~wui.bprev, rel = wui.bprev & ~b;
     int32_t d;
     int steps = on_steps_page(), stepkeys = steps && !wui.rec, dpg = on_dsteps(), dany = on_drum_page();
+#if WT_LFOSHAPES
+    int lfoed = on_lfoed();
+#endif
 #if WT_P37
     {   int32_t ev;                             /* the keybed's outer keys (C3 .. E3, G#5 .. C6): plain notes, with their velocity */
         while ((ev = plat_extkey_take()) >= 0) {
@@ -1263,6 +1574,13 @@ static void wui_input(void)
         p37_faders();
     }
 #endif
+#if WT_P37
+    {   uint32_t pk = plat_pads();              /* the pads play the drum sounds / enter drum steps; only on the synth's STEPS page do they stay white keys */
+        if (!steps) { p37_pads(pk, b); k &= ~(pk | wui.pk_prev); }
+        wui.pk_prev = pk;
+        diff = k ^ wui.keys;
+    }
+#endif
     for (i = 0; i < NKEYS; i++)
         if ((diff >> i) & 1u) {
             int down = (k >> i) & 1u;
@@ -1271,15 +1589,15 @@ static void wui_input(void)
                 if (wui.recst[i] || wui.rpk == (int)i) rec_release((int)i);
             }
             if (down && wui.navbtn >= 0 && white_slot[i] >= 0 && nav_index(wui.navbtn) >= 0) { nav_jump(white_slot[i]); continue; }       /* a page button held: this key is a shortcut to one of its pages */
-#if WT_P37
-            if (down && (b & (1u << B_NEXT)) && ((plat_pads() >> i) & 1u)) { { int s = white_slot[i], t = s >= 8 ? s - 8 : s >= 1 && s <= 3 ? s + 7 : -1;       /* the top row left to right: the drum sounds in the sequencer's order, then 9-11 on the bottom row after the ACCENT pad */
-                if (s == 0) { wui.dacc = 1; wui.dirty = 1; }
-                else if (t >= 0) { wui.dacc = 0; dpad(t); }
-                continue; } }    /* > held + pad: that drum sound (selected and sounded), or ACCENT: the steps tapped next take / lose the accent */
-#else
-            if (dany && black_slot[i] >= 0) { if (down) dpad(black_slot[i]); continue; }              /* on the drum pages the black keys are the pads */
+#if !WT_P37
+#if WT_LFOSHAPES
+            if (lfoed && black_slot[i] >= 0) { if (down) lfoed_key(black_slot[i]); continue; }
 #endif
+            if (dany && black_slot[i] >= 0) { if (down) dpad(black_slot[i], 100, 1); continue; }              /* on the drum pages the black keys are the pads */
+#endif
+#if !WT_P37                                     /* (the P37's pads are the steps; its keybed plays the synth) */
             if (dpg && white_slot[i] >= 0) { if (down) dstep_press(white_slot[i], b); else if (wui.dheld == wui.dsp * 16 + white_slot[i]) dstep_release(); continue; }
+#endif
             if (stepkeys && wui.held >= 0 && down && (white_slot[i] < 0 || wui.sp * 16 + white_slot[i] != wui.held)) {
                 /* a step is held and another key goes down: that key's pitch is the step's note (it sounds, so you hear what you set) */
                 wt_step_t *hs = &cur_pat()->step[wui.held];
@@ -1334,22 +1652,34 @@ static void wui_input(void)
     if (edge & (1u << B_REC)) { rec_finish_pending(fm1_ms); wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1; }
     if (edge & (1u << B_SEL)) {
         if (wui.sel_latched) { wui.sel_latched = 0; wui.sel_down = 0; wui.sel_ignore = 1; }       /* a press while the mode stays on: it ends */
-#if !WT_P37                                     /* (on the P37 KNOB BANK is only a shift: no mode, no page) */
+#if !WT_P37 && !WT_W2                           /* (on the P37 KNOB BANK is only a shift: no mode, no page) */
         else { wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms; }
 #endif
         wui.dirty = 1;
     }
     for (i = 0; i < (uint32_t)B_OCTDN; i++)
-        if (i != (uint32_t)B_SEL && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
+        if ((WT_W2 || i != (uint32_t)B_SEL) && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
             if ((steps || (dpg && wui.dheld >= 0)) && (i == (uint32_t)B_ENV || i == (uint32_t)B_LFO || i == (uint32_t)B_ARP || i == (uint32_t)B_SAVE)) continue;   /* modifiers here, not pages */
             if (i == (uint32_t)B_SAVE && PAGES[wui.page].btn == B_SAVE) { wui_save_press(); continue; }
+#if WT_W2
+            if (i == (uint32_t)B_LFO) {                  /* a fast double tap: the MOD pages (and back to the LFOs from them) */
+                if (wui.lfo_t && fm1_ms - wui.lfo_t < 350u) {
+                    wui.lfo_t = 0;
+                    wui.page = (int8_t)(is_mod_page(wui.page) ? title_page("LFO 1") : title_page("MOD 1"));
+                    wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+                    wui.navbtn = (int8_t)i; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 1;
+                    continue;
+                }
+                wui.lfo_t = fm1_ms ? fm1_ms : 1;
+            }
+#endif
             wui_button((int)i);
             if (nav_index((int)i) >= 0) { wui.navbtn = (int8_t)i; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
         }
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
         if (wui.sel_ignore) wui.sel_ignore = 0;
-#if !WT_P37
+#if !WT_P37 && !WT_W2
         else if (!wui.sel_used && fm1_ms - wui.sel_t0 < 600u) wui.sel_latched = 1;
 #endif
         else wui.sel_down = 0;
@@ -1358,7 +1688,7 @@ static void wui_input(void)
     wui.bprev = b;
 #if WT_P37
     if (edge) wui.lastbtn = (uint8_t)(__builtin_ctz(edge) + 1);
-    if (edge & (1u << B_SCALE)) { wui.page = (int8_t)title_page("SCALE"); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
+    if (edge & (1u << B_SCALE)) { wui.page = (int8_t)page_or("SCALE"); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
     if (edge & (1u << B_FBANK)) { wui.fb_down = 1; wui.fb_used = 0; wui.fb_t0 = fm1_ms ? fm1_ms : 1; wui.dirty = 1; }
     if (rel & (1u << B_FBANK)) {                /* a tap: the next fader bank; held, with knobs turned: the assignment */
         if (!wui.fb_used && fm1_ms - wui.fb_t0 < 450u) { wui.fbank = (uint8_t)((wui.fbank + 1) & 3); ft_show(-1); }
@@ -1375,8 +1705,16 @@ static void wui_input(void)
             }
         }
     } else if (wui.fb_used) wui.fb_used = 0;
-    if (edge & ((1u << B_PREV) | (1u << B_NEXT))) {                          /* < jumps to OSC A, > to the drum sequencer (with > held, a pad picks a drum sound) */
-        wui.page = (int8_t)title_page((edge & (1u << B_NEXT)) ? "DRUMS" : "OSC A"); wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+    if (edge & (1u << B_PREV)) { wui.page = (int8_t)page_or("OSC A"); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }       /* < : OSC A */
+    if (edge & (1u << B_NEXT)) {                /* > : the drum sequencer; tapped twice (>>) the pads' step entry on / off, three times the accent page */
+        wui.page = (int8_t)page_or("DRUMS"); wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+        wui.ntap = (uint8_t)(wui.ntap && fm1_ms - wui.ntap_t < 400u ? wui.ntap + 1 : 1);
+        wui.ntap_t = fm1_ms ? fm1_ms : 1;
+    }
+    if (wui.ntap && fm1_ms - wui.ntap_t >= 400u) {
+        if (wui.ntap == 2) { wui.pmode = (uint8_t)!wui.pmode; wui.pheld = -1; wui.pl_pad = -1; pad_flash(!wui.pmode); }
+        else if (wui.ntap >= 3) { wui.page = (int8_t)page_or("DRUM ACCENT"); wui.dirty = 1; }
+        wui.ntap = 0;
     }
     {   d = plat_enc(EN_CUT); if (d) param_bump(P_F_CUTOFF, d);
         d = plat_enc(EN_RES); if (d) param_bump(P_F_RESO, d);
@@ -1432,7 +1770,7 @@ static void wui_input(void)
 #endif
         if (synth.seq.run || drums.run) lit |= 1u << B_PLAY;
         if (wui.rec) lit |= 1u << B_REC;
-        if (ui_p[P_ARP_ON]) lit |= 1u << B_ARP;
+        if (ui_p[P_ARP_ON] && !WT_W2) lit |= 1u << B_ARP;
         {   uint32_t kl = k, kd = 0;                   /* the keys' lights: on the grid pages a key is lit when its step has a note */
             if (on_steps_page() && !wui.rec) {
                 const wt_pat_t *q = cur_pat();
@@ -1571,6 +1909,44 @@ static void wui_wave(int o, int32_t y0, int32_t h)
     }
 }
 
+#if WT_LFOSHAPES
+static void wui_lfoed(void)
+{
+    static int16_t tb[WT_LTAB];
+    const wt_lfoshape_t *sh = &ushp[ed_slot];
+    const int y0 = 44, h = 100;
+    int i, draw = PAGES[wui.page].l[3] != 0, lx = 0, ly = 0, pt = ed_pt >= sh->n ? sh->n - 1 : ed_pt;
+    char b[24];
+    wt_lfoshape_table(sh, tb);
+    cv_rect(6, y0, 228, h, RGB(12, 12, 18));
+    cv_line(8, y0 + h / 2, 231, y0 + h / 2, C_LINE);
+    for (i = 0; i < WT_LTAB; i++) {
+        int x = 8 + i * 222 / (WT_LTAB - 1), y = y0 + h / 2 - ((tb[i] * (h / 2 - 5)) >> 15);
+        if (i) cv_line(lx, ly, x, y, !draw && pt > 0 && i * 255 / (WT_LTAB - 1) > sh->x[pt - 1] && i * 255 / (WT_LTAB - 1) <= sh->x[pt] ? C_AMB : C_HI);
+        lx = x; ly = y;
+    }
+    for (i = 0; i < sh->n; i++) {
+        int x = 8 + sh->x[i] * 222 / 255, y = y0 + h / 2 - (sh->y[i] * (h / 2 - 5)) / 127;
+        if (i == pt) cv_rect(x - 3, y - 3, 7, 7, C_AMB); else cv_rect(x - 2, y - 2, 5, 5, C_WHITE);
+    }
+    str_cpy(b, "USER ", 8); fmt_int(b + str_len(b), ed_slot + 1);
+    cv_text(6, 152, &FONT_S, b, C_GRAY); cv_text(60, 152, &FONT_S, wt_lfoshape_name(ed_slot), C_HI);
+    str_cpy(b, "POINT ", 8); fmt_int(b + str_len(b), pt + 1); { int n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, sh->n); }
+    cv_text(150, 152, &FONT_S, b, C_WHITE);
+    if (draw) {
+        str_cpy(b, "HEIGHT ", 10); fmt_int(b + str_len(b), sh->y[pt]); cv_text(6, 172, &FONT_S, b, C_WHITE);
+        str_cpy(b, "TIME ", 10); fmt_int(b + str_len(b), sh->x[pt] * 100 / 255); { int n = (int)str_len(b); b[n++] = '%'; b[n] = 0; } cv_text(120, 172, &FONT_S, b, C_WHITE);
+    } else {
+        str_cpy(b, "CURVE ", 10); fmt_int(b + str_len(b), pt ? sh->c[pt] : 0); cv_text(6, 172, &FONT_S, pt ? b : "K2: PICK POINT 2 OR MORE", pt ? C_AMB : C_DIM);
+    }
+    cv_text(6, 190, &FONT_XS, "BLACK KEYS FROM THE LEFT:", C_GRAY);
+    cv_text(6, 204, &FONT_XS, "ADD DEL RESET FLIP FLAT BEND+ BEND-", C_GRAY);
+    cv_text(6, 218, &FONT_XS, "THEN LFO 1 / LFO 2 PLAY THIS SHAPE", C_GRAY);
+    if (ui_p[P_LFO(0, 0)] == 7 + ed_slot) cv_text(212, 152 - 14, &FONT_XS, "L1", C_HI);
+    if (ui_p[P_LFO(1, 0)] == 7 + ed_slot) cv_text(224, 152 - 14, &FONT_XS, "L2", C_HI);
+}
+#endif
+
 static void note_name(char *b, int n)
 {
     static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -1692,7 +2068,7 @@ static void wui_dsteps(void)
             int outside = in && q->llen && (i < q->lstart || i >= q->lstart + q->llen);                       /* outside the bar being looped */
             uint16_t c = !in || outside ? RGB(14, 14, 18) : (i & 3) == 0 ? RGB(34, 34, 42) : RGB(24, 24, 30);
             if (outside) v = 0;
-            if (v) c = (v & DS_ACCENT) ? C_HI : C_AMB;
+            if (v) c = (v & DS_ACCENT) ? C_HI : dx_get(q, t, i) & DX_SOFT ? RGB(130, 90, 230) : C_AMB;
             cv_rect(x, y, 12, 11, c);
             if (v) cv_rect(x + 1, y + 10 - (((v & 127) * 8) >> 7), 10, 1, C_WHITE);               /* its velocity, a line */
             if (i == pos) cv_rect(x, y + 11, 12, 1, C_MODB);
@@ -1701,17 +2077,28 @@ static void wui_dsteps(void)
     }
     if (pos >= wui.dsp * 16 && pos < wui.dsp * 16 + 16) cv_rect(30 + (pos - wui.dsp * 16) * 13, 42, 12, 2, C_MODB);
     str_cpy(b, E_KIT[kit], 6); cv_text(6, 192, &FONT_S, b, C_AMB);
-    cv_text(40, 192, &FONT_S, wui.dacc ? "ACCENT" : wt_drums_track_name(kit, wui.dtrack), wui.dacc ? C_AMB : C_HI);
+    cv_text(40, 192, &FONT_S, wt_drums_track_name(kit, wui.dtrack), C_HI);
     fmt_int(b, (drums.next != 255 ? drums.next : drums.cur) + 1); cv_text(76, 192, &FONT_S, "PAT", C_GRAY); cv_text(104, 192, &FONT_S, b, C_HI);
     cv_text(130, 192, &FONT_S, "LEN", C_GRAY); fmt_int(b, len); cv_text(158, 192, &FONT_S, b, C_HI);
     if (len > 16) { fmt_int(b, wui.dsp + 1); cv_text(184, 192, &FONT_S, "PG", C_GRAY); cv_text(204, 192, &FONT_S, b, C_HI); }
+#if WT_P37
+    if (wui.pmode && wui.pheld >= 0) {
+        int v = q->st[wui.dtrack][wui.pstep], pr = 100 - (dx_get(q, wui.dtrack, wui.pstep) >> 1) * 2;
+        cv_text(6, 214, &FONT_XS, "FADER 1 VELOCITY  FADER 2 PROBABILITY", C_GRAY);
+        if (v) { fmt_int(b, v & 127); cv_text(190, 192, &FONT_S, b, C_HI); fmt_pct(b, pr); cv_text(214, 192, &FONT_XS, b, C_AMB); }
+    } else
+#endif
     if (wui.dheld >= 0) {
         int v = q->st[wui.dtrack][wui.dheld];
         cv_text(6, 214, &FONT_XS, v ? "K2 VELOCITY  ENV ACCENT  SAVE CLEAR" : "RELEASE: OFF", C_GRAY);
         if (v) { fmt_int(b, v & 127); cv_text(190, 192, &FONT_S, b, C_HI); if (v & DS_ACCENT) cv_text(214, 192, &FONT_S, "ACC", C_HI); }
     } else if (q->llen) { fmt_int(b, wt_dpat_loop_bar(q)); cv_text(6, 214, &FONT_XS, "LOOPING BAR", C_AMB); cv_text(80, 214, &FONT_XS, b, C_HI); cv_text(96, 214, &FONT_XS, "(HOME > DRUM LENGTH)", C_GRAY); }
-    else if (wui.dacc) cv_text(6, 214, &FONT_XS, "ACCENT: TAP STEPS  > + A DRUM PAD ENDS", C_AMB);
+#if WT_P37
+    else if (wui.pmode) cv_text(6, 214, &FONT_XS, "STEP ENTRY: TAP PADS  > + PAD: SOUND  >> EXIT", C_AMB);
+    else cv_text(6, 214, &FONT_XS, "PADS PLAY THE SOUNDS   >> STEP ENTRY", C_GRAY);
+#else
     else cv_text(6, 214, &FONT_XS, wui.rec ? "REC: HIT THE PADS WHILE IT PLAYS" : "BLACK KEYS: PADS   WHITE KEYS: STEPS", C_GRAY);
+#endif
 }
 
 /* the performance page: where the audio time goes (the shares are of the time the audio block takes, scaled to the CPU % shown) */
@@ -1804,6 +2191,9 @@ static void wui_content_page(void)
     if (pg->kind == K_PERF) { wui_perf(); return; }
 #if WT_P37
     if (pg->kind == K_P37) { wui_p37page(); wui.anim = 1; return; }
+#endif
+#if WT_LFOSHAPES
+    if (pg->kind == K_LFOED) { wui_lfoed(); return; }
 #endif
     if (pg->kind == K_MIXER) { wui_mixer(); return; }
     if (pg->kind == K_DSTEPS) { wui_dsteps(); if (drums.run) wui.anim = 1; return; }
@@ -1985,6 +2375,9 @@ static void wui_draw(void)
 static void wui_frame(void)
 {
     wui_input();
+#if WT_P37
+    p37_leds();
+#endif
     if (wui.dirty || fm1_ms - wui.last_draw > (wui.anim ? 70u : 250u)) {
         wui.dirty = 0;
         wui.last_draw = fm1_ms;

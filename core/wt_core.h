@@ -136,9 +136,32 @@ enum {
     P_LFO1_POL, P_LFO2_POL,                     /* an LFO's swing: 0 both ways, 1 positive only (0 .. top), 2 negative only (bottom .. 0); each at full strength */
     P_FDR0,                                     /* the P37's faders, 4 banks x 4: P_FDR0 .. P_FDR0 + 7, two assignments each (a parameter number + 1, 0 = none; low byte, high byte) */
     P_FDR7 = P_FDR0 + 7,
-    P_DR_ACCENT,                                /* how far an accented drum step lifts its hit towards full level, 0..1000 */
+    P_DR_ACCENT,                                /* the LOUD drum accent: -127..127 = relative to the step's velocity, 128..255 = fixed velocity (value - 128) */
+    P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
     P_COUNT
 };
+/* Drawn LFO shapes (WT2): LFO SHAPE 7.. = user shape 0.. of a bank the editor fills. A shape is up to 16 breakpoints; the synth keeps
+ * each as a 128-sample table. x 0..255 across the cycle, y -127..127, c = the bend of the segment that ends at the point (-100..100). */
+#ifndef WT_LFOSHAPES
+#ifdef WT_NODRUMS
+#define WT_LFOSHAPES WT_NODRUMS
+#else
+#define WT_LFOSHAPES 0
+#endif
+#endif
+/* WT2 has no drums, so three of the drums' parameters are the chorus's (patch storage has no room for new ones) */
+#if WT_LFOSHAPES
+#define P_CH_MIX P_SC_AMT
+#define P_CH_RATE P_SC_REL
+#define P_CH_DEPTH P_DR_LEVEL
+#endif
+#define WT_NUSHAPE 8
+#define WT_SHP_PTS 16
+#define WT_LTAB 128
+typedef struct { uint8_t n; uint8_t x[WT_SHP_PTS]; int8_t y[WT_SHP_PTS], c[WT_SHP_PTS]; } wt_lfoshape_t;
+void wt_lfoshape_default(int k, wt_lfoshape_t *o);
+const char *wt_lfoshape_name(int k);
+void wt_lfoshape_table(const wt_lfoshape_t *sh, int16_t out[WT_LTAB]);
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
 #define P_ENV(n, f) (P_ENV0 + (n) * E_SIZE + (f))
 #define P_LFO(n, f) (P_LFO0 + (n) * 2 + (f))
@@ -182,6 +205,7 @@ typedef struct {
     int sdone;
     int ftype;
     int32_t fa1, fa2, fa3, fk, fmix, fdrive;
+    int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
     int32_t velgain;
 } wt_voice_t;
 
@@ -266,6 +290,13 @@ typedef struct {
     wt_sample_t smp[WT_NSAMPLES];
     wt_voice_t v[WT_NVOICES];
     uint32_t lfo_ph[2], lfo_rnd[2][2];
+#if WT_LFOSHAPES
+    int16_t ch_buf[2][512];                    /* the chorus's delay lines (WT2) */
+    uint32_t ch_ph; uint16_t ch_w;
+#endif
+#if WT_LFOSHAPES
+    int16_t lfo_tab[WT_NUSHAPE][WT_LTAB];      /* the drawn shapes, built by wt_synth_set_shape */
+#endif
     int32_t lfo_val[2];
     uint32_t rng, age;
     uint32_t last_subph;                       /* for SUB_CONT */
@@ -286,6 +317,7 @@ typedef struct {
     uint8_t no_midi_out;                      /* set while a note from USB MIDI is played: it is not sent back out */
     float sc_env, sc_gain;                    /* sidechain: the duck's envelope (1 = just kicked) and the gain last applied */
     uint8_t keymap[128];                      /* the note a key was played as (scale mode), so its release ends the right one */
+    int32_t gov_hold;                         /* halves spent below 60 % since the last lane was won back */
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
     int32_t nact;                             /* voices sounding in this block */
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
@@ -296,6 +328,7 @@ typedef struct {
 void wt_synth_init(wt_synth_t *s);
 void wt_synth_load(wt_synth_t *s, uint32_t pct);   /* the audio side tells the synth how busy the last block left the CPU: it sheds unison lanes when over, wins them back when idle */             /* default patch; no tables: call wt_synth_set_table */
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t);
+void wt_synth_set_shape(wt_synth_t *s, int k, const wt_lfoshape_t *sh);   /* build user shape k (a no-op without WT_LFOSHAPES) */
 void wt_synth_set_sample(wt_synth_t *s, int slot, const wt_sample_t *smp);   /* slot 0..WT_NSAMPLES-1; the synth does not own it */
 void wt_synth_defaults(wt_synth_t *s);         /* parameters to the descriptor defaults */
 void wt_synth_set_param(wt_synth_t *s, int id, int value);   /* clamps */

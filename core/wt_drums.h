@@ -10,12 +10,26 @@
 #define WT_DTRACKS 11
 #define WT_DSTEPS 64
 #define WT_NDPAT 8
-#define DS_ACCENT 0x80                  /* a drum step: 0 = off, 1..127 = velocity, + DS_ACCENT = accented */
+#define DS_ACCENT 0x80                  /* a drum step: 0 = off, 1..127 = velocity, + DS_ACCENT = loud accent */
+#define DX_SOFT 1                       /* a step's extras (dx_get / dx_set): bit 0 = soft accent (when DS_ACCENT is not set); bits 1..7 = (100 - probability %) / 2, 0..50 (0 = always plays) */
 typedef struct {
     uint8_t st[WT_DTRACKS][WT_DSTEPS];
     uint8_t len, rate, swing;           /* 1..64; SR_*; 50..75 */
     uint8_t lstart, llen, rsv[3];       /* the bar being looped: its first step and length (llen 0 = the whole pattern) */
+    uint8_t xp[WT_DTRACKS][WT_DSTEPS / 2];  /* the extras, packed (memory is tight): a 4-bit probability per step ... */
+    uint8_t xs[WT_DTRACKS][WT_DSTEPS / 8];  /* ... and a soft-accent bit; after everything else so the fields above keep their offsets */
 } wt_dpat_t;
+static inline int dx_get(const wt_dpat_t *p, int t, int i)
+{
+    int n = (p->xp[t][i >> 1] >> ((i & 1) * 4)) & 15;
+    return ((p->xs[t][i >> 3] >> (i & 7)) & 1) | ((n * 50 / 15) << 1);
+}
+static inline void dx_set(wt_dpat_t *p, int t, int i, int e)
+{
+    int n = ((e >> 1) * 15 + 25) / 50, sh = (i & 1) * 4;
+    p->xp[t][i >> 1] = (uint8_t)((p->xp[t][i >> 1] & ~(15 << sh)) | (n << sh));
+    p->xs[t][i >> 3] = (uint8_t)((p->xs[t][i >> 3] & ~(1 << (i & 7))) | ((e & 1) << (i & 7)));
+}
 
 struct wt_drums {
     drum909_t d9;
@@ -30,6 +44,7 @@ struct wt_drums {
     volatile uint16_t last_hit;         /* bit per track: set when it sounded (the screen flashes it) */
     float L[256], R[256], rev[256], dly[256];   /* the chunk's render */
     uint32_t kickmask;                  /* control blocks of this chunk where the bass drum is hit (muted or not): the sidechain's trigger */
+    uint32_t rng;                       /* the probability's dice (advanced only when a step has a probability) */
     int nsamp, active;
     struct { uint8_t blk, track; float vel; } ev[96];
     int nev;

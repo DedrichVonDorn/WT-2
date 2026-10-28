@@ -17,7 +17,8 @@ static wt_table_t TBL;
 static wt_drums_t D;
 
 static void (*pend_fn)(uint32_t); static uint32_t pend_arg; static int fake_fail;
-static int fake_run(void (*fn)(uint32_t), uint32_t arg) { pend_fn = fn; pend_arg = arg; return 1; }
+static int fake_runs;
+static int fake_run(void (*fn)(uint32_t), uint32_t arg) { fake_runs++; pend_fn = fn; pend_arg = arg; return 1; }
 static int fake_wait(void) { if (fake_fail) return -1; pend_fn(pend_arg); return 0; }
 
 static void fresh(void)
@@ -441,6 +442,55 @@ int main(void)
         { int minp = 99, maxp = -1; for (k = 0; k < 44100 * 6 / 256; k++) { wt_synth_render(&S, w, 256); if (D.pos >= 0) { if (D.pos < minp) minp = D.pos; if (D.pos > maxp) maxp = D.pos; } }
           CHECK(minp == 32 && maxp == 47, "the drum loop stays in bar 3 (steps %d..%d)", minp + 1, maxp + 1); }
         wt_drums_play(&S, 0);
+    }
+    {   /* accents and probability: a loud accent sets / adds, a soft accent likewise; a step with 0 % never plays, one with 100 % always */
+        static int16_t w[2 * 256];
+        wt_dpat_t *dp = &D.pat[5];
+        int hits[3], pk[4], r, k2, i2;
+        for (r = 0; r < 3; r++) {
+            fresh(); wt_drums_clear(dp); dp->len = 16; dp->st[0][0] = 100; dx_set(dp, 0, 0, r == 0 ? 50 << 1 : r == 1 ? 25 << 1 : 0);
+            D.cur = 5; wt_synth_set_param(&S, P_BPM, 240); wt_drums_play(&S, 1);
+            hits[r] = 0;
+            for (k2 = 0; k2 < 44100 * 8 / 256; k2++) { wt_synth_render(&S, w, 256); if (D.last_hit & 1u) { hits[r]++; D.last_hit = 0; } }
+            wt_drums_play(&S, 0);
+        }
+        CHECK(hits[0] == 0, "a step with 0%% probability played %d times", hits[0]);
+        CHECK(hits[2] >= 6 && hits[1] > 0 && hits[1] < hits[2], "probability 50%%: %d of %d", hits[1], hits[2]);
+        for (r = 0; r < 4; r++) {                  /* normal 60, loud fixed 127, loud +40, soft -30 of 60 */
+            fresh(); wt_drums_clear(dp); dp->len = 16; dp->st[0][0] = (uint8_t)(60 | (r == 1 || r == 2 ? DS_ACCENT : 0)); dx_set(dp, 0, 0, r == 3 ? DX_SOFT : 0);
+            D.cur = 5; wt_synth_set_param(&S, P_BPM, 120);
+            wt_synth_set_param(&S, P_DR_ACCENT, r == 2 ? 40 : 255); wt_synth_set_param(&S, P_DR_SOFT, -30);
+            wt_drums_play(&S, 1);
+            pk[r] = 0;
+            for (k2 = 0; k2 < 44100 / 256; k2++) { wt_synth_render(&S, w, 256); for (i2 = 0; i2 < 256 * 2; i2++) { int a = w[i2] < 0 ? -w[i2] : w[i2]; if (a > pk[r]) pk[r] = a; } }
+            wt_drums_play(&S, 0);
+        }
+        CHECK(pk[1] > pk[2] && pk[2] > pk[0] && pk[0] > pk[3], "accent levels: loud fixed %d, loud +40 %d, normal %d, soft -30 %d", pk[1], pk[2], pk[0], pk[3]);
+    }
+    {   int k2, n2 = 0;                        /* POLY 3: five notes held, three voices sound (the oldest are cut) */
+        static int16_t w[2 * 256];
+        fresh(); wt_synth_set_param(&S, P_VOICEMODE, 4);
+        for (k2 = 0; k2 < 5; k2++) { wt_synth_note_on(&S, 48 + 4 * k2, 100); wt_synth_render(&S, w, 256); }
+        for (k2 = 0; k2 < WT_NVOICES; k2++) n2 += S.v[k2].active != 0;
+        CHECK(n2 == 3, "POLY 3 with five notes: %d voices", n2);
+        wt_synth_note_off(&S, 64); wt_synth_note_off(&S, 60);
+        CHECK(S.v[0].gate || S.v[1].gate || S.v[2].gate, "POLY 3: the newest notes are still held");
+    }
+    {   /* no drums: the odd voices on the other core give the same samples as one core (the job runs at the wait, after the even voices) */
+        static int16_t a[2 * 256 * 40], b2[2 * 256 * 40];
+        int r2, k2, j, diff = 0;
+        fake_runs = 0;
+        for (r2 = 0; r2 < 2; r2++) {
+            int16_t *o2 = r2 ? b2 : a;
+            fresh(); wt_synth_set_drums(&S, 0);
+            wt_par_run = r2 ? fake_run : 0; wt_par_wait = r2 ? fake_wait : 0;
+            for (k2 = 0; k2 < 6; k2++) wt_synth_note_on(&S, 48 + 3 * k2, 100);
+            for (j = 0; j < 40; j++) { wt_synth_render(&S, o2 + 2 * 256 * j, 256); if (j == 25) wt_synth_note_off(&S, 48); }
+        }
+        for (k2 = 0; k2 < 2 * 256 * 40; k2++) diff += a[k2] != b2[k2];
+        CHECK(fake_runs > 100, "the voices never went to the other core (%d jobs)", fake_runs);
+        CHECK(diff == 0, "voices on two cores: %d samples differ from one core", diff);
+        wt_par_run = fake_run; wt_par_wait = fake_wait;
     }
     printf("drum_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

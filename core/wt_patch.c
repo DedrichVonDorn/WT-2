@@ -22,6 +22,7 @@ static const kv init_p[] = {
     {"AMP_ATK", "0"}, {"AMP_DEC", "500"}, {"AMP_SUS", "1000"}, {"AMP_REL", "300"}, {0, 0}};
 
 static const kv pad_p[] = {
+    {"VOICEMODE", "4"},
     {"A_ON", "1"}, {"A_TABLE", "0"}, {"A_WTPOS", SAW}, {"A_UNI", "5"}, {"A_DETUNE", "350"}, {"A_SPREAD", "800"},
     {"A_BLEND", "800"}, {"A_RAND", "100"}, {"A_LEVEL", "600"},
     {"B_ON", "1"}, {"B_TABLE", "0"}, {"B_WTPOS", SQUARE}, {"B_OCT", "-1"}, {"B_UNI", "3"}, {"B_DETUNE", "200"},

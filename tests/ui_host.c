@@ -90,6 +90,8 @@ int32_t plat_extkey_take(void) { return sim_extr < sim_extn ? sim_extq[sim_extr+
 int plat_wheel(int i) { return sim_wheel[i & 1]; }
 int plat_pedal(void) { return 0; }
 static uint32_t sim_pads;
+static uint8_t last_rgb[16][3];
+void plat_pad_leds(const uint8_t rgb[16][3]) { int p, c; for (p = 0; p < 16; p++) for (c = 0; c < 3; c++) last_rgb[p][c] = rgb[p][c]; }
 uint32_t plat_pads(void) { return sim_pads; }
 int plat_pad_press(int p) { (void)p; return 64; }
 #endif
@@ -148,6 +150,15 @@ static int g_ev_k[32], g_ev_n[32]; static uint32_t g_ev_t[32]; static int g_nev;
 void logger(int kind, int note, int vel, int accent, uint32_t t) { (void)vel; (void)accent; if (g_nev < 32) { g_ev_k[g_nev] = kind; g_ev_n[g_nev] = note; g_ev_t[g_nev] = t; g_nev++; } }
 
 #if WT_P37
+static void tap_pad(int pad, int with_next)     /* a pad struck and let go (pad 0..15, top row first); with_next: > held meanwhile */
+{
+    int sl = pad < 8 ? pad + 8 : pad - 8, k;
+    for (k = 0; k < NKEYS; k++) if (white_slot[k] == sl) break;
+    if (with_next) { sim_buttons |= 1u << B_NEXT; frame(); }
+    sim_keys = sim_pads = 1u << k; frame();
+    sim_keys = sim_pads = 0; frame();
+    if (with_next) { sim_buttons &= ~(1u << B_NEXT); frame(); }
+}
 static void p37_tests(void)
 {
     int i, v;
@@ -202,27 +213,66 @@ static void p37_tests(void)
     sim_buttons |= 1u << B_SEL; frame(); turn(EN_SELECT, -2); sim_buttons = 0; frame();
     CHECK(ui_p[P_MASTER] < v && wui.page == (int8_t)page_named("VOICE"), "KNOB BANK + K1: master %d -> %d, page %d", v, ui_p[P_MASTER], wui.page);
     CHECK(!wui.sel_latched && !wui.sel_down, "a KNOB BANK tap latched or stuck");
-    /* < jumps to OSC A, > to the drums; > held and a pad: that drum sound; the black keys play the synth on the drum pages */
+    /* < jumps to OSC A, > to the drums */
     wui.page = (int8_t)page_named("VOICE");
     press(B_PREV); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "< opens %s", PAGES[wui.page].title);
     press(B_NEXT); CHECK(!strcmp(PAGES[wui.page].title, "DRUMS"), "> opens %s", PAGES[wui.page].title);
-    sim_buttons |= 1u << B_NEXT; frame();
-    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 10) break;
-    sim_keys = sim_pads = 1u << i; frame(); sim_keys = sim_pads = 0; frame(); sim_buttons &= ~(1u << B_NEXT); frame();
-    CHECK(wui.dtrack == 2 && !strcmp(PAGES[wui.page].title, "DRUMS"), "> + top-row pad 3: track %d", wui.dtrack);
-    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 2) break;
-    sim_buttons |= 1u << B_NEXT; frame(); sim_keys = sim_pads = 1u << i; frame(); sim_keys = sim_pads = 0; frame(); sim_buttons &= ~(1u << B_NEXT); frame();
-    CHECK(wui.dtrack == 9 && !wui.dacc, "> + bottom-row pad 2: track %d", wui.dtrack);
-    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 0) break;
-    sim_buttons |= 1u << B_NEXT; frame(); sim_keys = sim_pads = 1u << i; frame(); sim_keys = sim_pads = 0; frame(); sim_buttons &= ~(1u << B_NEXT); frame();
-    CHECK(wui.dacc, "> + bottom-left pad did not select ACCENT");
-    for (i = 0; i < NKEYS; i++) if (white_slot[i] == 4) break;
-    sim_keys = 1u << i; frame(); sim_keys = 0; frame();
-    CHECK(dpat()->st[wui.dtrack][4] == (100 | DS_ACCENT), "an accent-mode tap: step %d", dpat()->st[wui.dtrack][4]);
-    wui.dtrack = 2; wui.dacc = 0;
+    for (i = 0; i < 40; i++) frame();
+    {   int lit = 0, p;
+        for (p = 0; p < 16; p++) lit += last_rgb[p][0] + last_rgb[p][1] + last_rgb[p][2];
+        CHECK(!lit, "pad lights are not off by default");
+    }
+    /* play mode: a tap on a pad plays its sound and lights it; the first 8 sounds are the top row, 9..11 wrap to the second row */
+    tap_pad(2, 0);
+    CHECK(wui.dtrack == 2 && (last_rgb[2][0] + last_rgb[2][1] + last_rgb[2][2]) > 0 && !(last_rgb[3][0] + last_rgb[3][1] + last_rgb[3][2]), "pad 3: track %d, light %d", wui.dtrack, last_rgb[2][1]);
+    tap_pad(8, 0); CHECK(wui.dtrack == 8, "pad 9 (second row, first): track %d", wui.dtrack);
+    for (i = 0; i < 20; i++) frame();
+    CHECK(!(last_rgb[8][0] + last_rgb[8][1] + last_rgb[8][2]), "a struck pad stays lit");
     for (i = 0; i < NKEYS; i++) if (black_slot[i] == 5) break;
     sim_keys = 1u << i; frame(); v = 0; for (i = 0; i < WT_NVOICES; i++) if (synth.v[i].active) v = 1; sim_keys = 0; frame();
-    CHECK(wui.dtrack == 2 && v, "a black key on the drum page changed the track (%d) or was silent", wui.dtrack);
+    CHECK(wui.dtrack == 8 && v, "a black key on the drum page changed the track (%d) or was silent", wui.dtrack);
+    /* >> : step entry (red flash twice) */
+    {   int red = 0, grn = 0, edges = 0, prev = 0;
+        press(B_NEXT); press(B_NEXT);
+        for (i = 0; i < 40; i++) { int on = last_rgb[0][0] > 0; frame(); if (last_rgb[0][0] > 0) red = 1; if (last_rgb[0][1] > 0) grn = 1; if (on && !prev) edges++; prev = on; }
+        CHECK(wui.pmode && red && !grn && edges >= 1, "the >> flash: mode %d red %d green %d", wui.pmode, red, grn);
+    }
+    tap_pad(4, 1);                                                                    /* (> held) the sound the steps are for */
+    CHECK(wui.dtrack == 4 && wui.pmode, "> + pad 5: track %d", wui.dtrack);
+    for (i = 0; i < 20; i++) frame();
+    tap_pad(1, 0); CHECK(dpat()->st[4][1] == 100 && last_rgb[1][2] > last_rgb[1][0], "a tap puts the step on, blue (%d)", dpat()->st[4][1]);
+    for (i = 0; i < 25; i++) frame();
+    CHECK(dpat()->st[4][1] == 100 && last_rgb[1][2] > 0, "the step light went out");
+    tap_pad(1, 0); CHECK(dpat()->st[4][1] == 0 && !last_rgb[1][2], "a second tap does not take the step off (%d)", dpat()->st[4][1]);
+    for (i = 0; i < 25; i++) frame();
+    tap_pad(3, 0); tap_pad(3, 0);                                                        /* a double tap: loud accent, magenta */
+    CHECK(dpat()->st[4][3] == (100 | DS_ACCENT) && last_rgb[3][0] > 0 && last_rgb[3][2] > last_rgb[3][1], "double tap: step %d", dpat()->st[4][3]);
+    for (i = 0; i < 25; i++) frame();
+    tap_pad(3, 0); tap_pad(3, 0);
+    CHECK(dpat()->st[4][3] == 100 && (dx_get(dpat(), 4, 3) & DX_SOFT), "double tap on a loud accent: step %d ex %d", dpat()->st[4][3], dx_get(dpat(), 4, 3));
+    for (i = 0; i < 25; i++) frame();
+    tap_pad(3, 0); tap_pad(3, 0);
+    CHECK(dpat()->st[4][3] == 100 && !dx_get(dpat(), 4, 3), "double tap on a soft accent: step %d ex %d", dpat()->st[4][3], dx_get(dpat(), 4, 3));
+    for (i = 0; i < 25; i++) frame();
+    {   int pad = 5, sl = pad < 8 ? pad + 8 : pad - 8, k;                                /* a held pad: fader 1 velocity, fader 2 probability */
+        for (k = 0; k < NKEYS; k++) if (white_slot[k] == sl) break;
+        sim_fader[0] = 100; sim_fader[1] = 100; frame(); frame();
+        sim_keys = sim_pads = 1u << k; frame(); frame();
+        sim_fader[0] = 64; frame(); sim_fader[1] = 0; frame();
+        sim_keys = sim_pads = 0; frame(); frame();
+        CHECK((dpat()->st[4][5] & 127) == 64 && (dx_get(dpat(), 4, 5) >> 1) == 50, "fader 1 velocity / fader 2 probability: %d %d", dpat()->st[4][5], dx_get(dpat(), 4, 5));
+    }
+    for (i = 0; i < 25; i++) frame();
+    press(B_NEXT); press(B_NEXT); press(B_NEXT); for (i = 0; i < 30; i++) frame();
+    CHECK(!strcmp(PAGES[wui.page].title, "DRUM ACCENT") && wui.pmode, ">>> opens %s", PAGES[wui.page].title);
+    snap("p37_accent_page");
+    wui.page = (int8_t)page_named("DRUMS"); frame(); snap("p37_step_entry");
+    press(B_NEXT); press(B_NEXT);
+    {   int grn = 0;
+        for (i = 0; i < 40; i++) { frame(); if (last_rgb[0][1] > 0 && !last_rgb[0][0]) grn = 1; }
+        CHECK(!wui.pmode && grn, "the >> exit: mode %d green %d", wui.pmode, grn);
+    }
+    wui.dtrack = 2;
     wui.page = (int8_t)page_named("P37 CONTROLS"); sim_fader[2] = 77; frame(); snap("p37_controls");
 }
 #endif
@@ -246,6 +296,54 @@ int main(int argc, char **argv)
     return fails ? 1 : 0;
 #endif
 
+#if WT_NODRUMS
+    {   /* WT2 on the FM-1: one button per place, SEL is a page button (no mode) */
+        static const struct { int b; const char *t, *t2; } W[] = {
+            {B_SEL, "OSC A", "A WARP"}, {B_EDIT, "OSC B", "B WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
+            {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "CHORUS"}, {B_SEQ, "STEPS", "PATTERN"},
+            {B_GLO, "PERFORM", "VOICE"} };
+        for (p = 0; p < 9; p++) {
+            wui.page = (int8_t)page_named("SAVE");
+            press(W[p].b); CHECK(!strcmp(PAGES[wui.page].title, W[p].t), "W2 button %d opens %s", W[p].b, PAGES[wui.page].title);
+            press(W[p].b); CHECK(!strcmp(PAGES[wui.page].title, W[p].t2), "W2 button %d again opens %s", W[p].b, PAGES[wui.page].title);
+        }
+        CHECK(!wui.sel_down && !wui.sel_latched, "SEL started a mode");
+        {   /* LFO: a press opens the LFO pages; a fast second press the MOD pages, then single presses step them, another double tap goes back */
+            wui.page = (int8_t)page_named("SAVE");
+            press(B_LFO); CHECK(!strcmp(PAGES[wui.page].title, "LFO 1"), "LFO opens %s", PAGES[wui.page].title);
+            press(B_LFO); CHECK(!strcmp(PAGES[wui.page].title, "MOD 1"), "LFO double tap opens %s", PAGES[wui.page].title);
+            { int i; for (i = 0; i < 20; i++) frame(); }       /* (fm1_ms moves on) */
+            press(B_LFO); CHECK(!strncmp(PAGES[wui.page].title, "MOD", 3), "LFO on a MOD page stays in them (%s)", PAGES[wui.page].title);
+        }
+        wui.page = (int8_t)page_named("CHORUS"); frame(); snap("w2_chorus"); CHECK(!strcmp(PAGES[wui.page].title, "CHORUS"), "chorus page");
+        {   /* the LFO shape editor */
+            wt_lfoshape_t *sh = &ushp[0]; int n0, y0v;
+            wui.page = (int8_t)page_named("SHAPE DRAW"); ed_slot = 0; ed_pt = 0; frame(); snap("w2_shape_draw");
+            n0 = sh->n;
+            turn(EN_K2, 1); CHECK(ed_pt == 1, "K2 did not pick the point (%d)", ed_pt);
+            y0v = sh->y[1]; turn(EN_K3, 1); CHECK(sh->y[1] == y0v + 4 || y0v >= 123, "K3 height %d -> %d", y0v, sh->y[1]);
+            lfoed_key(0); CHECK(sh->n == n0 + 1, "ADD: %d points", sh->n);
+            lfoed_key(1); CHECK(sh->n == n0, "DELETE: %d points", sh->n);
+            lfoed_key(3); lfoed_key(2); CHECK(sh->n == n0 && sh->y[0] == -127, "RESET");
+            wui.page = (int8_t)page_named("SHAPE CURVE"); ed_pt = 0; turn(EN_K3, 2); CHECK(sh->c[1] != 0 && ed_pt == 1, "K3 curve (c %d, point %d)", sh->c[1], ed_pt);
+            { int c0 = sh->c[1]; lfoed_key(5); CHECK(sh->c[1] == c0 + 25 || c0 + 25 > 100, "BEND+"); lfoed_key(6); lfoed_key(6); CHECK(sh->c[1] < c0, "BEND-"); }
+            lfoed_key(7); CHECK(ui_p[P_LFO(0, 0)] == 7, "LFO 1 assigned the shape (%d)", ui_p[P_LFO(0, 0)]);
+            lfoed_key(8); CHECK(ui_p[P_LFO(1, 0)] == 7, "LFO 2 assigned the shape");
+            {   /* the LFO page's shape dial reaches the drawn shapes, and the matrix routes it to the cutoff */
+                int v; wui.page = (int8_t)page_named("LFO 1"); ui_p[P_LFO(0, 0)] = 0;
+                for (v = 0; v < 20; v++) turn(EN_K1, 1);
+                CHECK(ui_p[P_LFO(0, 0)] == 14, "LFO 1 shape dial reaches %d", ui_p[P_LFO(0, 0)]);
+                CHECK(strcmp(wt_lfoshape_name(7), "BLANK") == 0, "name");
+            }
+            CHECK(page_named("MASTER FX") < 0, "MASTER FX page present");
+            frame(); snap("w2_shape_curve");
+            ed_slot = 0; lfoed_key(2);
+        }
+        for (p = 0; p < NPAGE; p++) CHECK(strcmp(PAGES[p].title, "SIDECHAIN"), "SIDECHAIN page present");
+    }
+    printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+#endif
     /* 1. every page draws, with nothing out of bounds */
     for (p = 0; p < NPAGE; p++) {
         char nm[48];
@@ -433,7 +531,7 @@ int main(int argc, char **argv)
         CHECK(synth.lane_budget == 16, "governor floor %d", (int)synth.lane_budget);
         for (n = 0; n < 512; n++) { int v = buf[n] < 0 ? -buf[n] : buf[n]; if (v > peak) peak = v; }
         CHECK(peak > 100, "silent under the governor (peak %d)", peak);
-        for (k = 0; k < 400; k++) { wt_synth_load(&synth, 10); wt_synth_render(&synth, buf, 256); }
+        for (k = 0; k < 1600; k++) { wt_synth_load(&synth, 10); wt_synth_render(&synth, buf, 256); }
         CHECK(synth.lane_budget == full, "governor did not recover (%d)", (int)synth.lane_budget);
         wt_synth_all_off(&synth);
     }

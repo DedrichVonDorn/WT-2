@@ -417,6 +417,11 @@ def main():
         stem += "-" + model
         OUT = OUT.parent / f"{BOARD}-{model}"     # its own objects: the Pro build's stay as they are
         LDR = OUT / "loader"
+    if os.environ.get("VARIANT", "").lower() == "wt2":      # WT2: no drums, both cores for the voices (-DWT_NODRUMS=1)
+        stem = stem.replace("wt1", "wt2", 1)
+        OUT = pkg_dir / ("wt2" if OUT == pkg_dir else "wt2-" + OUT.name)
+        LDR = OUT / "loader"
+        BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], "-DWT_NODRUMS=1"]
     name = f"{stem}.fwsc"
     if a.release:
         # identity FM-1_9 + major, minor, patch as two digits each (0.10 -> FM-1_9001000). FM-1 is the

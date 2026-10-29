@@ -262,6 +262,8 @@ Sources: LFO1, LFO2, ENV2, ENV3, VEL, NOTE, MAC1 to MAC4, RAND, MOD (the MIDI mo
 
 **Using a drawn shape**: set an LFO's SHAPE to a drawn shape (or press LFO 1 / LFO 2 on the shape editor, section 6.2), then on LFO 1 GOES TO choose CUTOFF (or any of the 20 destinations) and set AMOUNT. With the vowel filter, CUTOFF is the vowel, so a drawn shape can sweep through A E I O U.
 
+**What a drawn shape cannot reach**: a drawn shape (like any LFO) works only through the 20 destinations above. It cannot modulate the chorus rate, depth or mix, the delay, reverb or tape, the envelopes, the LFO rates, the noise level or filter, the sub level, the arp or sequencer, or the master level. The vowel filter's own settings are reached indirectly: in vowel mode CUTOFF is the vowel position. More destinations need new entries in the core's destination list (a firmware change, with a RAM check; about 7.5 KB is free). This is not yet verified on hardware: a drawn shape sweeping these destinations on a real FM-1 is untested.
+
 ### 5.6 Sequencer (SEQ)
 
 STEPS (16 steps per bar page, pattern chooser on the black keys), PATTERN (length, rate, swing, direction), GENERATE (density, range, spice, roll), PATTERN LENGTH (double, halve, loop bar), REMOVE BARS, PATTERN 2 (pattern, transpose, clear), PLAY SETUP (tempo, accent, slide time). Editing steps, accent, slide, long notes, chance and recording work exactly as in the FM-1 manual, chapter 8. There is no drum sequencer.

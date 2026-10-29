@@ -119,7 +119,12 @@ static const wpage_t PAGES[] = {
     {"DRUM FX", B_FX, K_DIALS, {"DR_DIST", "DR_DRIVE", "DR_DLSEND", "DR_RVSEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
 #endif
 #if WT_LFOSHAPES
+#if WT_NODRUMS
+    {"CHORUS", B_FX, K_DIALS, {"CH_MIX", "CH_RATE", "CH_DEPTH", "HYPER"}, {"MIX", "RATE", "DEPTH", "HYPER"}},
+    {"COMPRESS", B_FX, K_DIALS, {"FX_COMP", 0, 0, 0}, {"AMOUNT", 0, 0, 0}},
+#else
     {"CHORUS", B_FX, K_DIALS, {"CH_MIX", "CH_RATE", "CH_DEPTH", 0}, {"MIX", "RATE", "DEPTH", 0}},
+#endif
 #endif
     {"DELAY", B_FX, K_DIALS, {"DL_SEND", "DL_TIME", "DL_FDBK", "BPM"}, {"SYNTH SEND", "TIME", "FEEDBACK", "TEMPO"}},
     {"DELAY 2", B_FX, K_DIALS, {"DL_TONE", "DL_LEVEL", "DL_HPF", "DL_TYPE"}, {"TONE", "RETURN", "HI-PASS", "TYPE"}},
@@ -131,6 +136,9 @@ static const wpage_t PAGES[] = {
     {"ARP", BT_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
     {"ARP 2", BT_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
+#if WT_NODRUMS
+    {"UNISON", B_GLO, K_DIALS, {"UNI_TOP", 0, 0, 0}, {"TOP NOTE ONLY", 0, 0, 0}},
+#endif
     {"SCALE", B_GLO, K_DIALS, {"SCALE", "ROOT", "SCALE_SEQ", 0}, {"SCALE", "ROOT", "HOLD SEQ TO IT", 0}},
 #if WT_NODRUMS
     {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_OUTCH", "USB_AUDIO", 0}, {"IN CHANNEL", "OUT CHANNEL", "USB AUDIO", 0}},
@@ -153,6 +161,13 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
     {"A_PAN", D_PAN, 1, 1}, {"B_PAN", D_PAN_B, 1, 1}, {"A_SEMI", D_PITCH, 24, 1000}, {"B_SEMI", D_PITCH_B, 24, 1000},
     {"A_FM", D_FM, 1, 1}, {"B_FM", D_FM_B, 1, 1}, {"A_MORPH", D_MORPH, 1, 1}, {"B_MORPH", D_MORPH_B, 1, 1},
     {"F_CUTOFF", D_CUTOFF, 6, 10}, {"F_RESO", D_RESO, 1, 1}, {"F_DRIVE", D_DRIVE, 1, 1}, {"SUB_PW", D_SUBPW, 1, 1},
+#if WT_NODRUMS
+    {"SUB_LEVEL", D_SUBLVL, 1, 1}, {"NOI_LEVEL", D_NOILVL, 1, 1},
+    {"AMP_ATK", D_AMPATK, 1, 1}, {"AMP_DEC", D_AMPDEC, 1, 1}, {"AMP_REL", D_AMPREL, 1, 1},
+    {"LFO1_RATE", D_LFO1R, 1, 1}, {"LFO2_RATE", D_LFO2R, 1, 1},
+    {"CH_MIX", D_CHMIX, 1, 1}, {"DL_SEND", D_DLSEND, 127, 1000}, {"RV_SEND", D_RVSEND, 127, 1000},
+    {"MASTER", D_MASTER, 1, 1},
+#endif
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
 /* the pattern's own settings are shown on dials too: "virtual" parameters after the synth's (ids P_COUNT ..), kept in the pattern */
@@ -235,7 +250,11 @@ static const char *const E_SMP[5] = {"NONE", "CRACKLE", "AIR", "RUMBLE", "(EMPTY
 #define LFO_NAME(v) E_LFO[(v) % 7]
 #endif
 static const char *const E_LFO[7] = {"SINE", "TRIANGLE", "SAW UP", "SQUARE", "S&H", "SMOOTH", "SAW DOWN"};
+#if WT_NODRUMS
+static const char *const E_WARP[7] = {"OFF", "BEND", "SYNC", "MIRROR", "ASYM", "QUANT", "PWM"};
+#else
 static const char *const E_WARP[4] = {"OFF", "BEND", "SYNC", "MIRROR"};
+#endif
 
 static const char *const E_CPU[3] = {"FULL", "AUTO", "SAVE"};
 #if WT_NODRUMS
@@ -248,7 +267,9 @@ static const char *const SHAPE_NAME[9] = {"TRIANGLE", "SAW", "SQUARE", "SINE", "
 static const char *const E_DGS[3] = {"FOUR FLOOR", "BREAK", "RANDOM"};
 static const char *const E_ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const E_CLK[3] = {"INTERNAL", "MIDI IN", "USB"};
+#if !WT_NODRUMS
 static const char *const E_KIT[2] = {"909", "808"};
+#endif
 static const char *const E_AMODE[AM_N] = {"UP", "DOWN", "UP-DOWN", "DOWN-UP", "RANDOM", "PLAYED", "CHORD"};
 static const char *const E_ARATE[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
 static const char *const E_RATE[4] = {"1/16", "1/16T", "1/32", "1/8T"};
@@ -278,9 +299,16 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_LFO1_SYNC || id == P_LFO2_SYNC) return wt_lfo_div_names[v > 15 ? 15 : v];
     if (id == P_ROOT) return E_ROOT[v % 12];
     if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
-    if (id == P_SYN_DIST || id == P_DR_DIST) return wt_fx_dist_names[v & 7];
+    if (id == P_SYN_DIST) return wt_fx_dist_names[v & 7];
+#if !WT_NODRUMS
+    if (id == P_DR_DIST) return wt_fx_dist_names[v & 7];
+#endif
     if (id == VP_DCLEAR) return v ? "DONE" : "TURN >";
+#if WT_NODRUMS
+    if (id == P_DR_KIT) return E_ONOFF[v & 1];          /* UNI_TOP */
+#else
     if (id == P_DR_KIT) return E_KIT[v & 1];
+#endif
     if (id == P_DR_SEQ || id == P_CORE2) return E_ONOFF[v & 1];
     if (id == VP_CLEAR) return v ? "DONE" : "TURN >";
     if (id >= P_COUNT) return 0;
@@ -295,7 +323,13 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_VOICEMODE) return E_VMODE[v < 0 ? 0 : v > 8 ? 8 : v];
     if (id == P_NOI_SMP) return E_SMP[v > 4 ? 4 : v];
     if (id == P_LFO(0, 0) || id == P_LFO(1, 0)) return LFO_NAME(v < 0 ? 0 : v);
-    if (id == P_OSC(0, O_WARPMODE) || id == P_OSC(1, O_WARPMODE)) return E_WARP[v & 3];
+    if (id == P_OSC(0, O_WARPMODE) || id == P_OSC(1, O_WARPMODE)) {
+#if WT_NODRUMS
+        return E_WARP[v < 0 ? 0 : v > 6 ? 6 : v];
+#else
+        return E_WARP[v & 3];
+#endif
+    }
     if (id == P_OSC(0, O_ON) || id == P_OSC(1, O_ON) || id == P_SUB_ON || id == P_NOI_ON || id == P_FX0 + FX_DL_PING) return E_ONOFF[v & 1];
     if (id == P_FX0 + FX_DIST) return wt_fx_dist_names[v & 7];
     if (id == P_FX0 + FX_DL_TIME) return wt_fx_div_names[v > 12 ? 12 : v];
@@ -1172,7 +1206,7 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #endif
 #if WT_NODRUMS
 #if WT_LFOSHAPES
-    {B_FX, "FX", {"SYNTH FX", "CHORUS", "DELAY", "REVERB", "EQ", 0, 0, 0}},
+    {B_FX, "FX", {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB", "EQ", 0, 0}},
 #else
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DELAY", "REVERB", "EQ", 0, 0, 0}},
 #endif
@@ -1191,7 +1225,7 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #endif
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
 #if WT_W2
-    {B_GLO, "GLOBAL", {"PERFORM", "VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0}},
+    {B_GLO, "GLOBAL", {"PERFORM", "VOICE", "UNISON", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0}},
 #else
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
 #endif

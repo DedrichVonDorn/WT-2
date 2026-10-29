@@ -358,6 +358,19 @@ int main(int argc, char **argv)
             for (k = 0; k < 4; k++) if (PAGES[p].l[k]) CHECK(strcmp(PAGES[p].l[k], "DRUM CHANNEL"), "drum channel knob on %s", t);
         }
         CHECK(P_COUNT == 206, "parameter count %d", P_COUNT);
+        CHECK(page_named("COMPRESS") >= 0 && page_named("UNISON") >= 0, "compress and unison pages");
+        CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6 && wt_param_desc[P_OSC(1, O_WARPMODE)].max == 6, "warp mode range %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
+        CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST && wt_param_find("DR_KIT") < 0, "UNI_TOP / HYPER names");
+        CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_COUNT && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
+        {   int ci = page_named("CHORUS"), ui = page_named("UNISON"), co = page_named("COMPRESS");
+            CHECK(ci >= 0 && pid[ci][3] == P_DR_DIST, "chorus HYPER knob");
+            CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");
+            CHECK(co >= 0 && pid[co][0] == wt_param_find("FX_COMP"), "compress FX_COMP knob");
+            wui.page = (int8_t)page_named("SAVE"); press(B_FX); press(B_FX); press(B_FX);
+            CHECK(!strcmp(PAGES[wui.page].title, "COMPRESS"), "FX third press is %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO);
+            CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL third press is %s", PAGES[wui.page].title);
+        }
         {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
             int mi = page_named("MIDI");
             CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] < 0, "MIDI knobs");

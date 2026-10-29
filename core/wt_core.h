@@ -82,14 +82,18 @@ int wt_gen_odd_even(wt_table_t *t);         /* 16 frames, odd harmonics to even 
 /* ---- parameters (all int16; ranges in wt_param_desc) ---- */
 enum { MOD_NONE, S_LFO1, S_LFO2, S_ENV2, S_ENV3, S_VEL, S_NOTE, S_MAC1, S_MAC2, S_MAC3, S_MAC4, S_RAND, S_MOD, S_ACCENT, S_COUNT };
 enum { D_NONE, D_WTPOS, D_WTPOS_B, D_WARP, D_WARP_B, D_DETUNE, D_DETUNE_B, D_LEVEL, D_LEVEL_B, D_PAN, D_PAN_B,
-       D_PITCH, D_PITCH_B, D_FM, D_FM_B, D_MORPH, D_MORPH_B, D_CUTOFF, D_RESO, D_DRIVE, D_SUBPW, D_COUNT };
+       D_PITCH, D_PITCH_B, D_FM, D_FM_B, D_MORPH, D_MORPH_B, D_CUTOFF, D_RESO, D_DRIVE, D_SUBPW,
+#if WT_NODRUMS
+       D_SUBLVL, D_NOILVL, D_AMPATK, D_AMPDEC, D_AMPREL, D_LFO1R, D_LFO2R, D_CHMIX, D_DLSEND, D_RVSEND, D_MASTER,
+#endif
+       D_COUNT };
                                                /* osc dest = base + osc (0 = A, 1 = B) */
 extern const char *const wt_src_names[S_COUNT], *const wt_dst_names[D_COUNT];
 
 enum { O_ON, O_TABLE, O_WTPOS, O_WARPMODE, O_WARP, O_OCT, O_SEMI, O_FINE, O_PHASE, O_RAND, O_UNI, O_DETUNE,
        O_BLEND, O_SPREAD, O_LEVEL, O_PAN, O_FM, O_PD, O_TABLE2, O_MORPH, O_FLT, O_SIZE };
 /* Mapped to Serum 2:
- *  O_WARPMODE 0 off, 1 bend, 2 sync, 3 mirror (Serum's warp menu, a small subset).
+ *  O_WARPMODE 0 off, 1 bend, 2 sync, 3 mirror. WT-2 also has 4 asym, 5 quantize, 6 PWM.
  *  O_FM  frequency modulation by the OTHER oscillator (Serum "FM (B)": linear, thru-zero). The other oscillator may be
  *        turned down to LEVEL 0 and still modulates. O_PD is phase distortion from the other oscillator ("PD (B)").
  *  O_TABLE2 / O_MORPH: crossfade to a second wavetable read at the same WT POS (the same as the morph a sweep
@@ -208,6 +212,10 @@ typedef struct {
     int32_t fa1, fa2, fa3, fk, fmix, fdrive;
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
     int32_t velgain;
+#if WT_NODRUMS
+    int16_t amp_atk, amp_dec, amp_rel;   /* amp envelope times after modulation (the patch value when nothing is routed) */
+    int16_t gd[6];                       /* global destinations from this voice: LFO rates, chorus, sends, master */
+#endif
 } wt_voice_t;
 
 
@@ -335,6 +343,11 @@ typedef struct {
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
     int fx_ran;                                /* the effects ran in the last block (they idle when off and silent) */
     int32_t cpu_samples;                       /* voice-samples rendered (for benchmarks) */
+#if WT_NODRUMS
+    int32_t vc_g, lim_g;                   /* Q15: smoothed 1/sqrt(voices), and the output rider (32768 = unity) */
+    int16_t hold_gd[6];                    /* global mods from the newest sounding voice */
+    int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
+#endif
 } wt_synth_t;
 
 void wt_synth_init(wt_synth_t *s);
@@ -386,6 +399,7 @@ extern int (*wt_par_wait)(void);                                /* 0 = done; non
 void wt_synth_bend(wt_synth_t *s, int v);
 void wt_synth_modwheel(wt_synth_t *s, int v);
 int wt_synth_active_voices(const wt_synth_t *s);
+int wt_voice_lanes(const wt_synth_t *s, int i);   /* WT-2: unison lanes given to voice i this block (0 if it is silent). WT-1: 0 */
 /* interleaved stereo int16; frames must be a multiple of WT_CTL */
 extern uint32_t (*wt_clock)(void);            /* a free-running tick counter for the performance page (the device sets it; null = off) */
 void wt_synth_render(wt_synth_t *s, int16_t *out, int frames);

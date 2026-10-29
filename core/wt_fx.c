@@ -3,6 +3,15 @@
  * er99_dly_tick, master distortion and master_glue (GPL-3.0). See fxbus.h. */
 #define WT_FX_TABLES_DEFINE                /* this unit owns the effects' tables */
 #include "wt_fx.h"
+#ifndef WT_POOL
+#define WT_POOL
+#endif
+#if WT_NODRUMS && defined(WT_DEVICE)
+/* reverb lines out of wt_synth_t (the 96 KB RAM) and into the pool, which the drum machine no longer uses */
+static int16_t rv_comb[FX_RV_COMB_TOTAL] WT_POOL;
+static float rv_ap[FX_RV_AP_TOTAL] WT_POOL;
+static float rv_apr[FX_RV_APR_TOTAL] WT_POOL;
+#endif
 
 static const int32_t fx_cl[4] = { 1116, 1188, 1277, 1356 };
 static const int32_t fx_al[2] = { 556, 441 };
@@ -143,6 +152,14 @@ void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len)
         p[i] = 0;
     for (int i = 0; i < dly_len; ++i)
         dly_buf[i] = 0;
+#if WT_NODRUMS && defined(WT_DEVICE)
+    f->comb = rv_comb;
+    f->ap = rv_ap;
+    f->apr = rv_apr;
+    for (int i = 0; i < FX_RV_COMB_TOTAL; ++i) rv_comb[i] = 0;
+    for (int i = 0; i < FX_RV_AP_TOTAL; ++i) rv_ap[i] = 0.0f;
+    for (int i = 0; i < FX_RV_APR_TOTAL; ++i) rv_apr[i] = 0.0f;
+#endif
     f->dbuf = dly_buf;
     f->dlen = dly_len;
 

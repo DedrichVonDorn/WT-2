@@ -38,14 +38,21 @@ struct fxbus {
     /* reverb */
     float rv_decay, rv_tone, rv_level;
     d9_biquad_t rv_hp;
+#if WT_NODRUMS && defined(WT_DEVICE)
+    /* WT-2: these lines live in the pool (wt_fx.c), not in wt_synth_t. The 96 KB RAM is the tight region;
+     * the drum machine used to occupy the pool space this takes. Pointers so f->comb[i] is unchanged. */
+    int16_t *comb;
+    float *ap, *apr;
+#else
     int16_t comb[FX_RV_COMB_TOTAL];
     float ap[FX_RV_AP_TOTAL];
+    float apr[FX_RV_APR_TOTAL];       /* X0X stereo: the right side reads the combs with alternating
+                                       * signs through its own allpasses (the left is 9W9's) */
+#endif
     int32_t cpos[4], apos[2];
     float cdmp[4];
     int32_t rv_quiet;
-    float apr[FX_RV_APR_TOTAL];       /* X0X stereo: the right side reads the combs with alternating
-                                       * signs through its own allpasses (the left is 9W9's) */
-    int32_t aposr[2];
+    int32_t aposr[2];                 /* the right side's allpass positions */
     /* delay */
     float dl_time_ms, dl_fdbk, dl_tone, dl_level, bpm, wear;
     int32_t dl_div, dl_type;

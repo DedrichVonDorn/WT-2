@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * WT-1 drums: see wt_drums.h. This unit also holds the engines (X0X's 909 and 808) and their data, as one translation unit. */
+ * WT-1 drums: see wt_drums.h. This unit also holds the engines (X0X's 909 and 808) and their data, as one translation unit.
+ * WT-2 (WT_NODRUMS) does not compile this file: the engines, the sample ROMs and the pattern player are not in that product. */
+#if !WT_NODRUMS
 #include "drums/dr_tables.c"
 #include "drums/dr_samples.c"
 #include "drums/drum909.c"
 #include "drums/drum808.c"
 #include "wt_drums.h"
-
-int (*wt_par_run)(void (*fn)(uint32_t), uint32_t arg);
-int (*wt_par_wait)(void);
+/* wt_par_run / wt_par_wait are defined in wt_synth.c (WT-2 links that and not this file) */
 
 static const uint8_t DRATE[SR_N] = {4, 6, 8, 3};          /* steps per beat: 16th, 16th triplet, 32nd, 8th triplet */
 static const char *const NAME9[WT_DTRACKS] = {"BD", "SD", "LT", "MT", "HT", "RS", "CP", "CH", "OH", "CR", "RD"};
@@ -293,3 +293,4 @@ int wt_dpat_loop(wt_dpat_t *p, int bar)
     return 1;
 }
 int wt_dpat_loop_bar(const wt_dpat_t *p) { return p->llen ? p->lstart / 16 + 1 : 0; }
+#endif /* !WT_NODRUMS */

@@ -2,7 +2,9 @@
  * WT-1 core: voices, wavetable oscillators (unison, warp), filter, envelopes, LFOs, mod matrix.
  * Integer only. Control values are recomputed every WT_CTL samples. */
 #include "wt_int.h"
+#if !WT_NODRUMS
 #include "wt_drums.h"
+#endif
 #ifdef WT_DEVICE                    /* firmware/src/libc.c has exactly these two */
 void *memset(void *d, int c, unsigned n);
 void *memcpy(void *d, const void *s, unsigned n);
@@ -272,7 +274,11 @@ static inline int32_t softclip(int32_t x)           /* x - x^3 / 6.75, input cla
 static wt_table_t g_saw;                          /* one band-limited saw cycle, shared */
 #ifdef WT_DEVICE
 extern const int16_t wt_saw_frame[WT_N];          /* generated (tools/gen_wt_data) */
+#if WT_NODRUMS
+static int16_t g_saw_mem[1152] WT_POOL;           /* the sub's saw, in the pool on WT-2 (the 96 KB RAM is the tight one) */
+#else
 static int16_t g_saw_mem[1152];                   /* 7 levels of one frame: 512 + 256 + 128 + 4 x 64 samples */
+#endif
 static void saw_init(void)
 {
     if (!g_saw.mem) wt_table_build_levels(&g_saw, "SAW", wt_saw_frame, 1, 1, 1, 0, g_saw_mem, 1152);
@@ -320,6 +326,9 @@ static inline int32_t noise_color(wt_synth_t *s, wt_voice_t *v, int ch, int type
 
 /* ---------------------------------------------------------------- effects */
 static int16_t g_dly[WT_DLY_LEN] WT_POOL;          /* the delay line (one synth per program) */
+/* the second core's hooks live with the synth: WT-2 does not link the drum unit that used to define them */
+int (*wt_par_run)(void (*fn)(uint32_t), uint32_t arg);
+int (*wt_par_wait)(void);
 
 static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell the effects */
 {
@@ -474,7 +483,10 @@ void wt_synth_init(wt_synth_t *s)
     memset(s, 0, sizeof *s);
     s->rng = 0x12345679u;
     s->lane_budget = WT_NVOICES * 2 * WT_MAXUNI;
-    s->sc_gain = 1.0f; s->mix_syn_g = 1.0f; s->mix_dr_g = 1.0f;
+    s->mix_syn_g = 1.0f;
+#if !WT_NODRUMS
+    s->sc_gain = 1.0f; s->mix_dr_g = 1.0f;
+#endif
     s->lfo_rnd[0][0] = rnd32(s); s->lfo_rnd[0][1] = rnd32(s);
     s->lfo_rnd[1][0] = rnd32(s); s->lfo_rnd[1][1] = rnd32(s);
     saw_init();
@@ -553,10 +565,15 @@ static void midi_note(wt_synth_t *s, int on, int note, int vel)
 
 int wt_syn_audible(const wt_synth_t *s)
 {
-    int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2, t;
+    /* P_DR_MUTE stays in every patch. Solo on the drum machine (2) still silences the synth, so a stored patch sounds as it did. */
+    int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2;
+#if !WT_NODRUMS
+    int t;
     if (s->dr) for (t = 0; t < WT_DTRACKS; t++) any |= s->dr->mute[t] == 2;
+#endif
     return s->p[P_SYN_MUTE] != 1 && (!any || s->p[P_SYN_MUTE] == 2);
 }
+#if !WT_NODRUMS
 int wt_drums_audible(const wt_synth_t *s)
 {
     int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2, trk = 0, t;
@@ -572,6 +589,7 @@ int wt_track_audible(const wt_synth_t *s, int t)
     if (s->dr->mute[t] == 1 || s->p[P_DR_MUTE] == 1) return 0;
     return !(any || trk) || s->dr->mute[t] == 2 || s->p[P_DR_MUTE] == 2;
 }
+#endif
 
 void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
 {
@@ -1120,11 +1138,16 @@ static void voice_job(uint32_t unused)
 
 static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 {
+#if !WT_NODRUMS
     wt_drums_t *D = s->dr;
-    int b, i, k, started = 0;
+    int started = 0;
+#endif
+    int b, i, k;
     uint32_t t0, t1;
     wt_clk_plan(s, n / WT_CTL);                                  /* the clock for this chunk: internal, or locked to the ticks that came in */
+#if !WT_NODRUMS
     if (D) started = wt_drums_chunk_start(s, n);                 /* the drums, on the other core if there is one, while the voices render here */
+#endif
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
         memset(accL, 0, WT_CTL * sizeof(int32_t)); memset(accR, 0, WT_CTL * sizeof(int32_t));
@@ -1141,7 +1164,11 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             vjob_n = 0;
             for (k = 0; k < WT_NVOICES; k++) {                      /* the sounding voices, alternately to the other core (first) and this one */
                 if (!s->v[k].active) continue;
+#if WT_NODRUMS
+                if (s->nact > 1 && wt_par_run && !(a++ & 1)) vjob_v[vjob_n++] = (uint8_t)k;
+#else
                 if (!D && s->nact > 1 && wt_par_run && !(a++ & 1)) vjob_v[vjob_n++] = (uint8_t)k;
+#endif
                 else mine[m++] = (uint8_t)k;
             }
             if (vjob_n) {
@@ -1157,21 +1184,36 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 voice_render(s, v, accL, accR);
             }
             if (sp) {
+#if WT_NODRUMS
+                uint32_t tw0 = TICK(), waited;
+#endif
                 if (wt_par_wait && wt_par_wait()) voice_job(0);     /* the other core failed: here */
+#if WT_NODRUMS
+                waited = TICK() - tw0;
+                s->prof[1] += waited;                               /* WT-2: the other core is rendering voices */
+#endif
                 for (k = 0; k < WT_CTL; k++) { accL[k] += vjob_l[k]; accR[k] += vjob_r[k]; }
                 vjob_n = 0;
+#if WT_NODRUMS
+                s->prof[0] += (TICK() - t1) - waited;               /* this block's voices, without the wait just recorded */
+                t1 = TICK();
+#endif
             }
         }
         s->prof[0] += TICK() - t1;
     }
+#if !WT_NODRUMS
     t0 = TICK();
     if (D) wt_drums_chunk_finish(s, started);
     t1 = TICK(); s->prof[1] += t1 - t0;
+#endif
     if (s->p[P_CLK_SRC] && s->clk.seen && s->clk.bpm > 20.0f && s->clk.bpm < 300.0f) fxbus_set_bpm(&s->fx, s->clk.bpm);        /* the delay time follows the external tempo */
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
+#if !WT_NODRUMS
         float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];
         int dact = D && D->active;
+#endif
         {   float tg = wt_syn_audible(s) ? 1.0f : 0.0f;           /* mute / solo: the synth, with a short ramp */
             if (tg != s->mix_syn_g || tg != 1.0f) {
                 float g0 = s->mix_syn_g, dg = (tg - g0) * (1.0f / WT_CTL);
@@ -1180,6 +1222,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 s->mix_syn_g = tg;
             }
         }
+#if !WT_NODRUMS
 #if WT_LFOSHAPES
         s->sc_env = 0.0f; s->sc_gain = 1.0f;
         if (0)
@@ -1201,6 +1244,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 if (s->sc_env < 0.0005f) s->sc_env = 0.0f;
             }
         } else { s->sc_env = 0.0f; s->sc_gain = 1.0f; }
+#endif /* sidechain: not in WT-2 (no drums, and these parameters are the chorus) */
 #if WT_LFOSHAPES
         if (s->p[P_CH_MIX]) {                                    /* the chorus: a delay of about 6 ms swept by a triangle, the right side a quarter cycle behind, mixed in */
             int32_t mix = s->p[P_CH_MIX], dep = s->p[P_CH_DEPTH];
@@ -1238,6 +1282,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 accR[i] = (int32_t)(r > 1.0e8f ? 1.0e8f : r < -1.0e8f ? -1.0e8f : r);
             }
         }
+#if !WT_NODRUMS
         if (dact)                                                /* the synth alone, for its own sends */
             for (i = 0; i < WT_CTL; i++) sm[i] = ((float)accL[i] * (FX_IN / 32768.0f) + (float)accR[i] * (FX_IN / 32768.0f)) * 0.5f;
         if (dact) {                                              /* the drums into the mix: their level, and their sends in the effects' units */
@@ -1256,8 +1301,13 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 dr[i] = D->rev[b + i] * rs * mg; dd[i] = D->dly[b + i] * ds * mg;
             }
         }
+#endif
         t0 = TICK();
+#if WT_NODRUMS
+        fx_block(s, accL, accR, 0, 0, 0);
+#else
         fx_block(s, accL, accR, dact ? dr : 0, dact ? dd : 0, dact ? sm : 0);
+#endif
         eq_block(s, accL, accR);
         for (i = 0; i < WT_CTL; i++) {
             out[2 * (b + i)] = (int16_t)limiter((int32_t)(((int64_t)accL[i] * g) >> 15));

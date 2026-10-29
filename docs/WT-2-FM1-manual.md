@@ -53,7 +53,7 @@ Contents
 - Three factory wavetables on the device (BASIC SHP, FOLD-SINE, ODD-EVEN) and three noise sample loops. The editor can audition your own wavetables and samples, but the device protocol sends only patch settings.
 - The 8 drawn shapes are **global**: one bank shared by every patch, not stored inside a patch. A patch that uses a drawn shape (LFO SHAPE 8 to 15) plays whatever shapes the keyboard holds.
 - Drawn shapes are **not sent over USB** by the editor: draw them on the keyboard, or draw them in the editor to design and audition them (section 9).
-- The memory is nearly full (about 7.5 KB of RAM free). That is why drawn shapes live in a separate store and not in the patch.
+- The 96 KB of ordinary RAM had about 7.5 KB free before the drum engines were taken out of this build. Dropping them, and moving the reverb lines and two scratch buffers into the pool the drums used to occupy, leaves on the order of 30 KB free. Drawn shapes still live in the setup store, not in the patch: the patch is still exactly 206 parameters. A new firmware link has not re-measured the linker map (the device toolchain was not available for that build); the figure is the previous map plus the sizes of the buffers that moved.
 
 ---
 
@@ -225,7 +225,7 @@ Each row is a page, the button that reaches it and what K1 to K4 control. "(spec
 | ARP 2 | ARP | GATE | SWING | LATCH |  |
 | VOICE | GLOBAL | MODE | GLIDE | BEND RANGE | TUNE |
 | SCALE | GLOBAL | SCALE | ROOT | HOLD SEQ TO IT |  |
-| MIDI | GLOBAL | IN CHANNEL | DRUM CHANNEL | OUT CHANNEL | USB AUDIO |
+| MIDI | GLOBAL | IN CHANNEL | OUT CHANNEL | USB AUDIO | |
 | SYNC | GLOBAL | CLOCK FROM | START / STOP |  |  |
 | PERFORMANCE | GLOBAL | (special page) |  |  |  |
 | LEVELS | GLOBAL | VELOCITY | MASTER | CPU MODE | 2ND CORE |
@@ -262,7 +262,7 @@ Sources: LFO1, LFO2, ENV2, ENV3, VEL, NOTE, MAC1 to MAC4, RAND, MOD (the MIDI mo
 
 **Using a drawn shape**: set an LFO's SHAPE to a drawn shape (or press LFO 1 / LFO 2 on the shape editor, section 6.2), then on LFO 1 GOES TO choose CUTOFF (or any of the 20 destinations) and set AMOUNT. With the vowel filter, CUTOFF is the vowel, so a drawn shape can sweep through A E I O U.
 
-**What a drawn shape cannot reach**: a drawn shape (like any LFO) works only through the 20 destinations above. It cannot modulate the chorus rate, depth or mix, the delay, reverb or tape, the envelopes, the LFO rates, the noise level or filter, the sub level, the arp or sequencer, or the master level. The vowel filter's own settings are reached indirectly: in vowel mode CUTOFF is the vowel position. More destinations need new entries in the core's destination list (a firmware change, with a RAM check; about 7.5 KB is free). This is not yet verified on hardware: a drawn shape sweeping these destinations on a real FM-1 is untested.
+**What a drawn shape cannot reach**: a drawn shape (like any LFO) works only through the 20 destinations above. It cannot modulate the chorus rate, depth or mix, the delay, reverb or tape, the envelopes, the LFO rates, the noise level or filter, the sub level, the arp or sequencer, or the master level. The vowel filter's own settings are reached indirectly: in vowel mode CUTOFF is the vowel position. More destinations need new entries in the core's destination list (a firmware change, with a RAM check; on the order of 30 KB of the 96 KB is free after the drums left this build). This is not yet verified on hardware: a drawn shape sweeping these destinations on a real FM-1 is untested.
 
 ### 5.6 Sequencer (SEQ)
 
@@ -285,9 +285,9 @@ Signal order: voices, synth distortion, chorus, then delay / reverb sends and th
 - **PERFORM**: MACRO 1 to MACRO 4, free knobs you can aim with the matrix (sources MAC1 to MAC4).
 - **VOICE**: MODE (POLY, MONO, LEGATO, POLY 2 to POLY 7), GLIDE, BEND RANGE, TUNE.
 - **SCALE**: SCALE (OFF and 15 scales), ROOT, HOLD SEQ TO IT.
-- **MIDI**: IN CHANNEL, DRUM CHANNEL (no use without drums), OUT CHANNEL, USB AUDIO.
+- **MIDI**: IN CHANNEL (ALL, or one channel 1 to 16), OUT CHANNEL, USB AUDIO. There is no drum channel. Notes on every channel the synth listens on play the synth, including channel 10.
 - **SYNC**: CLOCK FROM (INTERNAL, MIDI IN, USB), START / STOP.
-- **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, EFFECTS + EQ and CONTROL; the row named DRUMS (WAIT) is the time the audio block waits and is not drums), the CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE.
+- **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, 2ND CORE, EFFECTS + EQ and CONTROL). 2ND CORE is the time this core waits while the other core renders voices. The CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE are along the bottom.
 - **LEVELS**: VELOCITY, MASTER, CPU MODE (FULL, AUTO, SAVE), 2ND CORE.
 
 ### 5.10 SAVE
@@ -406,7 +406,7 @@ Save a sound on the SAVE page with WHAT = PATCH, press SAVE twice. To keep drawn
 
 `out/wt2-editor.html` is a separate editor for WT-2, not the WT-1 editor. On a Mac double-click `open-editor-wt2.command` (it serves `out/` at `http://127.0.0.1:8788/wt2-editor.html`; leave its window open). Use Chrome or Edge (Web MIDI with SysEx). Click **Start audio**. The synth is the firmware's own core compiled to WebAssembly with the WT-2 features on (`web/build-wt2.sh`), so the vowel filter, chorus and drawn shapes you hear are what the keyboard plays.
 
-What is on the page: wavetables and noise samples; scope and spectrum; voice and macros; the device panel (USB); the sequencer; oscillators A and B; sub and noise; filter (with VOWEL); scale; synth effects; **chorus**; delay and reverb; three envelopes; **the LFO shape editor**; LFO 1 and 2; the modulation matrix; a keyboard. There are no drum, sidechain, master effects or P37 panels.
+What is on the page: wavetables and noise samples; scope and spectrum; voice and macros; the device panel (USB); the sequencer; oscillators A and B; sub and noise; filter (with VOWEL); scale; synth effects; **chorus**; delay and reverb; three envelopes; **the LFO shape editor**; LFO 1 and 2; the modulation matrix; a keyboard. There are no drum, sidechain, master effects or P37 panels. The WT-2 WebAssembly build does not contain the drum engines at all (the WT-1 editor's wasm still does).
 
 ### 9.1 The shape editor
 
@@ -428,7 +428,7 @@ Patch files are JSON (`wt2-patch`; the editor also opens `wt1-patch` files and i
 |---|---|
 | No sound from the filter | The default patch has the filter OFF: choose a TYPE. |
 | SEL does not do what the old manual says | In WT-2 SEL is oscillator A. There is no assign mode: use LFO / ENV GOES TO or MOD pages. |
-| I cannot find the drums | WT-2 has none. Install `wt1.fwsc` for drums. |
+| I cannot find the drums, or a DRUM CHANNEL knob | WT-2 has none. Channel 10 plays the synth when IN CHANNEL is ALL. Install `wt1.fwsc` for drums. |
 | Double tap on LFO shows LFO 2 | Tap faster (two presses within about a third of a second). |
 | SHAPE CURVE does nothing | Pick point 2 or higher with K2: a curve belongs to the segment that arrives at a point. |
 | My shape is gone after power-off | Save with SAVE, WHAT = SETUP+SHAPES (or ALL). |
@@ -474,3 +474,4 @@ These are what the Mac tests and the code say but a real FM-1 has not yet confir
 4. **The CPU** with a 4-note chord on a heavy patch (both oscillators with unison, vowel filter, chorus on) has not been measured on the keyboard.
 5. **The vowel filter's level and sound** are checked on the Mac by spectrum (energy at the two formants), not by ear; the output is scaled up (x3) to match the other filters, so lower DRIVE or the patch level if it is too loud.
 6. **The editor's USB path** with WT-2: patch transfer uses the same SysEx as WT-1 (206 parameters), but drawn shapes are not transferred.
+7. **The RAM figure in section 1.4** (about 30 KB free) is the previous linker reading plus the sizes of the buffers that moved. It has not been read back from a new `wt2.fwsc` link map.

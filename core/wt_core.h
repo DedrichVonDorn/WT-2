@@ -140,6 +140,7 @@ enum {
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
     P_COUNT
 };
+_Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 /* Drawn LFO shapes (WT2): LFO SHAPE 7.. = user shape 0.. of a bank the editor fills. A shape is up to 16 breakpoints; the synth keeps
  * each as a 128-sample table. x 0..255 across the cycle, y -127..127, c = the bend of the segment that ends at the point (-100..100). */
 #ifndef WT_LFOSHAPES
@@ -305,17 +306,28 @@ typedef struct {
     fxbus_t fx;
     wt_seq_t seq;
     wt_arp_t arp;
+#if !WT_NODRUMS
     struct wt_drums *dr;                      /* the drum machine (wt_drums.h); null = none */
+#endif
     int32_t chunkL[256], chunkR[256];         /* the synth voices of one chunk, before the effects */
     wt_eq_t eq;
+#if WT_NODRUMS
+    wt_sdist_t sdist[1];                      /* the synth's own distortion (WT-2 has no drum distortion) */
+#else
     wt_sdist_t sdist[2];                      /* 0 the synth's voices, 1 the drums */
-    uint32_t prof[4];                         /* clock ticks spent: voices, waiting for the drums, effects / EQ / output, control (LFOs, sequencer, arpeggiator); the screen reads and clears them */
+#endif
+    uint32_t prof[4];                         /* clock ticks spent: voices, the other core (drums on WT-1, the voice job on WT-2), effects / EQ / output, control */
     wt_clk_t clk;
     uint32_t blk_inc[16];                     /* per control block of this chunk: how far the sequencers' clocks move (sample << 8): 16 samples when the clock is internal */
     int cur_blk;
-    float mix_syn_g, mix_dr_g;                /* the mute / solo gains as last applied (they ramp, no clicks) */
+    float mix_syn_g;                          /* the synth's mute / solo gain as last applied (it ramps, no clicks) */
+#if !WT_NODRUMS
+    float mix_dr_g;                           /* the drum machine's mute / solo gain */
+#endif
     uint8_t no_midi_out;                      /* set while a note from USB MIDI is played: it is not sent back out */
+#if !WT_NODRUMS
     float sc_env, sc_gain;                    /* sidechain: the duck's envelope (1 = just kicked) and the gain last applied */
+#endif
     uint8_t keymap[128];                      /* the note a key was played as (scale mode), so its release ends the right one */
     int32_t gov_hold;                         /* halves spent below 60 % since the last lane was won back */
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
@@ -363,9 +375,14 @@ uint32_t wt_bpm_x16(const wt_synth_t *s);      /* the tempo the sequencers use, 
 void wt_seq_resume(wt_synth_t *s);             /* Continue: run on from where it stopped */
 extern void (*wt_midi_out)(uint32_t pkt);      /* the device sets it: a 4-byte USB-MIDI event packet to send */
 void wt_midi_in(wt_synth_t *s, uint32_t pkt);  /* a USB-MIDI event packet received: notes, bend, mod wheel, all notes off, on the channels set; the drums' channel plays the drum tracks (General MIDI drum notes) */
-int wt_syn_audible(const wt_synth_t *s);       /* mute / solo: is the synth / the drum machine / a drum track heard now */
+int wt_syn_audible(const wt_synth_t *s);       /* mute / solo: is the synth heard now */
+#if !WT_NODRUMS
 int wt_drums_audible(const wt_synth_t *s);
-int wt_track_audible(const wt_synth_t *s, int t);            /* stop the sequencers and the arpeggiator and cut every voice at once */
+int wt_track_audible(const wt_synth_t *s, int t);
+#endif
+/* the second core: the device sets these (null = this core does the work). Defined with the synth so WT-2, which does not link the drums, still has them. */
+extern int (*wt_par_run)(void (*fn)(uint32_t), uint32_t arg);   /* 1 = started on the other core */
+extern int (*wt_par_wait)(void);                                /* 0 = done; nonzero = it failed: run the job here */
 void wt_synth_bend(wt_synth_t *s, int v);
 void wt_synth_modwheel(wt_synth_t *s, int v);
 int wt_synth_active_voices(const wt_synth_t *s);

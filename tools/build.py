@@ -422,6 +422,8 @@ def main():
         OUT = pkg_dir / ("wt2" if OUT == pkg_dir else "wt2-" + OUT.name)
         LDR = OUT / "loader"
         BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], "-DWT_NODRUMS=1"]
+        global O2_UNITS
+        O2_UNITS = [u for u in O2_UNITS if not u.endswith("wt_drums.c")]   # the 909/808 engines are not linked
     name = f"{stem}.fwsc"
     if a.release:
         # identity FM-1_9 + major, minor, patch as two digits each (0.10 -> FM-1_9001000). FM-1 is the

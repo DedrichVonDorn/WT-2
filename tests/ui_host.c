@@ -302,6 +302,11 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
+#if WT_NODRUMS
+    CHECK(!strcmp(WT_PRODUCT, "WT-2"), "splash name %s", WT_PRODUCT);
+#else
+    CHECK(!strcmp(WT_PRODUCT, "WT-1"), "splash name %s", WT_PRODUCT);
+#endif
 #if WT_P37
     p37_tests();
     printf("ui_host (P37): %d checks, %d failed; pictures in %s/\n", checks, fails, outdir);

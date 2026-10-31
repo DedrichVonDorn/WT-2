@@ -2327,7 +2327,7 @@ static void wui_perf(void)
 #else
 #define WT_FW_VER "dev"
 #endif
-static const char *const ABOUT_LINE[4] = {"WT-2 by Dedrich", "thatsoundshot.com", WT_FW_VER, FELUCCA_ID};
+static const char *const ABOUT_LINE[4] = {"WT-2 by Dedrich", "Web Editor at thatsoundshot.com", WT_FW_VER, FELUCCA_ID};
 static void wui_about(void)
 {
     cv_text(120 - text_w(&FONT_S, ABOUT_LINE[0]) / 2, 78, &FONT_S, ABOUT_LINE[0], C_HI);

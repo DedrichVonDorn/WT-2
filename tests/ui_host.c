@@ -387,7 +387,7 @@ int main(int argc, char **argv)
             wui.page = (int8_t)ai;
             turn(EN_K1, 4); turn(EN_K2, -3); turn(EN_K3, 2); turn(EN_K4, -1);
             CHECK(wui.page == (int8_t)ai && ui_p[P_MASTER] == master, "about knobs do not edit");
-            CHECK(!strcmp(ABOUT_LINE[0], "WT-2 by Dedrich") && !strcmp(ABOUT_LINE[1], "thatsoundshot.com"), "about credit");
+            CHECK(!strcmp(ABOUT_LINE[0], "WT-2 by Dedrich") && !strcmp(ABOUT_LINE[1], "Web Editor at thatsoundshot.com"), "about credit");
 #ifdef X0X_VERSION
             CHECK(!strcmp(ABOUT_LINE[2], X0X_VERSION), "version %s", ABOUT_LINE[2]);
 #else

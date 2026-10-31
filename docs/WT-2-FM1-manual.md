@@ -299,7 +299,7 @@ Signal order: voices, a level trim of about 1/sqrt(sounding notes), 6 dB of head
 - **SYNC**: CLOCK FROM (INTERNAL, MIDI IN, USB), START / STOP.
 - **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, 2ND CORE, EFFECTS + EQ and CONTROL). 2ND CORE is the time this core waits while the other core renders voices. The CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE are along the bottom.
 - **LEVELS**: VELOCITY, MASTER, CPU MODE (FULL, AUTO, SAVE), 2ND CORE.
-- **ABOUT** (the last GLOBAL page): read only. It shows "WT-2 by Dedrich", thatsoundshot.com, the firmware version, and the package identity. A normal build says version `dev` and identity `FM-1_922`. A `--release` build shows that release's version string and its `FM-1_9…` identity. The knobs do nothing here.
+- **ABOUT** (the last GLOBAL page): read only. It shows "WT-2 by Dedrich", "Web Editor at thatsoundshot.com", the firmware version, and the package identity. A normal build says version `dev` and identity `FM-1_922`. A `--release` build shows that release's version string and its `FM-1_9…` identity. The knobs do nothing here.
 
 ### 5.10 SAVE
 

@@ -125,7 +125,7 @@ static void params_init(void)
 #endif
 #if WT_NODRUMS
         pd(P_CLIP_DRIVE, "CLIP_DRIVE", 40, 88, 40); pd(P_CLIP_THR, "CLIP_THR", 79, 127, 127);
-        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127);
+        pd(P_DR_RVSEND, "RV_SPACE", 0, FX_RV_NSPACES - 1, 0);    /* WT-2: the drums' reverb send slot carries the reverb space (0 CLASSIC .. 10 CATHEDRAL) */
 #else
         pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
         pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127);
@@ -385,6 +385,9 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
 {
     if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, s->p[id]);
     else if (id == P_BPM) fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
+#if WT_NODRUMS
+    else if (id == P_RV_SPACE) fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
+#endif
 }
 
 static void fx_reset(wt_synth_t *s)
@@ -393,6 +396,9 @@ static void fx_reset(wt_synth_t *s)
     fxbus_init(&s->fx, g_dly, WT_DLY_LEN);
     for (i = 0; i < FX_NPARAMS; i++) fxbus_set(&s->fx, i, s->p[P_FX0 + i]);
     fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
+#if WT_NODRUMS
+    fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
+#endif
 }
 
 /* Runs the effects on one block of the voices' sum: dry in, X0X's chain (reverb and delay returns, distortion, glue compressor) out.
@@ -571,6 +577,9 @@ void wt_synth_set_sample(wt_synth_t *s, int slot, const wt_sample_t *smp)
 void wt_synth_set_param(wt_synth_t *s, int id, int value)
 {
     if (id < 0 || id >= P_COUNT) return;
+#if WT_NODRUMS
+    if (id == P_RV_SPACE && (value < 0 || value >= FX_RV_NSPACES)) value = 0;   /* a patch from before the spaces held DR_RVSEND (127): CLASSIC */
+#endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
     fx_push(s, id);
 }

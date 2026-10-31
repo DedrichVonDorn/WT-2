@@ -19,7 +19,12 @@
  * past +-16 full scale saturate) and is passed in by the caller (.pool). The
  * reverb lines are int16 combs (also 12-bit in 9W9) and float allpasses, inside
  * the struct. Both effects go idle (no per-sample work) once their input and
- * their lines are silent. */
+ * their lines are silent.
+ *
+ * Modified for WT-2 (Dedrich): reverb spaces. A SPACE choice (BATHROOM .. CATHEDRAL) re-tunes the same
+ * comb and allpass lines: shorter comb taps for small rooms, per-comb feedback set from a decay time,
+ * stronger allpass diffusion, a 23 ms pre-delay line and a mid/side width. Space 0 (CLASSIC) is the
+ * original X0X / 9W9 reverb, sample for sample. */
 #pragma once
 #include <stdint.h>
 #include "fx_dsp.h"
@@ -28,6 +33,8 @@
 #define FX_RV_COMB_TOTAL (1116 + 1188 + 1277 + 1356)
 #define FX_RV_AP_TOTAL (556 + 441)
 #define FX_RV_APR_TOTAL (579 + 457)   /* X0X: the right side's allpasses */
+#define FX_RV_PRE_LEN 1024            /* WT-2 spaces: the pre-delay line (23 ms, int16 at 12 bits, 2 KB) */
+#define FX_RV_NSPACES 11              /* WT-2: 0 CLASSIC (the original reverb, bit-identical), 1 BATHROOM .. 10 CATHEDRAL */
 
 enum { FX_VOLUME, FX_DIST, FX_DRIVE, FX_COMP,
        FX_RV_DECAY, FX_RV_TONE, FX_RV_HPF, FX_RV_LEVEL,
@@ -44,6 +51,7 @@ struct fxbus {
     int16_t *comb;
     float *ap, *apr;
 #else
+    int16_t rv_pre_buf[FX_RV_PRE_LEN];
     int16_t comb[FX_RV_COMB_TOTAL];
     float ap[FX_RV_AP_TOTAL];
     float apr[FX_RV_APR_TOTAL];       /* X0X stereo: the right side reads the combs with alternating
@@ -53,6 +61,13 @@ struct fxbus {
     float cdmp[4];
     int32_t rv_quiet;
     int32_t aposr[2];                 /* the right side's allpass positions */
+    /* WT-2 reverb spaces (modified from X0X / 9W9: added for WT-2). Space 0 runs the original loop untouched. */
+    int32_t rv_space;
+    int32_t rv_len[4];                /* comb loop lengths in use (<= fx_cl: the same lines, shorter taps for small rooms) */
+    float rv_g[4];                    /* per-comb feedback for the space's decay time */
+    float rv_apg, rv_width, rv_damp;  /* allpass diffusion, stereo width, damping offset */
+    int16_t *rv_pre;                  /* pre-delay line (pool on the device) */
+    int32_t rv_pre_d, rv_pre_w, rv_qmax;
     /* delay */
     float dl_time_ms, dl_fdbk, dl_tone, dl_level, bpm, wear;
     int32_t dl_div, dl_type;
@@ -79,6 +94,10 @@ typedef struct {                    /* a pot's descriptor (X0X's x0x_param_t) */
     uint8_t def;
     const char *const *names;       /* switch: max + 1 labels, else 0 */
 } wt_fxp_t;
+extern const char *const wt_fx_space_names[FX_RV_NSPACES];
+/* WT-2: the reverb's space (0 CLASSIC .. 10 CATHEDRAL), re-derives the loop from the space and RvDec / RvTone */
+void fxbus_set_space(fxbus_t *f, int space);
+float fxbus_space_rt60(int space);   /* the space's nominal decay time (s) at the default RvDec, 0 for CLASSIC */
 extern const char *const wt_fx_dist_names[8], *const wt_fx_div_names[13], *const wt_fx_type_names[2];
 void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len);
 void fxbus_set_bpm(fxbus_t *f, float bpm);

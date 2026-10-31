@@ -379,7 +379,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 63, "page count %d", NPAGE);
+            CHECK(NPAGE == 64, "page count %d", NPAGE);   /* 63 + FLT ROUTE */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -397,6 +397,19 @@ int main(int argc, char **argv)
             CHECK(P_COUNT == 206, "still 206 parameters");
             wui.toast_t = 0;
             wui.page = (int8_t)ai; snap("w2_about");
+        }
+        {   /* reverb SPACE on REVERB 2, and the per-source filter switches on FLT ROUTE */
+            char b[16];
+            int rv = page_named("REVERB 2"), fr = page_named("FLT ROUTE");
+            CHECK(rv >= 0 && !strcmp(PAGES[rv].p[0], "RV_SPACE") && !strcmp(PAGES[rv].l[0], "SPACE"), "space dial");
+            CHECK(!strcmp(wui_enum(P_RV_SPACE, 0), "CLASSIC") && !strcmp(wui_enum(P_RV_SPACE, 1), "BATHROOM") && !strcmp(wui_enum(P_RV_SPACE, 10), "CATHEDRAL"), "space names");
+            CHECK(!strcmp(wui_enum(P_RV_SPACE, 127), "CLASSIC"), "out-of-range space reads CLASSIC");
+            CHECK(fr >= 0 && PAGES[fr].btn == BT_FILT && !strcmp(PAGES[fr].p[2], "SUB_FLT"), "flt route page");
+            CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 1), "FLT ON") && !strcmp(wui_enum(P_NOI_FLT, 0), "FLT OFF"), "flt labels");
+            wui_value(b, P_RV_SPACE, 7); CHECK(!strcmp(b, "HALL"), "space value %s", b);
+            ui_p[P_RV_SPACE] = 10; wui.page = (int8_t)rv; snap("w2_reverb2");
+            ui_p[P_SUB_FLT] = 0; wui.page = (int8_t)fr; snap("w2_fltroute");
+            ui_p[P_RV_SPACE] = 0; ui_p[P_SUB_FLT] = 1;
         }
         {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
             int mi = page_named("MIDI");

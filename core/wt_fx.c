@@ -318,7 +318,7 @@ static void fx_reverb_space(fxbus_t *f, const float *in, float *out, float *out_
             /* rounded while it is audible (truncation would eat the long tails), truncated near zero so the tail still ends */
             const float v = (x + dm[c] * g[c]) * 2048.0f;
             union { float f; int32_t i; } u = { v + 12582912.0f };          /* 1.5 * 2^23: rounds v to the nearest integer */
-            int32_t k = (u.i & 0x7fffff) - 0x400000;
+            int32_t k = u.i - 0x4b400000;                                     /* the same exponent: the bits minus 1.5 * 2^23's are the integer */
             k -= (uint32_t)(k + 2) <= 4u ? (k > 0) - (k < 0) : 0;            /* near zero, one step toward it: no limit cycle */
             if (k > 32767) k = 32767;
             if (k < -32767) k = -32767;

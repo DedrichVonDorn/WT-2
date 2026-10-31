@@ -94,7 +94,7 @@ Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 m
 | Control | What it does |
 |---|---|
 | **K1 to K4** | Edit the four values shown on the page, left to right, top to bottom. On the shape editor pages they pick the shape, the point and edit it (section 6). |
-| **SELECT** | Steps through every page in order (62 pages). |
+| **SELECT** | Steps through every page in order (63 pages). |
 | **ALGORITHM** | Loads the next / previous patch (factory first, then your saved patches). It no longer picks a modulation source: SEL is not a mode in WT-2. |
 | **PRESETS** | Changes the wavetable of the oscillator whose page you are on (OSC B pages change B, the others change A). |
 | **MASTER** | The analog-style output volume. |
@@ -113,7 +113,7 @@ Page buttons: press once for the button's first page, press again for the next p
 | **FX** | SYNTH FX | CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2 | |
 | **SEQ** | STEPS | PATTERN, GENERATE, PATTERN LENGTH, REMOVE BARS, PATTERN 2, PLAY SETUP | |
 | **ARP** | ARP | ARP 2 | **ARP is the arpeggiator**, and it is lit while the arpeggiator runs. On STEPS with a step held: with ARP held, K3 sets the step's chance. |
-| **GLOBAL (GLO)** | PERFORM | VOICE, UNISON, SCALE, MIDI, SYNC, PERFORMANCE, LEVELS | PERFORM is the four macros. UNISON is "top note only". |
+| **GLOBAL (GLO)** | PERFORM | VOICE, UNISON, SCALE, MIDI, SYNC, PERFORMANCE, LEVELS, ABOUT | PERFORM is the four macros. UNISON is "top note only". ABOUT is read-only. |
 | **SAVE** | SAVE | (press again to arm, again to store) | On STEPS with a step held: clears that step. |
 | **PLAY** | Starts / stops the sequencer. Double-tap = panic. | | |
 | **REC** | Turns recording on / off. | | |
@@ -140,7 +140,7 @@ Key velocity on the FM-1 is fixed at 100.
 ### 4.1 Ways to move
 
 - Press a page button (first page; again for the next, wrapping).
-- Turn SELECT through all 62 pages.
+- Turn SELECT through all 63 pages.
 - Hold a page button and press a white key (below).
 - Double tap LFO for the MOD pages.
 
@@ -158,7 +158,7 @@ Hold a page button: a list of its shortcut pages appears after a moment and the 
 | **FX** | SYNTH FX | CHORUS | COMPRESS | DELAY | REVERB | EQ | | | |
 | **SEQ** | STEPS | PATTERN | PATTERN LENGTH | REMOVE BARS | GENERATE | PLAY SETUP | | | |
 | **ARP** | ARP | ARP 2 | | | | | | | |
-| **GLOBAL** | PERFORM | VOICE | UNISON | LEVELS | SCALE | MIDI | SYNC | PERFORMANCE | |
+| **GLOBAL** | PERFORM | VOICE | UNISON | LEVELS | SCALE | MIDI | SYNC | PERFORMANCE | ABOUT |
 
 Key 1 is the leftmost white key (F3), key 2 the next (G3), and so on. SAVE has no shortcut list.
 
@@ -236,6 +236,7 @@ Each row is a page, the button that reaches it and what K1 to K4 control. "(spec
 | SYNC | GLOBAL | CLOCK FROM | START / STOP |  |  |
 | PERFORMANCE | GLOBAL | (special page) |  |  |  |
 | LEVELS | GLOBAL | VELOCITY | MASTER | CPU MODE | 2ND CORE |
+| ABOUT | GLOBAL | (read only) |  |  |  |
 
 ### 5.2 Oscillators (SEL = A, EDIT = B)
 
@@ -298,6 +299,7 @@ Signal order: voices, a level trim of about 1/sqrt(sounding notes), 6 dB of head
 - **SYNC**: CLOCK FROM (INTERNAL, MIDI IN, USB), START / STOP.
 - **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, 2ND CORE, EFFECTS + EQ and CONTROL). 2ND CORE is the time this core waits while the other core renders voices. The CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE are along the bottom.
 - **LEVELS**: VELOCITY, MASTER, CPU MODE (FULL, AUTO, SAVE), 2ND CORE.
+- **ABOUT** (the last GLOBAL page): read only. It shows "WT-2 by Dedrich", thatsoundshot.com, the firmware version, and the package identity. A normal build says version `dev` and identity `FM-1_922`. A `--release` build shows that release's version string and its `FM-1_9…` identity. The knobs do nothing here.
 
 ### 5.10 SAVE
 

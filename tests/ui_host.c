@@ -376,6 +376,28 @@ int main(int argc, char **argv)
             wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO);
             CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL third press is %s", PAGES[wui.page].title);
         }
+        {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
+            int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
+            CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
+            CHECK(NPAGE == 63, "page count %d", NPAGE);
+            for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
+            CHECK(last == ai, "about is the last GLOBAL page");
+            wui.page = (int8_t)ai; press(B_GLO);
+            CHECK(!strcmp(PAGES[wui.page].title, "PERFORM"), "after ABOUT, GLOBAL wraps to %s", PAGES[wui.page].title);
+            wui.page = (int8_t)ai;
+            turn(EN_K1, 4); turn(EN_K2, -3); turn(EN_K3, 2); turn(EN_K4, -1);
+            CHECK(wui.page == (int8_t)ai && ui_p[P_MASTER] == master, "about knobs do not edit");
+            CHECK(!strcmp(ABOUT_LINE[0], "WT-2 by Dedrich") && !strcmp(ABOUT_LINE[1], "thatsoundshot.com"), "about credit");
+#ifdef X0X_VERSION
+            CHECK(!strcmp(ABOUT_LINE[2], X0X_VERSION), "version %s", ABOUT_LINE[2]);
+#else
+            CHECK(!strcmp(ABOUT_LINE[2], "dev"), "version %s", ABOUT_LINE[2]);
+#endif
+            CHECK(!strcmp(ABOUT_LINE[3], FELUCCA_ID), "identity %s", ABOUT_LINE[3]);
+            CHECK(P_COUNT == 206, "still 206 parameters");
+            wui.toast_t = 0;
+            wui.page = (int8_t)ai; snap("w2_about");
+        }
         {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
             int mi = page_named("MIDI");
             CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] < 0, "MIDI knobs");

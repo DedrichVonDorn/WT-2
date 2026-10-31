@@ -47,7 +47,7 @@
 #define WT_DSTEPS 64
 #endif
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT };
 static const wpage_t PAGES[] = {
     {"PERFORM", BT_PERF, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
 #if !WT_NODRUMS
@@ -148,6 +148,9 @@ static const wpage_t PAGES[] = {
     {"SYNC", B_GLO, K_DIALS, {"CLK_SRC", "CLK_SS", 0, 0}, {"CLOCK FROM", "START / STOP", 0, 0}},
     {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
+#if WT_NODRUMS
+    {"ABOUT", B_GLO, K_ABOUT, {0, 0, 0, 0}, {0, 0, 0, 0}},
+#endif
 #if WT_P37
     {"P37 CONTROLS", -1, K_P37, {0, 0, 0, 0}, {0, 0, 0, 0}},          /* what the faders, wheels, pedal, pads and buttons read: for bring-up */
 #endif
@@ -1225,7 +1228,7 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #endif
     {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
 #if WT_W2
-    {B_GLO, "GLOBAL", {"PERFORM", "VOICE", "UNISON", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0}},
+    {B_GLO, "GLOBAL", {"PERFORM", "VOICE", "UNISON", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", "ABOUT"}},
 #else
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
 #endif
@@ -2315,6 +2318,27 @@ static void wui_perf(void)
     wui.anim = 1;
 }
 
+#if WT_NODRUMS
+#ifndef FELUCCA_ID
+#define FELUCCA_ID "FM-1_922"          /* the device build sets this from the package identity; a --release build passes the release form */
+#endif
+#ifdef X0X_VERSION
+#define WT_FW_VER X0X_VERSION
+#else
+#define WT_FW_VER "dev"
+#endif
+static const char *const ABOUT_LINE[4] = {"WT-2 by Dedrich", "thatsoundshot.com", WT_FW_VER, FELUCCA_ID};
+static void wui_about(void)
+{
+    cv_text(120 - text_w(&FONT_S, ABOUT_LINE[0]) / 2, 78, &FONT_S, ABOUT_LINE[0], C_HI);
+    cv_text(120 - text_w(&FONT_S, ABOUT_LINE[1]) / 2, 104, &FONT_S, ABOUT_LINE[1], C_WHITE);
+    cv_text(120 - text_w(&FONT_XS, "VERSION") / 2, 146, &FONT_XS, "VERSION", C_GRAY);
+    cv_text(120 - text_w(&FONT_S, ABOUT_LINE[2]) / 2, 164, &FONT_S, ABOUT_LINE[2], C_HI);
+    cv_text(120 - text_w(&FONT_XS, "IDENTITY") / 2, 196, &FONT_XS, "IDENTITY", C_GRAY);
+    cv_text(120 - text_w(&FONT_S, ABOUT_LINE[3]) / 2, 214, &FONT_S, ABOUT_LINE[3], C_HI);
+}
+#endif
+
 #if !WT_NODRUMS
 /* the mixer: 13 faders (synth, drums, the 11 tracks), the selected one outlined, a muted track dimmed, a track flashes when it sounds */
 static void wui_mixer(void)
@@ -2372,6 +2396,9 @@ static void wui_content_page(void)
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
     if (pg->kind == K_PERF) { wui_perf(); return; }
+#if WT_NODRUMS
+    if (pg->kind == K_ABOUT) { wui_about(); return; }
+#endif
 #if WT_P37
     if (pg->kind == K_P37) { wui_p37page(); wui.anim = 1; return; }
 #endif

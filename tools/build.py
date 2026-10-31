@@ -59,7 +59,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_900"                # package identity; release builds are FM-1_9XXYYZZ (see main)
+PRODUCT = "FM-1_900"                # WT-1 package identity; SRM1 is FM-1_922 (variant_plan). Release builds are FM-1_9XXYYZZ.
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
 BOARD_PREFIX = {"fm1": "FM-1_9", "smk37": "SMK-37 Pro_9"}   # identity of a release build: prefix + XXYYZZ
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}       # the FM-1 build gets no new flag (byte-identical)
@@ -386,6 +386,24 @@ def mmio_check():
     return errors
 
 
+def variant_plan(board, variant, stem, product):
+    """Drumless FM-1 build (SRM1). VARIANT=wt2 is the old name of the same build.
+    Returns stem, product, object-dir suffix ('srm1' or ''), and whether drums are omitted.
+    The update loader is not renamed: it keeps Felucca's own identity."""
+    if variant not in ("wt2", "srm1"):
+        return stem, product, "", False
+    if board == "fm1":
+        return "srm1", "FM-1_922", "srm1", True
+    return stem.replace("wt1", "srm1", 1), product, "srm1", True
+
+
+def _check_variant_plan():
+    assert variant_plan("fm1", "srm1", "wt1", "FM-1_900") == ("srm1", "FM-1_922", "srm1", True)
+    assert variant_plan("fm1", "wt2", "wt1", "FM-1_900") == ("srm1", "FM-1_922", "srm1", True)
+    assert variant_plan("fm1", "", "wt1", "FM-1_900") == ("wt1", "FM-1_900", "", False)
+    assert variant_plan("smk37", "srm1", "wt1-smk37", "SMK-37 Pro_900") == ("srm1-smk37", "SMK-37 Pro_900", "srm1", True)
+
+
 def main():
     global PRODUCT, VERSION, BOARD, APP_SLOT, OUT, LDR
     ap = argparse.ArgumentParser()
@@ -417,9 +435,11 @@ def main():
         stem += "-" + model
         OUT = OUT.parent / f"{BOARD}-{model}"     # its own objects: the Pro build's stay as they are
         LDR = OUT / "loader"
-    if os.environ.get("VARIANT", "").lower() == "wt2":      # WT2: no drums, both cores for the voices (-DWT_NODRUMS=1)
-        stem = stem.replace("wt1", "wt2", 1)
-        OUT = pkg_dir / ("wt2" if OUT == pkg_dir else "wt2-" + OUT.name)
+    _check_variant_plan()
+    variant = os.environ.get("VARIANT", "").lower()
+    stem, PRODUCT, obj, nodrums = variant_plan(BOARD, variant, stem, PRODUCT)
+    if nodrums:
+        OUT = pkg_dir / obj if OUT == pkg_dir else pkg_dir / (obj + "-" + OUT.name)
         LDR = OUT / "loader"
         BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], "-DWT_NODRUMS=1"]
         global O2_UNITS

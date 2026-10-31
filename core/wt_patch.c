@@ -101,7 +101,9 @@ static void itoa_(int v, char *d)
     *d = 0;
 }
 
-const char *const wt_patch_names[WT_NPATCHES] = {"init", "pad", "bass", "pluck", "lead", "sweep", "fmbell", "tmorph", "subnoise", "space", "crunch"};
+#include "wt_factory_gen.inc"
+
+const char *const wt_patch_names[WT_NPATCHES] = {"init", "pad", "bass", "pluck", "lead", "sweep", "fmbell", "tmorph", "reece1", "space", "crunch"};
 
 static const kv *patch_base(const char *name)    /* the patch a patch builds on (its settings come first) */
 {
@@ -116,6 +118,8 @@ static const kv *patch_table(const char *name)
         while (*a && *a == *b) { a++; b++; }
         if (!*a && !*b) break;
     }
+    const kv *g = factory_gen(i);
+    if (g) return g;
     switch (i) {
     case 0: return init_p;   case 1: return pad_p;    case 2: return bass_p;   case 3: return pluck_p;
     case 4: return lead_p;   case 5: return sweep_p;  case 6: return fmbell_p; case 7: return tmorph_p;

@@ -303,7 +303,7 @@ int main(int argc, char **argv)
     wui_init();
     drain();
 #if WT_NODRUMS
-    CHECK(!strcmp(WT_PRODUCT, "SRM1"), "splash name %s", WT_PRODUCT);
+    CHECK(!strcmp(WT_PRODUCT, "WT-2"), "splash name %s", WT_PRODUCT);
 #else
     CHECK(!strcmp(WT_PRODUCT, "WT-1"), "splash name %s", WT_PRODUCT);
 #endif

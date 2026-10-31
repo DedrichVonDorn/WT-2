@@ -20,7 +20,7 @@
 #define WT_NODRUMS 0                   /* 1: the WT2 build: no drums (VARIANT=wt2, tools/build.py): the second core renders voices */
 #endif
 #if WT_NODRUMS
-#define WT_PRODUCT "SRM1"              /* the name painted on the splash, crash and safe-mode screens */
+#define WT_PRODUCT "WT-2"              /* the name painted on the splash, crash and safe-mode screens */
 #else
 #define WT_PRODUCT "WT-1"
 #endif

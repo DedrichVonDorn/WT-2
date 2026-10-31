@@ -68,11 +68,11 @@ Contents
 
 | File | What it is |
 |---|---|
-| `out/srm1.fwsc` | The SRM1 firmware package for the FM-1 (package identity `FM-1_922`). The screen and the USB MIDI port say SRM1. |
+| `out/wt2.fwsc` | The WT-2 firmware package for the FM-1 (package identity `FM-1_922`). The screen and the USB MIDI port say WT-2. |
 | `out/wt2-editor.html` | The WT-2 browser editor. Separate from the WT-1 editor. |
 | `open-editor-wt2.command` | Mac: double-click to serve `out/` and open the WT-2 editor. |
 | `web/build-wt2.sh` | Rebuilds the WT-2 editor (`build/web/wt2.html`). |
-| `VARIANT=srm1 ./build-fw.sh` | Builds the firmware into `build/srm1.fwsc`, identity `FM-1_922` (needs Docker or OrbStack). `VARIANT=wt2` is the same build. |
+| `VARIANT=wt2 ./build-fw.sh` | Builds the firmware into `build/wt2.fwsc`, identity `FM-1_922` (needs Docker or OrbStack). |
 | `tools/rename_pkg.py` | Gives a package another identity so M-UPGRADE accepts it. |
 
 ### 2.2 Installing with M-UPGRADE
@@ -80,10 +80,10 @@ Contents
 M-UPGRADE only installs a package whose identity differs from the one in the keyboard. If you have just installed a build and want to install another, give the new package a new number:
 
 ```
-python3 tools/rename_pkg.py build/srm1.fwsc out/srm1.fwsc "FM-1_923"
+python3 tools/rename_pkg.py build/wt2.fwsc out/wt2.fwsc "FM-1_923"
 ```
 
-Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 manual section 2.2). At power-on the screen says **SRM1** (the crash screen and safe mode use the same name). Over USB the MIDI port is SRM1, and the updater's identity request is answered `FM-1_922`, which is also the identity written into `srm1.fwsc`. Power-on shortcuts, the crash-recovery path and going back to stock firmware are the same as WT-1 (FM-1 manual sections 2.4 and 2.5). Saved patches stay in the same format; the drum patterns of a WT-1 save are ignored.
+Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 manual section 2.2). At power-on the screen says **WT-2** (the crash screen and safe mode use the same name). Over USB the MIDI port is WT-2, and the updater's identity request is answered `FM-1_922`, which is also the identity written into `wt2.fwsc`. Power-on shortcuts, the crash-recovery path and going back to stock firmware are the same as WT-1 (FM-1 manual sections 2.4 and 2.5). Saved patches stay in the same format; the drum patterns of a WT-1 save are ignored.
 
 ---
 

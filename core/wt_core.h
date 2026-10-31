@@ -82,14 +82,18 @@ int wt_gen_odd_even(wt_table_t *t);         /* 16 frames, odd harmonics to even 
 /* ---- parameters (all int16; ranges in wt_param_desc) ---- */
 enum { MOD_NONE, S_LFO1, S_LFO2, S_ENV2, S_ENV3, S_VEL, S_NOTE, S_MAC1, S_MAC2, S_MAC3, S_MAC4, S_RAND, S_MOD, S_ACCENT, S_COUNT };
 enum { D_NONE, D_WTPOS, D_WTPOS_B, D_WARP, D_WARP_B, D_DETUNE, D_DETUNE_B, D_LEVEL, D_LEVEL_B, D_PAN, D_PAN_B,
-       D_PITCH, D_PITCH_B, D_FM, D_FM_B, D_MORPH, D_MORPH_B, D_CUTOFF, D_RESO, D_DRIVE, D_SUBPW, D_COUNT };
+       D_PITCH, D_PITCH_B, D_FM, D_FM_B, D_MORPH, D_MORPH_B, D_CUTOFF, D_RESO, D_DRIVE, D_SUBPW,
+#if WT_NODRUMS
+       D_SUBLVL, D_NOILVL, D_AMPATK, D_AMPDEC, D_AMPREL, D_LFO1R, D_LFO2R, D_CHMIX, D_DLSEND, D_RVSEND, D_MASTER,
+#endif
+       D_COUNT };
                                                /* osc dest = base + osc (0 = A, 1 = B) */
 extern const char *const wt_src_names[S_COUNT], *const wt_dst_names[D_COUNT];
 
 enum { O_ON, O_TABLE, O_WTPOS, O_WARPMODE, O_WARP, O_OCT, O_SEMI, O_FINE, O_PHASE, O_RAND, O_UNI, O_DETUNE,
        O_BLEND, O_SPREAD, O_LEVEL, O_PAN, O_FM, O_PD, O_TABLE2, O_MORPH, O_FLT, O_SIZE };
 /* Mapped to Serum 2:
- *  O_WARPMODE 0 off, 1 bend, 2 sync, 3 mirror (Serum's warp menu, a small subset).
+ *  O_WARPMODE 0 off, 1 bend, 2 sync, 3 mirror. WT-2 also has 4 asym, 5 quantize, 6 PWM.
  *  O_FM  frequency modulation by the OTHER oscillator (Serum "FM (B)": linear, thru-zero). The other oscillator may be
  *        turned down to LEVEL 0 and still modulates. O_PD is phase distortion from the other oscillator ("PD (B)").
  *  O_TABLE2 / O_MORPH: crossfade to a second wavetable read at the same WT POS (the same as the morph a sweep
@@ -140,6 +144,7 @@ enum {
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
     P_COUNT
 };
+_Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 /* Drawn LFO shapes (WT2): LFO SHAPE 7.. = user shape 0.. of a bank the editor fills. A shape is up to 16 breakpoints; the synth keeps
  * each as a 128-sample table. x 0..255 across the cycle, y -127..127, c = the bend of the segment that ends at the point (-100..100). */
 #ifndef WT_LFOSHAPES
@@ -207,6 +212,10 @@ typedef struct {
     int32_t fa1, fa2, fa3, fk, fmix, fdrive;
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
     int32_t velgain;
+#if WT_NODRUMS
+    int16_t amp_atk, amp_dec, amp_rel;   /* amp envelope times after modulation (the patch value when nothing is routed) */
+    int16_t gd[6];                       /* global destinations from this voice: LFO rates, chorus, sends, master */
+#endif
 } wt_voice_t;
 
 
@@ -305,17 +314,28 @@ typedef struct {
     fxbus_t fx;
     wt_seq_t seq;
     wt_arp_t arp;
+#if !WT_NODRUMS
     struct wt_drums *dr;                      /* the drum machine (wt_drums.h); null = none */
+#endif
     int32_t chunkL[256], chunkR[256];         /* the synth voices of one chunk, before the effects */
     wt_eq_t eq;
+#if WT_NODRUMS
+    wt_sdist_t sdist[1];                      /* the synth's own distortion (WT-2 has no drum distortion) */
+#else
     wt_sdist_t sdist[2];                      /* 0 the synth's voices, 1 the drums */
-    uint32_t prof[4];                         /* clock ticks spent: voices, waiting for the drums, effects / EQ / output, control (LFOs, sequencer, arpeggiator); the screen reads and clears them */
+#endif
+    uint32_t prof[4];                         /* clock ticks spent: voices, the other core (drums on WT-1, the voice job on WT-2), effects / EQ / output, control */
     wt_clk_t clk;
     uint32_t blk_inc[16];                     /* per control block of this chunk: how far the sequencers' clocks move (sample << 8): 16 samples when the clock is internal */
     int cur_blk;
-    float mix_syn_g, mix_dr_g;                /* the mute / solo gains as last applied (they ramp, no clicks) */
+    float mix_syn_g;                          /* the synth's mute / solo gain as last applied (it ramps, no clicks) */
+#if !WT_NODRUMS
+    float mix_dr_g;                           /* the drum machine's mute / solo gain */
+#endif
     uint8_t no_midi_out;                      /* set while a note from USB MIDI is played: it is not sent back out */
+#if !WT_NODRUMS
     float sc_env, sc_gain;                    /* sidechain: the duck's envelope (1 = just kicked) and the gain last applied */
+#endif
     uint8_t keymap[128];                      /* the note a key was played as (scale mode), so its release ends the right one */
     int32_t gov_hold;                         /* halves spent below 60 % since the last lane was won back */
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
@@ -323,6 +343,11 @@ typedef struct {
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
     int fx_ran;                                /* the effects ran in the last block (they idle when off and silent) */
     int32_t cpu_samples;                       /* voice-samples rendered (for benchmarks) */
+#if WT_NODRUMS
+    int32_t vc_g, lim_g;                   /* Q15: smoothed 1/sqrt(voices), and the output rider (32768 = unity) */
+    int16_t hold_gd[6];                    /* global mods from the newest sounding voice */
+    int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
+#endif
 } wt_synth_t;
 
 void wt_synth_init(wt_synth_t *s);
@@ -363,12 +388,18 @@ uint32_t wt_bpm_x16(const wt_synth_t *s);      /* the tempo the sequencers use, 
 void wt_seq_resume(wt_synth_t *s);             /* Continue: run on from where it stopped */
 extern void (*wt_midi_out)(uint32_t pkt);      /* the device sets it: a 4-byte USB-MIDI event packet to send */
 void wt_midi_in(wt_synth_t *s, uint32_t pkt);  /* a USB-MIDI event packet received: notes, bend, mod wheel, all notes off, on the channels set; the drums' channel plays the drum tracks (General MIDI drum notes) */
-int wt_syn_audible(const wt_synth_t *s);       /* mute / solo: is the synth / the drum machine / a drum track heard now */
+int wt_syn_audible(const wt_synth_t *s);       /* mute / solo: is the synth heard now */
+#if !WT_NODRUMS
 int wt_drums_audible(const wt_synth_t *s);
-int wt_track_audible(const wt_synth_t *s, int t);            /* stop the sequencers and the arpeggiator and cut every voice at once */
+int wt_track_audible(const wt_synth_t *s, int t);
+#endif
+/* the second core: the device sets these (null = this core does the work). Defined with the synth so WT-2, which does not link the drums, still has them. */
+extern int (*wt_par_run)(void (*fn)(uint32_t), uint32_t arg);   /* 1 = started on the other core */
+extern int (*wt_par_wait)(void);                                /* 0 = done; nonzero = it failed: run the job here */
 void wt_synth_bend(wt_synth_t *s, int v);
 void wt_synth_modwheel(wt_synth_t *s, int v);
 int wt_synth_active_voices(const wt_synth_t *s);
+int wt_voice_lanes(const wt_synth_t *s, int i);   /* WT-2: unison lanes given to voice i this block (0 if it is silent). WT-1: 0 */
 /* interleaved stereo int16; frames must be a multiple of WT_CTL */
 extern uint32_t (*wt_clock)(void);            /* a free-running tick counter for the performance page (the device sets it; null = off) */
 void wt_synth_render(wt_synth_t *s, int16_t *out, int frames);

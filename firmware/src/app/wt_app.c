@@ -7,12 +7,16 @@
 #include "wt_core.h"
 #include "wt_data.h"
 #include "wt_patch.h"
+#if !WT_NODRUMS
 #include "wt_drums.h"
+#endif
 
 extern void (*wt_idle)(void);          /* core/wt_build.c: called between frames while a table builds */
 
 static wt_synth_t synth;
-static wt_drums_t drums __attribute__((section(".pool")));      /* both kits and the drum patterns: 14 KB */
+#if !WT_NODRUMS
+static wt_drums_t drums __attribute__((section(".pool")));      /* both kits and the drum patterns */
+#endif
 static wt_table_t wtab[WT_NTABLES];
 /* 31 internal frames x 1152 samples of mip levels each: 71 KB per table, in the pool */
 #define WT_TAB_SAMPLES (WT_FAC_NINT * 1152)
@@ -51,12 +55,18 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
     case WC_BEND: wt_synth_bend(&synth, b); break;
     case WC_MOD: wt_synth_modwheel(&synth, b); break;
     case WC_ALLOFF: wt_synth_all_off(&synth); break;
-    case WC_PLAY: wt_seq_play(&synth, a); wt_drums_play(&synth, a); break;
+    case WC_PLAY: wt_seq_play(&synth, a);
+#if !WT_NODRUMS
+        wt_drums_play(&synth, a);
+#endif
+        break;
     case WC_PANIC: wt_synth_panic(&synth); break;
+#if !WT_NODRUMS
     case WC_DHIT: wt_drums_hit(&synth, a, b); break;
     case WC_DQUEUE: wt_drums_queue(&synth, a); break;
     case WC_DSET: wt_drums_set(&drums, (a >> 4) & 1, a & 15, (b >> 8) & 15, b & 127); break;      /* kit << 4 | track; i << 8 | value */
     case WC_DMUTE: if ((a & 255) < WT_DTRACKS) drums.mute[a] = (uint8_t)(b > 2 ? 2 : b); break;
+#endif
     case WC_QUEUE: wt_seq_queue(&synth, a); break;
     default: {      /* WC_PATCH */
         uint32_t i;

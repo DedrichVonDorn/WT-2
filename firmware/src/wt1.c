@@ -48,6 +48,8 @@ static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ?
 #ifndef FELUCCA_ID
 #if BOARD_SMK37
 #define FELUCCA_ID "SMK-37 Pro_900"   /* package identity (tools/build.py) */
+#elif WT_NODRUMS
+#define FELUCCA_ID "FM-1_922"     /* WT-2: the handshake answer and the .fwsc marker (tools/build.py) */
 #else
 #define FELUCCA_ID "FM-1_900"     /* package identity (tools/build.py) */
 #endif

@@ -2,7 +2,7 @@
 
 WT-2 is the drumless build of the WT-1 firmware for the M-Vave FM-1 keyboard. It keeps the whole synth (two wavetable oscillators, sub, noise, filter, three envelopes, two LFOs, matrix, effects, step sequencer, arpeggiator) and uses the room the drums freed for what a Serum-style synth needs: **buttons that take you straight to oscillator A, oscillator B, the filter, the LFOs, the envelopes and the mods; an LFO shape editor where you draw your own shapes with points and curves; a vowel (formant) filter; and a chorus.** It was written from the firmware source (`firmware/src/app/wt_ui.c`, `core/`, `tests/ui_host.c`, `web/`), so every page and range below is what the code does. What could not be confirmed on a real keyboard is listed in "Notes to verify" at the end.
 
-This manual covers WT-2 only. The sound-design chapters of the [FM-1 manual](WT-1-FM1-manual.md) (oscillators, warp, FM, unison, matrix, sequencer, MIDI and clock setup) apply to WT-2 unchanged; this manual repeats what you need to use the instrument and describes everything that differs.
+This manual covers WT-2 only. The sound-design chapters of the [FM-1 manual](WT-1-FM1-manual.md) (oscillators, FM, sequencer, MIDI and clock setup) still apply; warp, unison, the matrix and the output level are different here, and this manual describes those differences.
 
 Contents
 
@@ -12,7 +12,7 @@ Contents
 4. Moving between pages
 5. Every page
 6. The LFO shape editor
-7. Sound design with WT-2 (vowel filter, chorus, drawn shapes, voice modes)
+7. Sound design with WT-2 (vowel filter, chorus, hyper, chords, voice modes)
 8. Saving and loading
 9. The WT-2 editor (browser)
 10. Troubleshooting
@@ -34,7 +34,7 @@ Contents
 
 - **The drums**: no drum machine, no DRUMS, MIXER, DRUM KIT or SOUND pages, no drum FX.
 - **Sidechain**: it only ducked the synth under the bass drum.
-- **MASTER FX** (master distortion, compressor, output level): the page is removed. The values stay at their defaults (no master distortion or compression). Use SYNTH FX for distortion and the LEVELS page for the output level.
+- **MASTER FX** (master distortion and the master FX output level): the page is removed. Master distortion stays off. The one-knob compressor is on the FX **COMPRESS** page (section 5.7). Use SYNTH FX for distortion and the LEVELS page for the output level.
 - **SEL as a modulation mode**: SEL is now the OSC A button (section 3.2). Assign modulation with the "GOES TO" pages and the MOD pages (section 5.5).
 
 ### 1.3 What is new
@@ -44,7 +44,12 @@ Contents
 | One button per place: SEL = oscillator A, EDIT = oscillator B, HOME = filter, sub and noise, LFO (double tap = MOD), ENV, ARP, FX, SEQ, GLOBAL, SAVE | section 3.2 |
 | **LFO shape editor**: 8 shapes you draw (up to 16 points each, with a curve on every segment), played by LFO 1 and LFO 2 | section 6 |
 | **VOWEL filter** (formant filter A E I O U) | section 7.1 |
-| **CHORUS** | section 7.2 |
+| **CHORUS**, and **HYPER** (a cheap stereo widener on the same buffer) | section 7.2 |
+| **COMPRESS** (the existing one-knob compressor, given its own page) | section 5.7 |
+| Warp modes **ASYM**, **QUANT** and **PWM** | section 5.2 |
+| **UNISON** page: unison on the top note only | section 5.9 |
+| More matrix destinations (envelope times, LFO rates, chorus mix, delay and reverb sends, noise and sub level, master) | section 5.5 |
+| Chord headroom: voices sum about 1/sqrt(how many are sounding), with a gain-riding limiter | section 7.5 |
 | **POLY 2 to POLY 7** voice modes | section 7.4 |
 | The **WT-2 editor**: draw the same shapes in the browser | section 9 |
 
@@ -53,7 +58,7 @@ Contents
 - Three factory wavetables on the device (BASIC SHP, FOLD-SINE, ODD-EVEN) and three noise sample loops. The editor can audition your own wavetables and samples, but the device protocol sends only patch settings.
 - The 8 drawn shapes are **global**: one bank shared by every patch, not stored inside a patch. A patch that uses a drawn shape (LFO SHAPE 8 to 15) plays whatever shapes the keyboard holds.
 - Drawn shapes are **not sent over USB** by the editor: draw them on the keyboard, or draw them in the editor to design and audition them (section 9).
-- The memory is nearly full (about 7.5 KB of RAM free). That is why drawn shapes live in a separate store and not in the patch.
+- The 96 KB of ordinary RAM had about 7.5 KB free before the drum engines were taken out of this build. Dropping them, and moving the reverb lines and two scratch buffers into the pool the drums used to occupy, leaves on the order of 30 KB free. Drawn shapes still live in the setup store, not in the patch: the patch is still exactly 206 parameters. A new firmware link has not re-measured the linker map (the device toolchain was not available for that build); the figure is the previous map plus the sizes of the buffers that moved.
 
 ---
 
@@ -63,11 +68,11 @@ Contents
 
 | File | What it is |
 |---|---|
-| `out/wt2.fwsc` | The WT-2 firmware package for the FM-1 (the identity, such as `FM-1_915`, is the number your last build gave it). |
+| `out/wt2.fwsc` | The WT-2 firmware package for the FM-1 (package identity `FM-1_922`). The screen and the USB MIDI port say WT-2. |
 | `out/wt2-editor.html` | The WT-2 browser editor. Separate from the WT-1 editor. |
 | `open-editor-wt2.command` | Mac: double-click to serve `out/` and open the WT-2 editor. |
 | `web/build-wt2.sh` | Rebuilds the WT-2 editor (`build/web/wt2.html`). |
-| `VARIANT=wt2 ./build-fw.sh` | Builds the firmware into `build/wt2.fwsc` (needs Docker or OrbStack). |
+| `VARIANT=wt2 ./build-fw.sh` | Builds the firmware into `build/wt2.fwsc`, identity `FM-1_922` (needs Docker or OrbStack). |
 | `tools/rename_pkg.py` | Gives a package another identity so M-UPGRADE accepts it. |
 
 ### 2.2 Installing with M-UPGRADE
@@ -75,10 +80,10 @@ Contents
 M-UPGRADE only installs a package whose identity differs from the one in the keyboard. If you have just installed a build and want to install another, give the new package a new number:
 
 ```
-python3 tools/rename_pkg.py build/wt2.fwsc out/wt2.fwsc "FM-1_916"
+python3 tools/rename_pkg.py build/wt2.fwsc out/wt2.fwsc "FM-1_923"
 ```
 
-Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 manual section 2.2). Power-on shortcuts, the crash-recovery path and going back to stock firmware are the same as WT-1 (FM-1 manual sections 2.4 and 2.5). WT-2 keeps your saved patches (the patch store is the same format); the drum patterns of a WT-1 save are ignored.
+Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 manual section 2.2). At power-on the screen says **WT-2** (the crash screen and safe mode use the same name). Over USB the MIDI port is WT-2, and the updater's identity request is answered `FM-1_922`, which is also the identity written into `wt2.fwsc`. Power-on shortcuts, the crash-recovery path and going back to stock firmware are the same as WT-1 (FM-1 manual sections 2.4 and 2.5). Saved patches stay in the same format; the drum patterns of a WT-1 save are ignored.
 
 ---
 
@@ -89,7 +94,7 @@ Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 m
 | Control | What it does |
 |---|---|
 | **K1 to K4** | Edit the four values shown on the page, left to right, top to bottom. On the shape editor pages they pick the shape, the point and edit it (section 6). |
-| **SELECT** | Steps through every page in order (60 pages). |
+| **SELECT** | Steps through every page in order (63 pages). |
 | **ALGORITHM** | Loads the next / previous patch (factory first, then your saved patches). It no longer picks a modulation source: SEL is not a mode in WT-2. |
 | **PRESETS** | Changes the wavetable of the oscillator whose page you are on (OSC B pages change B, the others change A). |
 | **MASTER** | The analog-style output volume. |
@@ -105,10 +110,10 @@ Page buttons: press once for the button's first page, press again for the next p
 | **HOME** | FILTER | FILTER 2, SUB, SUB 2, NOISE, NOISE 2 | The sound's tone section. |
 | **ENV** | AMP ENV | AMP ENV 2, ENV 2, ENV 3, ENV 2 GOES TO, ENV 3 GOES TO | On STEPS with a step held: toggles accent on that step. |
 | **LFO** | LFO 1 | LFO 1 GOES TO, LFO 2, LFO 2 GOES TO, SHAPE DRAW, SHAPE CURVE | **Double tap** (two presses within about a third of a second): the MOD pages (MOD 1). On a MOD page a single press steps MOD 1 to MOD 8 and round again; a double tap there returns to LFO 1. The LFO pages and the MOD pages are two separate rings. On STEPS with a step held: toggles slide on that step. |
-| **FX** | SYNTH FX | CHORUS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2 | |
+| **FX** | SYNTH FX | CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2 | |
 | **SEQ** | STEPS | PATTERN, GENERATE, PATTERN LENGTH, REMOVE BARS, PATTERN 2, PLAY SETUP | |
 | **ARP** | ARP | ARP 2 | **ARP is the arpeggiator**, and it is lit while the arpeggiator runs. On STEPS with a step held: with ARP held, K3 sets the step's chance. |
-| **GLOBAL (GLO)** | PERFORM | VOICE, SCALE, MIDI, SYNC, PERFORMANCE, LEVELS | PERFORM is the four macros. |
+| **GLOBAL (GLO)** | PERFORM | VOICE, UNISON, SCALE, MIDI, SYNC, PERFORMANCE, LEVELS, ABOUT | PERFORM is the four macros. UNISON is "top note only". ABOUT is read-only. |
 | **SAVE** | SAVE | (press again to arm, again to store) | On STEPS with a step held: clears that step. |
 | **PLAY** | Starts / stops the sequencer. Double-tap = panic. | | |
 | **REC** | Turns recording on / off. | | |
@@ -135,7 +140,7 @@ Key velocity on the FM-1 is fixed at 100.
 ### 4.1 Ways to move
 
 - Press a page button (first page; again for the next, wrapping).
-- Turn SELECT through all 60 pages.
+- Turn SELECT through all 63 pages.
 - Hold a page button and press a white key (below).
 - Double tap LFO for the MOD pages.
 
@@ -150,10 +155,10 @@ Hold a page button: a list of its shortcut pages appears after a moment and the 
 | **HOME** | FILTER | FILTER 2 | SUB | SUB 2 | NOISE | NOISE 2 | | | |
 | **ENV** | AMP ENV | ENV 2 | ENV 3 | ENV 2 GOES TO | | | | | |
 | **LFO** | LFO 1 | LFO 1 GOES TO | LFO 2 | LFO 2 GOES TO | SHAPE DRAW | SHAPE CURVE | MOD 1 | MOD 2 | MOD 3 |
-| **FX** | SYNTH FX | CHORUS | DELAY | REVERB | EQ | | | | |
+| **FX** | SYNTH FX | CHORUS | COMPRESS | DELAY | REVERB | EQ | | | |
 | **SEQ** | STEPS | PATTERN | PATTERN LENGTH | REMOVE BARS | GENERATE | PLAY SETUP | | | |
 | **ARP** | ARP | ARP 2 | | | | | | | |
-| **GLOBAL** | PERFORM | VOICE | LEVELS | SCALE | MIDI | SYNC | PERFORMANCE | | |
+| **GLOBAL** | PERFORM | VOICE | UNISON | LEVELS | SCALE | MIDI | SYNC | PERFORMANCE | ABOUT |
 
 Key 1 is the leftmost white key (F3), key 2 the next (G3), and so on. SAVE has no shortcut list.
 
@@ -213,7 +218,8 @@ Each row is a page, the button that reaches it and what K1 to K4 control. "(spec
 | PLAY SETUP | SEQ | TEMPO | ACCENT | SLIDE TIME |  |
 | SAVE | SAVE | SLOT | WHAT | PLACE | LETTER |
 | SYNTH FX | FX | DISTORT | DRIVE | DELAY SEND | REVERB SEND |
-| CHORUS | FX | MIX | RATE | DEPTH |  |
+| CHORUS | FX | MIX | RATE | DEPTH | HYPER |
+| COMPRESS | FX | AMOUNT |  |  |  |
 | DELAY | FX | SYNTH SEND | TIME | FEEDBACK | TEMPO |
 | DELAY 2 | FX | TONE | RETURN | HI-PASS | TYPE |
 | TAPE | FX | WEAR | PING-PONG |  |  |
@@ -224,18 +230,20 @@ Each row is a page, the button that reaches it and what K1 to K4 control. "(spec
 | ARP | ARP | ARP | MODE | RATE | OCTAVES |
 | ARP 2 | ARP | GATE | SWING | LATCH |  |
 | VOICE | GLOBAL | MODE | GLIDE | BEND RANGE | TUNE |
+| UNISON | GLOBAL | TOP NOTE ONLY |  |  |  |
 | SCALE | GLOBAL | SCALE | ROOT | HOLD SEQ TO IT |  |
-| MIDI | GLOBAL | IN CHANNEL | DRUM CHANNEL | OUT CHANNEL | USB AUDIO |
+| MIDI | GLOBAL | IN CHANNEL | OUT CHANNEL | USB AUDIO | |
 | SYNC | GLOBAL | CLOCK FROM | START / STOP |  |  |
 | PERFORMANCE | GLOBAL | (special page) |  |  |  |
 | LEVELS | GLOBAL | VELOCITY | MASTER | CPU MODE | 2ND CORE |
+| ABOUT | GLOBAL | (read only) |  |  |  |
 
 ### 5.2 Oscillators (SEL = A, EDIT = B)
 
 Oscillator pages show that oscillator's waveform at its current wavetable position (it moves with modulation) above four small dials.
 
 - **WT POS**: position in the wavetable, morphing smoothly between frames. **DETUNE**: unison spread. **UNISON**: voices per note (1 to 5; more is more CPU). **LEVEL**: output level (can be 0 and still drive FM / PD of the other oscillator).
-- **WARP**: OFF, BEND, SYNC, MIRROR; **AMOUNT** how far. **FM FROM B / A** and **PD FROM B / A**: frequency / phase modulation by the other oscillator.
+- **WARP**: OFF, BEND, SYNC, MIRROR, **ASYM** (the bend sits on the first half of the cycle), **QUANT** (the phase snaps to 2..16 steps) and **PWM** (a window that narrows, then stretches to fill the cycle). **AMOUNT** how far. **FM FROM B / A** and **PD FROM B / A**: frequency / phase modulation by the other oscillator.
 - **TABLE**, **MORPH TO**, **MORPH**: the table, a second table, how far the cross-fade has gone. **PHASE** (A): start phase.
 - **OCTAVE, SEMITONE, FINE, PAN**.
 - **OSC B** (K1 of OSC B) switches B on or off; it shows OFF in red when off.
@@ -258,11 +266,11 @@ AMP ENV (loudness), ENV 2 and ENV 3 (modulation sources): attack, decay, sustain
 - **LFO 1 GOES TO / LFO 2 GOES TO**: GOES TO (destination), AMOUNT (plus or minus), POLARITY (UP AND DOWN, UP ONLY, DOWN ONLY).
 - **MOD 1 to MOD 8** (double tap LFO): the 8 matrix slots as a list: SOURCE, DEST, AMOUNT. The GOES TO pages use the same slots (each takes the first slot that already has its source, or the first free one).
 
-Sources: LFO1, LFO2, ENV2, ENV3, VEL, NOTE, MAC1 to MAC4, RAND, MOD (the MIDI mod wheel), ACCENT. Destinations (20): A_WTPOS, B_WTPOS, A_WARP, B_WARP, A_DETUNE, B_DETUNE, A_LEVEL, B_LEVEL, A_PAN, B_PAN, A_PITCH, B_PITCH, A_FM, B_FM, A_MORPH, B_MORPH, CUTOFF, RESO, DRIVE, SUB_PW.
+Sources: LFO1, LFO2, ENV2, ENV3, VEL, NOTE, MAC1 to MAC4, RAND, MOD (the MIDI mod wheel), ACCENT. Destinations (31, the original 20 and then these, so older patches keep their destination numbers): A_WTPOS, B_WTPOS, A_WARP, B_WARP, A_DETUNE, B_DETUNE, A_LEVEL, B_LEVEL, A_PAN, B_PAN, A_PITCH, B_PITCH, A_FM, B_FM, A_MORPH, B_MORPH, CUTOFF, RESO, DRIVE, SUB_PW, then **SUB_LVL, NOI_LVL, AMP_ATK, AMP_DEC, AMP_REL, LFO1_RATE, LFO2_RATE, CH_MIX, DL_SEND, RV_SEND, MASTER**.
 
-**Using a drawn shape**: set an LFO's SHAPE to a drawn shape (or press LFO 1 / LFO 2 on the shape editor, section 6.2), then on LFO 1 GOES TO choose CUTOFF (or any of the 20 destinations) and set AMOUNT. With the vowel filter, CUTOFF is the vowel, so a drawn shape can sweep through A E I O U.
+**Using a drawn shape**: set an LFO's SHAPE to a drawn shape (or press LFO 1 / LFO 2 on the shape editor, section 6.2), then on LFO 1 GOES TO choose CUTOFF (or any destination) and set AMOUNT. With the vowel filter, CUTOFF is the vowel, so a drawn shape can sweep through A E I O U. The same LFO can now move the amp envelope's attack, decay or release, an LFO rate (when that LFO is free-running, not tempo-synced), the chorus mix, the delay or reverb send, the sub or noise level, or the master level.
 
-**What a drawn shape cannot reach**: a drawn shape (like any LFO) works only through the 20 destinations above. It cannot modulate the chorus rate, depth or mix, the delay, reverb or tape, the envelopes, the LFO rates, the noise level or filter, the sub level, the arp or sequencer, or the master level. The vowel filter's own settings are reached indirectly: in vowel mode CUTOFF is the vowel position. More destinations need new entries in the core's destination list (a firmware change, with a RAM check; about 7.5 KB is free). This is not yet verified on hardware: a drawn shape sweeping these destinations on a real FM-1 is untested.
+**What a drawn shape still cannot reach**: chorus rate and depth, delay time and the reverb's own knobs, the filter type, the arp and the sequencer. LFO rate modulation uses the previous block's value (about 16 samples behind). Sends and the master level use the newest note's modulation, and they catch up a fraction of a second later than the note itself. This routing is not yet verified on a real FM-1.
 
 ### 5.6 Sequencer (SEQ)
 
@@ -270,11 +278,12 @@ STEPS (16 steps per bar page, pattern chooser on the black keys), PATTERN (lengt
 
 ### 5.7 Effects (FX)
 
-- **SYNTH FX**: DISTORT (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH), DRIVE, DELAY SEND, REVERB SEND.
-- **CHORUS**: MIX, RATE (0.1 to 4.0 Hz), DEPTH (section 7.2).
+- **SYNTH FX**: DISTORT (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH), DRIVE, DELAY SEND, REVERB SEND. On a chord the drive eases off as more notes sound, so a stack does not distort as hard as one note.
+- **CHORUS**: MIX, RATE (0.1 to 4.0 Hz), DEPTH, **HYPER** (section 7.2).
+- **COMPRESS**: AMOUNT, the one-knob glue compressor that was already in the effects (0 is bypass). It had no page after MASTER FX was removed. Patches that already stored a non-zero FX_COMP were already compressing.
 - **DELAY** (SYNTH SEND, TIME, FEEDBACK, TEMPO), **DELAY 2** (TONE, RETURN, HI-PASS, TYPE digital / tape), **TAPE** (WEAR, PING-PONG), **REVERB** (SYNTH SEND, DECAY, TONE, RETURN), **REVERB 2** (HI-PASS), **EQ** (LOW, MID, HIGH gains, EQ on), **EQ 2** (LOW FREQ, MID FREQ, MID Q, HIGH FREQ).
 
-Signal order: voices, synth distortion, chorus, then delay / reverb sends and the EQ.
+Signal order: voices, a level trim of about 1/sqrt(sounding notes), 6 dB of headroom, chorus and HYPER, the synth level, synth distortion, then delay / reverb / compressor and the EQ, then the 6 dB back and the gain rider (section 7.5).
 
 ### 5.8 ARP
 
@@ -284,11 +293,13 @@ Signal order: voices, synth distortion, chorus, then delay / reverb sends and th
 
 - **PERFORM**: MACRO 1 to MACRO 4, free knobs you can aim with the matrix (sources MAC1 to MAC4).
 - **VOICE**: MODE (POLY, MONO, LEGATO, POLY 2 to POLY 7), GLIDE, BEND RANGE, TUNE.
+- **UNISON**: TOP NOTE ONLY (OFF / ON). Off, every note gets the unison you set, until the CPU governor has to take some away. On, only the highest note held keeps the full unison; the others play one voice each. This reuses the parameter WT-1 called the drum kit, so a WT-1 patch saved with the 808 kit (DR_KIT = 1) opens here with TOP NOTE ONLY on.
 - **SCALE**: SCALE (OFF and 15 scales), ROOT, HOLD SEQ TO IT.
-- **MIDI**: IN CHANNEL, DRUM CHANNEL (no use without drums), OUT CHANNEL, USB AUDIO.
+- **MIDI**: IN CHANNEL (ALL, or one channel 1 to 16), OUT CHANNEL, USB AUDIO. There is no drum channel. Notes on every channel the synth listens on play the synth, including channel 10.
 - **SYNC**: CLOCK FROM (INTERNAL, MIDI IN, USB), START / STOP.
-- **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, EFFECTS + EQ and CONTROL; the row named DRUMS (WAIT) is the time the audio block waits and is not drums), the CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE.
+- **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, 2ND CORE, EFFECTS + EQ and CONTROL). 2ND CORE is the time this core waits while the other core renders voices. The CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE are along the bottom.
 - **LEVELS**: VELOCITY, MASTER, CPU MODE (FULL, AUTO, SAVE), 2ND CORE.
+- **ABOUT** (the last GLOBAL page): read only. It shows "WT-2 by Dedrich", "Web Editor at thatsoundshot.com", the firmware version, and the package identity. A normal build says version `dev` and identity `FM-1_922`. A `--release` build shows that release's version string and its `FM-1_9…` identity. The knobs do nothing here.
 
 ### 5.10 SAVE
 
@@ -374,7 +385,9 @@ Recipes:
 
 ### 7.2 Chorus
 
-FX, CHORUS page. **MIX** (0 = off, no CPU cost), **RATE** (0.1 to 4.0 Hz, how fast the delay is swept), **DEPTH** (how far it is swept). It is a short delay (about 6 ms) swept by a triangle, with the right side a quarter cycle behind the left, mixed in with the dry signal. Try MIX 40 to 50%, RATE 0.5 Hz, DEPTH 50% on pads and leads. It sits after the synth distortion and before delay and reverb.
+FX, CHORUS page. **MIX** (0 = off, no CPU cost), **RATE** (0.1 to 4.0 Hz, how fast the delay is swept), **DEPTH** (how far it is swept). It is a short delay (about 6 ms) swept by a triangle, with the right side a quarter cycle behind the left, mixed in with the dry signal. Try MIX 40 to 50%, RATE 0.5 Hz, DEPTH 50% on pads and leads. It sits before the synth distortion, the delay and the reverb.
+
+**HYPER** (K4, 0 off, 1 to 7) is a cheaper width than stacking unison. It cross-mixes two short taps of the chorus delay (about 4 ms and 7 ms, drifting a little). At 0 it does nothing and, if the chorus mix is also 0, it does not touch the buffer. It reuses the parameter WT-1 called the drum distortion, so a WT-1 patch with drum distortion above 0 opens here with HYPER on and will sound wider.
 
 ### 7.3 Drawn LFO shapes in practice
 
@@ -388,9 +401,18 @@ FX, CHORUS page. **MIX** (0 = off, no CPU cost), **RATE** (0.1 to 4.0 Hz, how fa
 - **POLY**: 8 voices. **MONO**, **LEGATO**: as in the FM-1 manual.
 - **POLY 2 to POLY 7**: polyphonic like POLY, but at most as many notes sound at once as the number (POLY 2 allows 2 notes, POLY 7 allows 7): the oldest is cut when you play one more. Use them to keep the CPU in time on heavy sounds (both oscillators with 5 unison voices and a 4-note chord).
 
-### 7.5 The CPU
+### 7.5 Chords, headroom and the limiter
 
-The PERFORMANCE page shows the CPU. CPU MODE on LEVELS: FULL (no limiter), AUTO (sheds unison voices when the CPU runs out; the header shows LIMIT), SAVE (always lean). The chorus and the vowel filter cost a little; a heavy patch plus both is the thing to watch (note 12.3).
+A chord used to add the voices at full level and then run into the waveshaper and the limiter, so four notes could grit and pump where one note was clean. WT-2 does four things about that. A single note is left at full level. Existing patches can sound a little different where this gain changes; a quiet single note moves by about one bit.
+
+1. The voice sum is scaled by about 1/sqrt(how many notes are sounding). Two notes sit near 0.7, four notes near half. The change is smoothed over the block so a new note does not click.
+2. Each voice is turned down 6 dB before the chorus, the distortion and the effects, and turned back up after the EQ. The chorus delay and the effect delay were the places a hot chord clipped inside an integer buffer. The quieter write clips less. The turn-down and turn-up drop the bottom bit, and the delay's own rounding is about 6 dB more obvious after the makeup.
+3. Filter drive is per voice, and both it and the synth-distortion drive ease off as the chord grows. With more than one note, each voice is also softly clipped before it joins the sum.
+4. The old fixed limiter (a curve that started working at about -4 dB) is a gain rider. It leaves anything under about -2 dB alone. When a peak crosses that, the gain comes down in a few samples and climbs back over about 50 ms. The last step is still a hard clip at full scale, so a transient cannot wrap.
+
+### 7.6 The CPU
+
+The PERFORMANCE page shows the CPU. CPU MODE on LEVELS: FULL (no shedding), AUTO (sheds unison when the CPU runs out; the header shows LIMIT), SAVE (always lean). When it sheds, the oldest notes keep their unison and a new note loses unison voices first. A note is not dropped to save CPU (POLY 2 to POLY 7 still limit how many notes exist). The chorus, HYPER and the vowel filter cost a little; a heavy patch plus both is the thing to watch (note 4).
 
 ---
 
@@ -406,7 +428,7 @@ Save a sound on the SAVE page with WHAT = PATCH, press SAVE twice. To keep drawn
 
 `out/wt2-editor.html` is a separate editor for WT-2, not the WT-1 editor. On a Mac double-click `open-editor-wt2.command` (it serves `out/` at `http://127.0.0.1:8788/wt2-editor.html`; leave its window open). Use Chrome or Edge (Web MIDI with SysEx). Click **Start audio**. The synth is the firmware's own core compiled to WebAssembly with the WT-2 features on (`web/build-wt2.sh`), so the vowel filter, chorus and drawn shapes you hear are what the keyboard plays.
 
-What is on the page: wavetables and noise samples; scope and spectrum; voice and macros; the device panel (USB); the sequencer; oscillators A and B; sub and noise; filter (with VOWEL); scale; synth effects; **chorus**; delay and reverb; three envelopes; **the LFO shape editor**; LFO 1 and 2; the modulation matrix; a keyboard. There are no drum, sidechain, master effects or P37 panels.
+What is on the page: wavetables and noise samples; scope and spectrum; voice (including **unison on the top note only**) and macros; the device panel (USB); the sequencer; oscillators A and B (warp adds ASYM, QUANT and PWM); sub and noise; filter (with VOWEL); scale; synth effects; **chorus and HYPER**; the **compressor**; delay and reverb; three envelopes; **the LFO shape editor**; LFO 1 and 2; the modulation matrix (the same destinations as the keyboard, including the ones added for WT-2); a keyboard. There are no drum, sidechain, master-distortion or P37 panels. The WT-2 WebAssembly build does not contain the drum engines at all (the WT-1 editor's wasm still does).
 
 ### 9.1 The shape editor
 
@@ -428,13 +450,15 @@ Patch files are JSON (`wt2-patch`; the editor also opens `wt1-patch` files and i
 |---|---|
 | No sound from the filter | The default patch has the filter OFF: choose a TYPE. |
 | SEL does not do what the old manual says | In WT-2 SEL is oscillator A. There is no assign mode: use LFO / ENV GOES TO or MOD pages. |
-| I cannot find the drums | WT-2 has none. Install `wt1.fwsc` for drums. |
+| I cannot find the drums, or a DRUM CHANNEL knob | WT-2 has none. Channel 10 plays the synth when IN CHANNEL is ALL. Install `wt1.fwsc` for drums. |
 | Double tap on LFO shows LFO 2 | Tap faster (two presses within about a third of a second). |
 | SHAPE CURVE does nothing | Pick point 2 or higher with K2: a curve belongs to the segment that arrives at a point. |
 | My shape is gone after power-off | Save with SAVE, WHAT = SETUP+SHAPES (or ALL). |
 | A patch sounds different on the keyboard than in the editor | The editor and keyboard shapes are different banks (section 9.1), or the keyboard still has the previous build. |
 | Install fails in M-UPGRADE | The identity matches the installed one: run `tools/rename_pkg.py` with a new number. |
-| Crackle or LIMIT in the header | Too many voices: use POLY 3 or POLY 4, lower UNISON, or CPU MODE AUTO / SAVE. |
+| Crackle or LIMIT in the header | Too many voices: use POLY 3 or POLY 4, lower UNISON, turn on TOP NOTE ONLY, or CPU MODE AUTO / SAVE. New notes lose unison before a note is dropped. |
+| A chord is quieter than it was, or a loud patch pumps | Section 7.5. The sum is scaled by about 1/sqrt(notes), and the limiter rides instead of a fixed curve. A quiet single note should be essentially the same. |
+| An old patch is wider, or only the top note is unison | HYPER and TOP NOTE ONLY reuse WT-1's drum-distortion and drum-kit parameters. Set HYPER to 0 and TOP NOTE ONLY to OFF. |
 
 ---
 
@@ -451,6 +475,10 @@ Patch files are JSON (`wt2-patch`; the editor also opens `wt1-patch` files and i
 | CH_MIX | 0 to 1000 | 0 | CHORUS K1 |
 | CH_RATE | 0 to 1000 (0.1 to 4.0 Hz) | 350 | CHORUS K2 |
 | CH_DEPTH | 0 to 1000 | 500 | CHORUS K3 |
+| A_WARPMODE, B_WARPMODE | 0 OFF, 1 BEND, 2 SYNC, 3 MIRROR, 4 ASYM, 5 QUANT, 6 PWM | 0 | A WARP / B WARP K1 |
+| UNI_TOP | 0 off, 1 top note only (WT-1's DR_KIT slot; a stored 1 was the 808 kit) | 0 | UNISON K1 |
+| HYPER | 0 off, 1 to 7 width (WT-1's DR_DIST slot; a stored non-zero was a drum-distortion type) | 0 | CHORUS K4 |
+| FX_COMP | 0 to 127, 0 is bypass (already in the effects; now on the COMPRESS page) | 0 | COMPRESS K1 |
 
 The chorus parameters take the places of three parameters that WT-1 used for the sidechain and the drum level, so the patch layout (206 parameters) is the same as WT-1's. In a patch file they appear as CH_MIX, CH_RATE and CH_DEPTH. Everything else is as in the FM-1 manual, Appendix A.
 
@@ -460,7 +488,7 @@ Each shape: n (2 to 16 points), then for each point x (0 to 255 along the cycle)
 
 ### Appendix C: factory patches
 
-init, pad, bass, pluck, lead, sweep, fmbell, tmorph, subnoise, space, crunch (as in the FM-1 manual, Appendix C).
+init, pad, bass, pluck, lead, sweep, fmbell, tmorph, reece1, space, crunch (F09 is reece1, imported from a wt2-patch; see factory/README.md).
 
 ---
 
@@ -474,3 +502,5 @@ These are what the Mac tests and the code say but a real FM-1 has not yet confir
 4. **The CPU** with a 4-note chord on a heavy patch (both oscillators with unison, vowel filter, chorus on) has not been measured on the keyboard.
 5. **The vowel filter's level and sound** are checked on the Mac by spectrum (energy at the two formants), not by ear; the output is scaled up (x3) to match the other filters, so lower DRIVE or the patch level if it is too loud.
 6. **The editor's USB path** with WT-2: patch transfer uses the same SysEx as WT-1 (206 parameters), but drawn shapes are not transferred.
+7. **The RAM figure in section 1.4** (about 30 KB free) is the previous linker reading plus the sizes of the buffers that moved. It has not been read back from a new `wt2.fwsc` link map. The chord-headroom work adds on the order of a few hundred bytes to the synth object (measured on the host), not another buffer.
+8. **Chord level, the rider, HYPER, the new warp modes and the new modulation destinations** are checked by rendering on the Mac. They have not been heard on a keyboard, and this build was not flashed. The WT-2 WebAssembly was not rebuilt here (no emscripten), so the editor checks in `web/test_wasm2.mjs` are written but not executed.

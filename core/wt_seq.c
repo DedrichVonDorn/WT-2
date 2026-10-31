@@ -9,7 +9,9 @@
  *   SLIDE  the notes are held until the next step; if that is a note, the pitch glides into it (no new attack).
  *   chance the step is skipped (a rest) when the dice say so.                                                         */
 #include "wt_core.h"
+#if !WT_NODRUMS
 #include "wt_drums.h"
+#endif
 
 void (*wt_seq_log)(int kind, int note, int vel, int accent, uint32_t t);
 
@@ -410,7 +412,9 @@ void wt_synth_panic(wt_synth_t *s)
     int i, e;
     wt_seq_play(s, 0);
     wt_arp_stop(s);
+#if !WT_NODRUMS
     wt_drums_panic(s);
+#endif
     if (wt_midi_out && s->p[P_MIDI_OUTCH]) wt_midi_out(0xBu | ((uint32_t)(0xB0 | (s->p[P_MIDI_OUTCH] - 1)) << 8) | (123u << 16));      /* all notes off, out */
     s->nstack = 0;
     for (i = 0; i < WT_NVOICES; i++) {
@@ -510,6 +514,7 @@ void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice)
 }
 
 /* ============================================================ USB MIDI in */
+#if !WT_NODRUMS
 /* General MIDI drum notes onto the tracks of the kit: 909 BD SD LT MT HT RS CP CH OH CR RD, 808 BD SD LT MT HT RS CP CB CY OH CH */
 static int gm_track(int kit, int note)
 {
@@ -529,6 +534,7 @@ static int gm_track(int kit, int note)
     default: return -1;
     }
 }
+#endif
 
 static void clk_msg(wt_synth_t *s, uint32_t st);
 
@@ -541,12 +547,18 @@ void wt_midi_in(wt_synth_t *s, uint32_t pkt)
         if (rt >= 0xF8u && s->p[P_CLK_SRC] == src) clk_msg(s, rt);
         return;
     }
+#if WT_NODRUMS
+    /* no drum channel: every channel the synth listens on plays the synth (channel 10 included) */
+    int sch = s->p[P_MIDI_CH];
+    int to_synth = sch == 0 || (int)ch == sch;
+#else
     int drch = s->p[P_MIDI_DRCH], sch = s->p[P_MIDI_CH];
     int to_drums = drch != 0 && (int)ch == drch, to_synth = !to_drums && (sch == 0 || (int)ch == sch);
     if (to_drums) {
         if (st == 0x90u && d2) { int t = gm_track(s->p[P_DR_KIT] ? 1 : 0, (int)d1); if (t >= 0) wt_drums_hit(s, t, (int)d2); }
         return;
     }
+#endif
     if (!to_synth) return;
     s->no_midi_out = 1;                                              /* what comes in is not sent back out */
     if (st == 0x90u && d2) wt_synth_key_on(s, (int)d1, (int)d2);
@@ -630,15 +642,21 @@ static void clk_msg(wt_synth_t *s, uint32_t st)
         c->ticks = 0; c->pos = 0.0f; c->pending = 0; c->mark_ticks = 0; c->mark_smp = c->smp; c->started = 1; c->corr = 0.0f;
         if (c->r <= 0.0f) c->r = (float)s->p[P_BPM] * (24.0f / (60.0f * 44100.0f));
         wt_seq_play(s, 0); wt_seq_play(s, 1);
+#if !WT_NODRUMS
         if (s->dr) { wt_drums_play(s, 0); wt_drums_play(s, 1); }
+#endif
     } else if (st == 0xFBu) {                                       /* Continue */
         c->ticks = (uint32_t)(c->pos + 0.5f) + 1u; c->pending = 0; c->started = 1; c->mark_ticks = c->ticks; c->mark_smp = c->smp;
         wt_seq_resume(s);
+#if !WT_NODRUMS
         if (s->dr) wt_drums_resume(s);
+#endif
     } else if (st == 0xFCu) {                                       /* Stop */
         c->started = 0;
         wt_seq_play(s, 0);
+#if !WT_NODRUMS
         if (s->dr) wt_drums_play(s, 0);
+#endif
     }
 }
 

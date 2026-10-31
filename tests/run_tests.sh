@@ -27,6 +27,9 @@ cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefine
 # the drawn LFO shapes (WT2): the breakpoints' tables and the LFO reading them
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_LFOSHAPES=1 -Icore -o build/lfo_test tests/lfo_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
 ./build/lfo_test
+# WT-2 chord headroom, the gain rider, unison shedding, and a host CPU/RAM printout
+cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/chord_test tests/chord_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/chord_test
 # the device's screens and controls on the Mac, under the memory and undefined-behaviour checkers (needs build/gen/felucca_font.h: run ./build-fw.sh once)
 if [ -f build/gen/felucca_font.h ]; then
   mkdir -p build/ui
@@ -39,7 +42,7 @@ if [ -f build/gen/felucca_font.h ]; then
   ./build/ui_host_p37 build/ui_p37
   mkdir -p build/ui_w2
   cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
-     -o build/ui_host_w2 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
+     -o build/ui_host_w2 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
   ./build/ui_host_w2 build/ui_w2
 fi
 ./build-host.sh >/dev/null

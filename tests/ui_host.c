@@ -19,7 +19,9 @@
 #include "wt_core.h"
 #include "wt_data.h"
 #include "wt_patch.h"
+#if !WT_NODRUMS
 #include "wt_drums.h"
+#endif
 #include "app/plat.h"
 
 /* ---- the screen: gfx.c unchanged, the LCD replaced by a picture ---- */
@@ -38,7 +40,9 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
 
 /* ---- what wt_app.c gives the screens ---- */
 static wt_synth_t synth;
+#if !WT_NODRUMS
 static wt_drums_t drums;
+#endif
 static wt_table_t wtab[WT_NTABLES];
 static uint32_t fm1_ms;
 static void drain(void);
@@ -58,12 +62,18 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_OFF: wt_synth_key_off(&synth, cq[i].a); break;
         case WC_PARAM: wt_synth_set_param(&synth, cq[i].a, cq[i].b); break;
         case WC_ALLOFF: wt_synth_all_off(&synth); break;
-        case WC_PLAY: wt_seq_play(&synth, cq[i].a); wt_drums_play(&synth, cq[i].a); break;
+        case WC_PLAY: wt_seq_play(&synth, cq[i].a);
+#if !WT_NODRUMS
+            wt_drums_play(&synth, cq[i].a);
+#endif
+            break;
         case WC_PANIC: wt_synth_panic(&synth); break;
+#if !WT_NODRUMS
         case WC_DHIT: wt_drums_hit(&synth, cq[i].a, cq[i].b); break;
         case WC_DQUEUE: wt_drums_queue(&synth, cq[i].a); break;
         case WC_DSET: wt_drums_set(&drums, (cq[i].a >> 4) & 1, cq[i].a & 15, (cq[i].b >> 8) & 15, cq[i].b & 127); break;
         case WC_DMUTE: if (cq[i].a < WT_DTRACKS) drums.mute[cq[i].a] = (uint8_t)(cq[i].b > 2 ? 2 : cq[i].b); break;
+#endif
         case WC_QUEUE: wt_seq_queue(&synth, cq[i].a); break;
         case WC_PATCH: {
             static const uint8_t KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
@@ -284,12 +294,19 @@ int main(int argc, char **argv)
     wt_global_init();
     wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
     wt_synth_init(&synth);
+#if !WT_NODRUMS
     wt_drums_init(&drums);
     wt_synth_set_drums(&synth, &drums);
+#endif
     for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
     palette_set(5);
     wui_init();
     drain();
+#if WT_NODRUMS
+    CHECK(!strcmp(WT_PRODUCT, "WT-2"), "splash name %s", WT_PRODUCT);
+#else
+    CHECK(!strcmp(WT_PRODUCT, "WT-1"), "splash name %s", WT_PRODUCT);
+#endif
 #if WT_P37
     p37_tests();
     printf("ui_host (P37): %d checks, %d failed; pictures in %s/\n", checks, fails, outdir);
@@ -335,15 +352,68 @@ int main(int argc, char **argv)
                 CHECK(ui_p[P_LFO(0, 0)] == 14, "LFO 1 shape dial reaches %d", ui_p[P_LFO(0, 0)]);
                 CHECK(strcmp(wt_lfoshape_name(7), "BLANK") == 0, "name");
             }
-            CHECK(page_named("MASTER FX") < 0, "MASTER FX page present");
-            frame(); snap("w2_shape_curve");
-            ed_slot = 0; lfoed_key(2);
+        CHECK(page_named("MASTER FX") < 0, "MASTER FX page present");
+        frame(); snap("w2_shape_curve");
+        ed_slot = 0; lfoed_key(2);
         }
-        for (p = 0; p < NPAGE; p++) CHECK(strcmp(PAGES[p].title, "SIDECHAIN"), "SIDECHAIN page present");
+        for (p = 0; p < NPAGE; p++) {
+            const char *t = PAGES[p].title;
+            int k;
+            CHECK(strcmp(t, "SIDECHAIN") && strcmp(t, "DRUMS") && strcmp(t, "DRUM KIT") && strcmp(t, "DRUM FX") && strcmp(t, "MIXER") && strncmp(t, "DRUM", 4) && strncmp(t, "SOUND ", 6), "drum page present: %s", t);
+            for (k = 0; k < 4; k++) if (PAGES[p].l[k]) CHECK(strcmp(PAGES[p].l[k], "DRUM CHANNEL"), "drum channel knob on %s", t);
+        }
+        CHECK(P_COUNT == 206, "parameter count %d", P_COUNT);
+        CHECK(page_named("COMPRESS") >= 0 && page_named("UNISON") >= 0, "compress and unison pages");
+        CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6 && wt_param_desc[P_OSC(1, O_WARPMODE)].max == 6, "warp mode range %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
+        CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST && wt_param_find("DR_KIT") < 0, "UNI_TOP / HYPER names");
+        CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_COUNT && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
+        {   int ci = page_named("CHORUS"), ui = page_named("UNISON"), co = page_named("COMPRESS");
+            CHECK(ci >= 0 && pid[ci][3] == P_DR_DIST, "chorus HYPER knob");
+            CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");
+            CHECK(co >= 0 && pid[co][0] == wt_param_find("FX_COMP"), "compress FX_COMP knob");
+            wui.page = (int8_t)page_named("SAVE"); press(B_FX); press(B_FX); press(B_FX);
+            CHECK(!strcmp(PAGES[wui.page].title, "COMPRESS"), "FX third press is %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO);
+            CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL third press is %s", PAGES[wui.page].title);
+        }
+        {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
+            int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
+            CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
+            CHECK(NPAGE == 63, "page count %d", NPAGE);
+            for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
+            CHECK(last == ai, "about is the last GLOBAL page");
+            wui.page = (int8_t)ai; press(B_GLO);
+            CHECK(!strcmp(PAGES[wui.page].title, "PERFORM"), "after ABOUT, GLOBAL wraps to %s", PAGES[wui.page].title);
+            wui.page = (int8_t)ai;
+            turn(EN_K1, 4); turn(EN_K2, -3); turn(EN_K3, 2); turn(EN_K4, -1);
+            CHECK(wui.page == (int8_t)ai && ui_p[P_MASTER] == master, "about knobs do not edit");
+            CHECK(!strcmp(ABOUT_LINE[0], "WT-2 by Dedrich") && !strcmp(ABOUT_LINE[1], "Web Editor at thatsoundshot.com"), "about credit");
+#ifdef X0X_VERSION
+            CHECK(!strcmp(ABOUT_LINE[2], X0X_VERSION), "version %s", ABOUT_LINE[2]);
+#else
+            CHECK(!strcmp(ABOUT_LINE[2], "dev"), "version %s", ABOUT_LINE[2]);
+#endif
+            CHECK(!strcmp(ABOUT_LINE[3], FELUCCA_ID), "identity %s", ABOUT_LINE[3]);
+            CHECK(P_COUNT == 206, "still 206 parameters");
+            wui.toast_t = 0;
+            wui.page = (int8_t)ai; snap("w2_about");
+        }
+        {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
+            int mi = page_named("MIDI");
+            CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] < 0, "MIDI knobs");
+            ui_p[P_MIDI_CH] = 4; wq_put(WC_PARAM, (uint8_t)P_MIDI_CH, 4); drain();
+            ushp[3].y[0] = 40;
+            wui.what = 2; wui.armed = 1; wui_save_press();
+            CHECK(wui.msg == 1, "setup not saved (msg %d)", wui.msg);
+            wt_synth_set_param(&synth, P_MIDI_CH, 1); ushp[3].y[0] = 0;
+            CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 4, "setup midi channel %d", synth.p[P_MIDI_CH]);
+            CHECK(lfs_load() == 1 && ushp[3].y[0] == 40, "shape did not come back (%d)", ushp[3].y[0]);
+        }
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif
+#if !WT_NODRUMS
     /* 1. every page draws, with nothing out of bounds */
     for (p = 0; p < NPAGE; p++) {
         char nm[48];
@@ -1120,4 +1190,5 @@ int main(int argc, char **argv)
     }
     printf("ui_host: %d checks, %d failed; pictures in %s/\n", checks, fails, outdir);
     return fails ? 1 : 0;
+#endif
 }

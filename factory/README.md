@@ -1,6 +1,6 @@
 # Factory presets
 
-Each `NN-<name>.wt2` file is one factory slot. `NN` is the number on the device and in the editor: `01` is F01 (`init`), `09` is F09. The file is a `wt2-patch` with all 206 parameters.
+Each `NN-<name>.wt2` file is one factory slot. `NN` is the number on the device and in the editor: `01` is F01 (`init`), `09` is F09, `13` is F13 (13 slots). The file is a `wt2-patch` with all 206 parameters.
 
 Add or replace a sound from anywhere in the tree:
 

@@ -103,7 +103,7 @@ static void itoa_(int v, char *d)
 
 #include "wt_factory_gen.inc"
 
-const char *const wt_patch_names[WT_NPATCHES] = {"init", "pad", "bass", "pluck", "lead", "sweep", "fmbell", "tmorph", "reece1", "space", "crunch"};
+const char *const wt_patch_names[WT_NPATCHES] = {"init", "pad", "bass", "pluck", "lead", "sweep", "fmbell", "tmorph", "reece1", "space", "crunch", "reese-2", "sludge"};
 
 static const kv *patch_base(const char *name)    /* the patch a patch builds on (its settings come first) */
 {

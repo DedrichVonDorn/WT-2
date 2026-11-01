@@ -2,7 +2,7 @@
  * Built-in test and demo patches, written as parameter settings through a callback (no libc). */
 #pragma once
 #include <stdint.h>
-#define WT_NPATCHES 11
+#define WT_NPATCHES 13
 extern const char *const wt_patch_names[WT_NPATCHES];
 typedef int (*patch_set_fn)(void *ctx, const char *name, const char *value);
 /* returns 0 if the patch exists */

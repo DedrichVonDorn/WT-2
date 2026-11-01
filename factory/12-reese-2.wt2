@@ -3,10 +3,10 @@
   "category": "Bass",
   "format": "wt2-patch",
   "macroNames": [
-    "SYNC",
-    "MORE STABL",
-    "CUT OFF",
-    "WT POS"
+    "Sync",
+    "Drift",
+    "Cutoff",
+    "Position"
   ],
   "name": "reese-2",
   "params": {

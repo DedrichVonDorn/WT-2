@@ -3,10 +3,10 @@
   "category": "Bass",
   "format": "wt2-patch",
   "macroNames": [
-    "RATE CONTR",
-    "CUTOFF",
-    "3RD LAYER",
-    "SLIMY BAST"
+    "Rate",
+    "Cutoff",
+    "Layer",
+    "Grit"
   ],
   "name": "sludge",
   "params": {

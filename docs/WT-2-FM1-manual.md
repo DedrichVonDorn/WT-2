@@ -488,7 +488,7 @@ Each shape: n (2 to 16 points), then for each point x (0 to 255 along the cycle)
 
 ### Appendix C: factory patches
 
-init, pad, bass, pluck, lead, sweep, fmbell, tmorph, reece1, space, crunch, reese-2, sludge (F09 reece1, F12 reese-2 and F13 sludge are imported from wt2-patch files; see factory/README.md).
+init, pad, neuro-1, neuro-2, lead, d-planet, d-quantum, growl-1, reece1, m-gun, sq-wub, reese-2, sludge (F03, F04, F06, F07, F08, F09, F10, F11, F12 and F13 are imported from wt2-patch files; see factory/README.md).
 
 ---
 

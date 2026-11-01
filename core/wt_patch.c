@@ -103,7 +103,7 @@ static void itoa_(int v, char *d)
 
 #include "wt_factory_gen.inc"
 
-const char *const wt_patch_names[WT_NPATCHES] = {"init", "pad", "bass", "pluck", "lead", "sweep", "fmbell", "tmorph", "reece1", "space", "crunch", "reese-2", "sludge"};
+const char *const wt_patch_names[WT_NPATCHES] = {"init", "pad", "neuro-1", "neuro-2", "lead", "d-planet", "d-quantum", "growl-1", "reece1", "m-gun", "sq-wub", "reese-2", "sludge"};
 
 static const kv *patch_base(const char *name)    /* the patch a patch builds on (its settings come first) */
 {
@@ -120,6 +120,13 @@ static const kv *patch_table(const char *name)
     }
     const kv *g = factory_gen(i);
     if (g) return g;
+    if (i == WT_NPATCHES) {      /* the hand-written patches a factory slot replaced stay loadable by name (tests, demos) */
+        static const char *const old[] = {"bass", "pluck", "sweep", "fmbell", "tmorph", "subnoise", "space", "crunch"};
+        static const int at[] = {2, 3, 5, 6, 7, 8, 9, 10};
+        int k;
+        for (k = 0; k < 8; k++) if (same(name, old[k])) { i = at[k]; break; }
+        if (k == 8) return 0;
+    }
     switch (i) {
     case 0: return init_p;   case 1: return pad_p;    case 2: return bass_p;   case 3: return pluck_p;
     case 4: return lead_p;   case 5: return sweep_p;  case 6: return fmbell_p; case 7: return tmorph_p;

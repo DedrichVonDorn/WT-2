@@ -691,6 +691,10 @@ void wt_synth_slide(wt_synth_t *s, int from, int to, int vel, int accent)
             v->note = (uint8_t)clampi(to, 0, 127);
             v->slide = 1;
             v->accent = (uint8_t)(accent != 0);
+            if (s->p[P_VOICEMODE] == 1 || s->p[P_VOICEMODE] == 2) {      /* mono: the note stack follows, so the slid note's release does not jump back */
+                stack_drop(s, from); stack_drop(s, v->note);
+                if (s->nstack < 16) s->stack[s->nstack++] = v->note;
+            }
             return;
         }
     }
@@ -950,11 +954,14 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
     int32_t src[S_COUNT], mod[D_COUNT];
     int i, o, u;
     if (v->pitch != v->target) {            /* glide: the GLIDE time, or SLIDE's after a sequencer slide */
-        int gl = v->slide ? P[P_SLIDE] : P[P_GLIDE];
+        int gl = v->slide ? WT_SLIDE_IDX(P[P_SLIDE]) : P[P_GLIDE];  /* a slide always glides (its own time, also when GLIDE is 0) */
         if (gl) {
             int64_t c = (int64_t)wt_coef[gl] * WT_CTL;
+            int32_t d;
             if (c > (1 << 24)) c = 1 << 24;
-            v->pitch += (int32_t)(((int64_t)(v->target - v->pitch) * c) >> 24);
+            d = (int32_t)(((int64_t)(v->target - v->pitch) * c) >> 24);
+            if (v->slide && !d) d = v->target > v->pitch ? 1 : -1;     /* a slide always lands on its note */
+            v->pitch += d;
             if (v->pitch - v->target < 4 && v->target - v->pitch < 4) v->pitch = v->target;
         } else v->pitch = v->target;
     } else v->slide = 0;

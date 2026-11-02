@@ -96,6 +96,26 @@ static void held_add(wt_synth_t *s, int note, int32_t off_in)
     q->held[oldest].note = (uint8_t)note; q->held[oldest].off_in = off_in;
 }
 
+static int held_has(const wt_seq_t *q, int note)
+{
+    int i;
+    for (i = 0; i < 8; i++) if (q->held[i].used && q->held[i].note == note) return 1;
+    return 0;
+}
+
+/* a slide: the notes held "until the next step" end, except the one that slides on */
+static void seq_off_open_but(wt_synth_t *s, int keep)
+{
+    wt_seq_t *q = &s->seq;
+    int i;
+    for (i = 0; i < 8; i++)
+        if (q->held[i].used && q->held[i].off_in < 0 && q->held[i].note != keep) {
+            wt_synth_note_off(s, q->held[i].note);
+            if (wt_seq_log) wt_seq_log(0, q->held[i].note, 0, 0, q->t);
+            q->held[i].used = 0;
+        }
+}
+
 static int held_count(const wt_seq_t *q)
 {
     int i, n = 0;
@@ -244,14 +264,17 @@ static void fire_step(wt_synth_t *s)
         return;
     }
     if ((st->flags & SF_ON) && nnotes) {
-        int slide = q->slide_from >= 0 && nnotes == 1 && held_count(q) == 1;
+        /* a slide: one note slides from the held one, also while other (poly, long) notes ring on */
+        int slide = q->slide_from >= 0 && nnotes == 1 && held_has(q, q->slide_from);
         int sf = q->slide_from, note0 = st->note[0] + trans;
+        int snap = s->p[P_SCALE] && s->p[P_SCALE_SEQ] && !(x && (x->micro[q->pos % WT_NSTEP] & WT_MICRO_INCID));   /* v2: an incidental keeps its note */
         if (!slide) seq_off_open(s);                              /* a slid / tied note before this one ends here (timed ones run on) */
+        else seq_off_open_but(s, sf);
         for (i = 0; i < 4; i++) {
             int note = st->note[i] ? st->note[i] + trans : 0;
             if (!note) continue;
             note = note < 0 ? 0 : note > 127 ? 127 : note;
-            if (s->p[P_SCALE] && s->p[P_SCALE_SEQ]) note = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note);
+            if (snap) note = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note);
             if (slide) {
                 wt_synth_slide(s, sf, note, st->vel, (st->flags & SF_ACCENT) != 0);
                 if (wt_seq_log) wt_seq_log(2, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
@@ -270,7 +293,7 @@ static void fire_step(wt_synth_t *s)
         if (played && (st->flags & SF_SLIDE) && nnotes == 1) {
             int n0 = st->note[0] + trans;
             n0 = n0 < 0 ? 0 : n0 > 127 ? 127 : n0;
-            if (s->p[P_SCALE] && s->p[P_SCALE_SEQ]) n0 = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], n0);
+            if (snap) n0 = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], n0);
             q->slide_from = (int16_t)n0;
         }
     } else {                                                        /* a rest: a note held "until the next step" ends now, timed ones run on */

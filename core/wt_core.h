@@ -253,11 +253,13 @@ typedef struct {
  * restored when the next step fires. Locks on a step whose condition or chance fails are not applied. */
 #define WT_PAT_V2 2
 enum { TC_AB = 101, TC_AB_LAST = 135, TC_FILL = 136, TC_NFILL, TC_PRE, TC_NPRE, TC_NEI, TC_NNEI, TC_FIRST, TC_NFIRST, TC_END };
-#define WT_LOCK_TRIGLESS 0x40       /* wt_lock_t.step bit 6: apply even when the step has no note */
+#define WT_LOCK_TRIGLESS 0x40
+#define WT_MICRO_INCID 0x02       /* wt_patx_t.micro bit 1: an incidental, the step's notes are not snapped to the scale (SCALE_SEQ); bit 0 is the apps' rest mark */
+#define WT_SLIDE_IDX(v) (440 + (v) * 21 / 100)   /* a slide's glide time (wt_coef index) from P_SLIDE 0..1000: about 30 ms .. 0.4 s to 90 %, 300 = about 60 ms (a TB-303's) */       /* wt_lock_t.step bit 6: apply even when the step has no note */
 typedef struct { uint8_t step, param; int16_t value; } wt_lock_t;
 typedef struct {
     uint8_t len[WT_NSTEP];          /* note length in steps 1..64; 0 = use flags bits 4..7 */
-    uint8_t micro[WT_NSTEP];        /* reserved (gate fine / nudge), 0 = none */
+    uint8_t micro[WT_NSTEP];        /* bit 1 WT_MICRO_INCID (incidental: no scale snap); the rest reserved (gate fine / nudge), 0 = none */
     uint16_t nlock;
     const wt_lock_t *lock;          /* nlock records, sorted by step */
 } wt_patx_t;

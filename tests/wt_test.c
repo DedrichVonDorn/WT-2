@@ -845,6 +845,68 @@ static void test_seq(void)
         seq_run(6000);
         CHECK(vi >= 0 && S->v[vi].note == 72 && p1 > 60 * 256 && p1 < 72 * 256 + 1 && S->v[vi].pitch >= p1 && S->v[vi].pitch <= 72 * 256, "the pitch does not glide (%d then %d)", p1, vi >= 0 ? S->v[vi].pitch : -1);
     }
+    /* slide with GLIDE 0 (and any SLIDE): an audible glide of about 60 ms at the default SLIDE, landing exactly on the note */
+    {   static const int MODES[3] = {0, 1, 2};
+        int m;
+        for (m = 0; m < 3; m++) {
+            int vi = -1, n = 0, n90 = -1;
+            seq_fresh(120); P("GLIDE", 0); P("SLIDE", 300); P("VOICEMODE", MODES[m]);
+            on(0, 48, SF_SLIDE); on(1, 60, 0);
+            wt_seq_play(S, 1); seq_run(5512 + 32);
+            for (i = 0; i < WT_NVOICES; i++) if (S->v[i].active && S->v[i].gate && S->v[i].note == 60) vi = i;
+            CHECK(vi >= 0 && S->v[vi].slide, "mode %d: no slide voice with GLIDE 0", MODES[m]);
+            while (vi >= 0 && n < 44100 && S->v[vi].pitch != 60 * 256) { seq_run(16); n += 16; if (n90 < 0 && S->v[vi].pitch >= 59 * 256 - 26) n90 = n; }
+            CHECK(n90 > 44100 * 30 / 1000 && n90 < 44100 * 100 / 1000, "mode %d: slide 90%% after %.1f ms, expected 30..100", MODES[m], n90 / 44.1);
+            CHECK(vi >= 0 && S->v[vi].pitch == 60 * 256, "mode %d: the slide never landed (%d)", MODES[m], vi >= 0 ? S->v[vi].pitch : -1);
+        }
+        /* SLIDE 0 is the shortest (still a glide), SLIDE 1000 the longest */
+        {   int sv, last = 0;
+            for (sv = 0; sv <= 1000; sv += 500) {
+                int vi = -1, n = 0;
+                seq_fresh(60); P("GLIDE", 0); P("SLIDE", sv);
+                on(0, 48, SF_SLIDE); on(1, 60, 0);
+                wt_seq_play(S, 1); seq_run(11025 + 32);
+                for (i = 0; i < WT_NVOICES; i++) if (S->v[i].active && S->v[i].gate && S->v[i].note == 60) vi = i;
+                while (vi >= 0 && n < 88200 && S->v[vi].pitch < 59 * 256) { seq_run(16); n += 16; }
+                CHECK(n > last, "SLIDE %d: %d samples, not longer than the step below (%d)", sv, n, last);
+                last = n;
+            }
+        }
+    }
+    /* poly: a slide carries on while a long note rings (the other note is not cut, the slid one makes no new attack) */
+    {   static wt_patx_t x; int a, b;
+        memset(&x, 0, sizeof x);
+        seq_fresh(120); P("GLIDE", 0); P("VOICEMODE", 0);
+        stp(0)->note[0] = 36; stp(0)->flags = SF_ON; x.len[0] = 4;
+        on(1, 48, SF_SLIDE); on(2, 55, 0); x.len[1] = 1; x.len[2] = 1;
+        wt_seq_set_ext(S, 0, &x);
+        wt_seq_play(S, 1); seq_run(5512 * 3);
+        a = find(2, 55, 0); b = find(1, 55, 0);
+        CHECK(a >= 0 && b < 0, "poly: no slide while a long note rang (slide %d, new note %d)", a, b);
+        CHECK(find(0, 36, 0) < 0, "poly: the slide cut the long note");
+        wt_seq_set_ext(S, 0, 0);
+    }
+    /* scale lock in playback (SCALE_SEQ): a step is snapped, an incidental (micro bit 1) keeps its note */
+    {   static wt_patx_t x;
+        memset(&x, 0, sizeof x);
+        seq_fresh(120); P("SCALE", 1); P("ROOT", 0); P("SCALE_SEQ", 1);
+        on(0, 61, 0); on(1, 61, 0); x.len[0] = x.len[1] = 1; x.micro[1] = WT_MICRO_INCID;
+        wt_seq_set_ext(S, 0, &x);
+        wt_seq_play(S, 1); seq_run(5512 * 2);
+        CHECK(find(1, 61, 0) >= 0 && find(1, 61, 1) < 0, "incidental: C#4 played %s", find(1, 61, 0) >= 0 ? "more than once" : "never");
+        CHECK(find(1, wt_scale_snap(1, 0, 61), 0) >= 0, "the snapped step did not play the scale note");
+        wt_seq_set_ext(S, 0, 0); P("SCALE", 0); P("SCALE_SEQ", 0);
+    }
+    /* scale filtering helpers: every snapped note is in the scale, and stepping walks only scale notes */
+    {   int sc, n, bad = 0;
+        for (sc = 1; sc < WT_NSCALES; sc++)
+            for (n = 0; n < 128; n++) {
+                int sn = wt_scale_snap(sc, 2, n), up = wt_scale_step(sc, 2, sn, 1);
+                if (wt_scale_snap(sc, 2, sn) != sn) bad++;
+                if (up <= 127 && up > sn && wt_scale_snap(sc, 2, up) != up) bad++;
+            }
+        CHECK(bad == 0, "scale snap/step left the scale %d times", bad);
+    }
     /* chance */
     seq_fresh(120);
     S->seq.pat[0].len = 1; S->seq.pat[0].rate = SR_32; on(0, 60, 0); stp(0)->prob = 50; stp(0)->gate = 20;

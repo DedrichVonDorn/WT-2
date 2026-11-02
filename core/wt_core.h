@@ -241,8 +241,30 @@ typedef struct {
     uint8_t swing;                  /* 50 = straight .. 75: the share of a pair of steps the first one takes, % */
     uint8_t dir;                    /* SD_* */
     uint8_t trans;                  /* semitones + 24 (24 = none) */
-    uint8_t rsv[3];
+    uint8_t rsv[3];                 /* rsv[0], rsv[1]: the bar being looped (wt_pat_loop). rsv[2]: the format, 0 = v1, WT_PAT_V2 = Sequencer v2 */
 } wt_pat_t;
+
+/* ---- Sequencer v2 ("WTS2"): the base pattern above is unchanged; a pattern with no extension plays exactly as before ----
+ * prob: 0..100 = chance (as before); 101..143 = a trig condition (the step then plays at 100 % when it passes):
+ *   101..135 A:B (B = 2..8, A = 1..B: 1:2 2:2 1:3 2:3 3:3 1:4 .. 8:8), 136 FILL, 137 !FILL, 138 PRE, 139 !PRE,
+ *   140 NEI, 141 !NEI (no neighbour track on WT-2: NEI never passes), 142 1ST, 143 !1ST.
+ * The extension (optional, per pattern): note lengths 1..64 steps (0 = flags bits 4..7), a reserved micro byte per step,
+ * and parameter locks {step, param, value} sorted by step, applied (through wt_synth_set_param) when the step plays and
+ * restored when the next step fires. Locks on a step whose condition or chance fails are not applied. */
+#define WT_PAT_V2 2
+enum { TC_AB = 101, TC_AB_LAST = 135, TC_FILL = 136, TC_NFILL, TC_PRE, TC_NPRE, TC_NEI, TC_NNEI, TC_FIRST, TC_NFIRST, TC_END };
+#define WT_LOCK_TRIGLESS 0x40       /* wt_lock_t.step bit 6: apply even when the step has no note */
+typedef struct { uint8_t step, param; int16_t value; } wt_lock_t;
+typedef struct {
+    uint8_t len[WT_NSTEP];          /* note length in steps 1..64; 0 = use flags bits 4..7 */
+    uint8_t micro[WT_NSTEP];        /* reserved (gate fine / nudge), 0 = none */
+    uint16_t nlock;
+    const wt_lock_t *lock;          /* nlock records, sorted by step */
+} wt_patx_t;
+#ifndef WT_SEQ_LKSTEP
+#define WT_SEQ_LKSTEP 16            /* locks applied per step at most (the device cap); the apps may raise it */
+#endif
+int wt_tc_ab(int a, int b);         /* the prob byte of condition A:B (1 <= a <= b, 2 <= b <= 8), 0 if out of range */
 typedef struct {
     wt_pat_t pat[WT_NPAT];
     volatile uint8_t run;           /* 1 = playing */
@@ -254,6 +276,13 @@ typedef struct {
     uint32_t acc_q8, len_q8, n, rng, t;     /* time in the step, the step's length (samples << 8), steps played, a random state, samples since start */
     struct { uint8_t note, used; int32_t off_in; } held[8];   /* notes the sequencer holds: samples until their note-off, -1 = until the next step */
     int16_t slide_from;             /* the note a slide starts from (the previous step had SF_SLIDE), -1 */
+    /* Sequencer v2 */
+    const wt_patx_t *ext[WT_NPAT];  /* each pattern's extension, or null (v1: plays as before) */
+    uint16_t loops;                 /* times the playing pattern has wrapped since play / a pattern change (A:B, 1ST) */
+    uint8_t fill, pre;              /* FILL is held; PRE: the last condition evaluated passed */
+    uint8_t nlk;                    /* locks applied by the step sounding now */
+    uint8_t lk_par[WT_SEQ_LKSTEP];
+    int16_t lk_base[WT_SEQ_LKSTEP]; /* the values they replaced, put back when the next step fires */
 } wt_seq_t;
 
 /* ---- the arpeggiator (wt_seq.c): the keys you hold are played one at a time, in time with P_BPM ---- */
@@ -372,6 +401,8 @@ void wt_seq_init(wt_seq_t *q);                 /* patterns empty, pattern 1 a ba
 void wt_seq_play(wt_synth_t *s, int on);       /* start (from step 1) or stop; stopping releases the sequencer's notes */
 void wt_seq_queue(wt_synth_t *s, int pat);     /* take pattern pat when the playing one wraps (at once when stopped) */
 void wt_seq_clear(wt_pat_t *p);
+void wt_seq_set_ext(wt_synth_t *s, int pat, const wt_patx_t *x);   /* null = none (v1) */
+void wt_seq_set_fill(wt_synth_t *s, int on);
 /* editing a pattern (a bar = 16 steps, at most 64 steps = 4 bars) */
 int wt_pat_double(wt_pat_t *p);
 int wt_pat_halve(wt_pat_t *p, int keep_second);

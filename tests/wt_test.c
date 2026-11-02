@@ -902,6 +902,85 @@ static void test_seq(void)
     wt_seq_log = 0;
 }
 
+static int count_on(int note) { int i, n = 0; for (i = 0; i < nslog; i++) n += slog[i].kind == 1 && slog[i].note == note; return n; }
+
+/* Sequencer v2: trig conditions, 1..64-step notes and parameter locks (a pattern with no extension plays as before: the golden hash and test_seq) */
+static void test_seq_v2(void)
+{
+    static wt_patx_t x;
+    static wt_lock_t lk[4];
+    int i, a, b;
+    printf("sequencer v2\n");
+    CHECK(wt_tc_ab(1, 2) == 101 && wt_tc_ab(2, 2) == 102 && wt_tc_ab(1, 3) == 103 && wt_tc_ab(8, 8) == 135 && wt_tc_ab(0, 2) == 0 && wt_tc_ab(3, 2) == 0, "A:B encoding");
+    /* conditions: a 4-step pattern played 4 times (22050 samples a pass at 120 BPM) */
+    seq_fresh(120);
+    S->seq.pat[0].len = 4;
+    on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(1, 2);          /* passes 1 and 3 */
+    on(1, 61, 0); stp(1)->prob = TC_FIRST;                          /* pass 1 only */
+    on(2, 62, 0); stp(2)->prob = TC_NFIRST;                         /* passes 2..4 */
+    on(3, 63, 0); stp(3)->prob = TC_PRE;                            /* follows step 3's result: passes 2..4 */
+    wt_seq_play(S, 1); seq_run(4 * 22050 - 2000);
+    CHECK(count_on(60) == 2, "1:2 played %d times in 4 passes", count_on(60));
+    CHECK(count_on(61) == 1, "1ST played %d times", count_on(61));
+    CHECK(count_on(62) == 3, "!1ST played %d times", count_on(62));
+    CHECK(count_on(63) == 3, "PRE played %d times", count_on(63));
+    wt_seq_play(S, 0);
+    seq_fresh(120);
+    S->seq.pat[0].len = 2;
+    on(0, 60, 0); stp(0)->prob = TC_FILL; on(1, 61, 0); stp(1)->prob = TC_NFILL;
+    wt_seq_play(S, 1); seq_run(11025 * 2 - 1000);
+    CHECK(count_on(60) == 0 && count_on(61) == 2, "no fill: FILL %d, !FILL %d", count_on(60), count_on(61));
+    wt_seq_set_fill(S, 1); seq_run(11025 * 2);
+    CHECK(count_on(60) == 2 && count_on(61) == 2, "fill held: FILL %d, !FILL %d", count_on(60), count_on(61));
+    wt_seq_set_fill(S, 0); wt_seq_play(S, 0);
+    /* B up to 8: 3:8 plays on pass 3 only of 8 */
+    seq_fresh(120);
+    S->seq.pat[0].len = 1;
+    on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(3, 8);
+    wt_seq_play(S, 1); seq_run(8 * 5513 - 1000);
+    a = find(1, 60, 0);
+    CHECK(count_on(60) == 1 && a >= 0 && near_t(slog[a].t, 2 * 5512.5 + 16), "3:8: %d plays, first at %u", count_on(60), a >= 0 ? slog[a].t : 0);
+    wt_seq_play(S, 0);
+    /* long notes: 40 steps from the extension (flags bits 4..7 can only say 16) */
+    seq_fresh(120);
+    for (i = 0; i < (int)sizeof x; i++) ((uint8_t *)&x)[i] = 0;
+    S->seq.pat[0].len = 64; S->seq.pat[0].rsv[2] = WT_PAT_V2;
+    on(0, 60, 0); stp(0)->gate = 100; x.len[0] = 40;
+    on(10, 72, 0); x.len[10] = 1;
+    wt_seq_set_ext(S, 0, &x);
+    wt_seq_play(S, 1); seq_run(45 * 5513);
+    a = find(1, 60, 0); b = find(0, 60, 0);
+    CHECK(a >= 0 && b >= 0 && fabs((double)(slog[b].t - slog[a].t) - 40 * 5512.5) <= 2 * WT_CTL, "40-step note held %u samples, expected %.0f", (a >= 0 && b >= 0) ? slog[b].t - slog[a].t : 0, 40 * 5512.5);
+    CHECK(find(1, 72, 0) >= 0 && find(1, 72, 0) < b, "a later step plays while the long note rings");
+    wt_seq_play(S, 0);
+    /* parameter locks: applied when the step plays, restored at the next step; skipped when the condition fails; trigless */
+    seq_fresh(120);
+    for (i = 0; i < (int)sizeof x; i++) ((uint8_t *)&x)[i] = 0;
+    S->seq.pat[0].len = 4; S->seq.pat[0].rsv[2] = WT_PAT_V2;
+    on(0, 60, 0); on(1, 61, 0); stp(1)->prob = TC_NFIRST; on(2, 62, 0);
+    lk[0].step = 0; lk[0].param = P_F_CUTOFF; lk[0].value = 123;
+    lk[1].step = 1; lk[1].param = P_F_CUTOFF; lk[1].value = 456;          /* !1ST: not on pass 1 */
+    lk[2].step = 3 | WT_LOCK_TRIGLESS; lk[2].param = P_F_RESO; lk[2].value = 77;   /* step 4 has no note */
+    x.nlock = 3; x.lock = lk;
+    wt_seq_set_ext(S, 0, &x);
+    {   int base = S->p[P_F_CUTOFF], rbase = S->p[P_F_RESO];
+        wt_seq_play(S, 1); seq_run(2000);
+        CHECK(S->p[P_F_CUTOFF] == 123, "step 1 lock: cutoff %d", S->p[P_F_CUTOFF]);
+        seq_run(5513);
+        CHECK(S->p[P_F_CUTOFF] == base, "step 2 (condition failed): cutoff %d, base %d", S->p[P_F_CUTOFF], base);
+        seq_run(5513);
+        CHECK(S->p[P_F_CUTOFF] == base, "step 3: cutoff not restored (%d)", S->p[P_F_CUTOFF]);
+        seq_run(5513);
+        CHECK(S->p[P_F_RESO] == 77 && S->p[P_F_CUTOFF] == base, "trigless lock: reso %d", S->p[P_F_RESO]);
+        seq_run(5513 * 2);
+        CHECK(S->p[P_F_CUTOFF] == 456 && S->p[P_F_RESO] == rbase, "pass 2 step 2 lock: cutoff %d, reso %d", S->p[P_F_CUTOFF], S->p[P_F_RESO]);
+        wt_seq_play(S, 0);
+        CHECK(S->p[P_F_CUTOFF] == base, "stop did not restore the lock (%d)", S->p[P_F_CUTOFF]);
+    }
+    wt_seq_set_ext(S, 0, 0);
+    wt_seq_log = 0;
+}
+
 static uint32_t golden_hash(void)
 {
     static int16_t buf[2 * 4096];
@@ -1006,6 +1085,7 @@ int main(int argc, char **argv)
     test_routing();
     test_fx();
     test_seq();
+    test_seq_v2();
     test_alias();
     test_golden(golden, update);
     bench();

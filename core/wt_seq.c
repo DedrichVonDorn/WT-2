@@ -112,6 +112,62 @@ static void loop_range(const wt_pat_t *p, int len, int *lo, int *n)
     *lo = ls; *n = ll > len - ls ? len - ls : ll;
 }
 
+int wt_tc_ab(int a, int b)
+{
+    if (b < 2 || b > 8 || a < 1 || a > b) return 0;
+    return TC_AB + (b * (b - 1)) / 2 - 1 + (a - 1);            /* B = 2 starts at 101, B = 3 at 103, ... 8:8 = 135 */
+}
+
+void wt_seq_set_ext(wt_synth_t *s, int pat, const wt_patx_t *x) { if (pat >= 0 && pat < WT_NPAT) s->seq.ext[pat] = x; }
+void wt_seq_set_fill(wt_synth_t *s, int on) { s->seq.fill = (uint8_t)(on != 0); }
+
+/* a trig condition (prob 101..143): does the step play this time */
+static int tc_pass(wt_seq_t *q, int c)
+{
+    int r;
+    if (c >= TC_AB && c <= TC_AB_LAST) {
+        int b = 2, k = c - TC_AB;
+        while (k >= b) { k -= b; b++; }
+        r = (int)(q->loops % (uint16_t)b) == k;
+    } else switch (c) {
+        case TC_FILL: r = q->fill; break;
+        case TC_NFILL: r = !q->fill; break;
+        case TC_PRE: return q->pre;                                 /* PRE / NEI read the last result, they do not set it */
+        case TC_NPRE: return !q->pre;
+        case TC_NEI: return 0;
+        case TC_NNEI: return 1;
+        case TC_FIRST: r = q->loops == 0; break;
+        case TC_NFIRST: r = q->loops != 0; break;
+        default: return 1;                                          /* unknown: plays (as old firmware does with prob > 100) */
+    }
+    q->pre = (uint8_t)r;
+    return r;
+}
+
+static void locks_restore(wt_synth_t *s)
+{
+    wt_seq_t *q = &s->seq;
+    while (q->nlk) { q->nlk--; wt_synth_set_param(s, q->lk_par[q->nlk], q->lk_base[q->nlk]); }
+}
+
+static void locks_apply(wt_synth_t *s, const wt_patx_t *x, int pos, int played)
+{
+    wt_seq_t *q = &s->seq;
+    int i;
+    for (i = 0; i < x->nlock; i++) {
+        const wt_lock_t *l = &x->lock[i];
+        int k;
+        if ((l->step & 63) != pos || l->param >= P_COUNT) continue;
+        if (!played && !(l->step & WT_LOCK_TRIGLESS)) continue;
+        for (k = 0; k < q->nlk && q->lk_par[k] != l->param; k++) {}
+        if (k == q->nlk) {
+            if (q->nlk >= WT_SEQ_LKSTEP) continue;
+            q->lk_par[k] = l->param; q->lk_base[k] = s->p[l->param]; q->nlk++;
+        }
+        wt_synth_set_param(s, l->param, l->value);
+    }
+}
+
 static int next_is_tie(const wt_pat_t *p, int pos, int lo, int hi)
 {
     int n;
@@ -128,6 +184,8 @@ static void fire_step(wt_synth_t *s)
     const wt_step_t *st;
     int len, lo, nn, hi, wrapped = 0, i, played = 0, nnotes = 0, trans, hold_on;
     int32_t step_samples, gate_samples, dur_samples;
+    const wt_patx_t *x;
+    locks_restore(s);                                               /* the last step's locks end as the next step starts */
     /* 1. the next step */
     p = &q->pat[q->cur % WT_NPAT];
     len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
@@ -155,12 +213,15 @@ static void fire_step(wt_synth_t *s)
         len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
         loop_range(p, len, &lo, &nn); hi = lo + nn;
         q->pos = (int16_t)(p->dir == SD_REV ? hi - 1 : lo);                    /* the queued pattern starts at the start of its loop */
-    }
+        q->loops = 0;
+    } else if (wrapped) q->loops = (uint16_t)(q->loops + 1);
+    x = q->ext[q->cur % WT_NPAT];
     st = &p->step[q->pos % WT_NSTEP];
     q->len_q8 = step_len_q8(s, p, q->n);                           /* how long until the next step fires: this step's length */
     step_samples = (int32_t)(q->len_q8 >> 8);
     gate_samples = step_samples * (st->gate < 5 ? 5 : st->gate > 100 ? 100 : st->gate) / 100;
-    {   int L = ((st->flags >> 4) & 15) + 1, k;                        /* a note's length in steps (flags bits 4..7): the steps in between, then the gate of the last one */
+    {   int L = ((st->flags >> 4) & 15) + 1, k;
+        if (x && x->len[q->pos % WT_NSTEP]) L = x->len[q->pos % WT_NSTEP] > WT_NSTEP ? WT_NSTEP : x->len[q->pos % WT_NSTEP];   /* v2: 1..64 steps */                        /* a note's length in steps (flags bits 4..7): the steps in between, then the gate of the last one */
         int64_t sum = 0;
         dur_samples = gate_samples;
         if (L > 1) {
@@ -172,7 +233,9 @@ static void fire_step(wt_synth_t *s)
     hold_on = (st->flags & SF_SLIDE) || next_is_tie(p, q->pos, lo, hi);          /* held until the next step starts */
     /* 2. what this step does */
     for (i = 0; i < 4; i++) nnotes += st->note[i] != 0;
-    if ((st->flags & SF_ON) && st->prob < 100 && (int)(seq_rand(q) % 100u) >= (int)st->prob) { nnotes = 0; }   /* the dice: a rest */
+    if ((st->flags & SF_ON) && st->prob > 100) { if (!tc_pass(q, st->prob)) nnotes = 0; }   /* v2: a trig condition */
+    else if ((st->flags & SF_ON) && st->prob < 100 && (int)(seq_rand(q) % 100u) >= (int)st->prob) { nnotes = 0; }   /* the dice: a rest */
+    if (x && x->nlock) locks_apply(s, x, q->pos % WT_NSTEP, (st->flags & SF_ON) && nnotes);   /* v2: the step's locks, before its notes start */
     if ((st->flags & SF_ON) && (st->flags & SF_TIE) && held_count(q)) {
         for (i = 0; i < 8; i++)                                   /* a tie: the notes go on, to the end of this step's gate */
             if (q->held[i].used) q->held[i].off_in = hold_on ? -1 : gate_samples;
@@ -223,7 +286,7 @@ void wt_seq_play(wt_synth_t *s, int on)
     if (on) {
         if (q->run) return;
         seq_note_off_all(s);
-        q->pos = -1; q->n = 0; q->t = 0; q->slide_from = -1;
+        q->pos = -1; q->n = 0; q->t = 0; q->slide_from = -1; q->loops = 0; q->pre = 0;
         if (s->p[P_LFO1_SYNC]) s->lfo_ph[0] = 0;                    /* a synced LFO starts its cycle with the pattern */
         if (s->p[P_LFO2_SYNC]) s->lfo_ph[1] = 0;
         q->len_q8 = step_len_q8(s, &q->pat[q->cur % WT_NPAT], 0);
@@ -232,6 +295,7 @@ void wt_seq_play(wt_synth_t *s, int on)
     } else {
         q->run = 0;
         seq_note_off_all(s);
+        locks_restore(s);
         q->pos = -1; q->slide_from = -1;
     }
 }

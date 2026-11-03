@@ -338,7 +338,7 @@ typedef struct {
 } wt_arp_t;
 
 /* ---- the EQ: low shelf, one peak, high shelf (RBJ biquads), on the master ---- */
-typedef struct { d9_shape_t sh; float st[2][2]; int16_t key; } wt_sdist_t;     /* a distortion on one source (the synth, or the drums) */
+typedef struct { d9_shape_t sh; float st[2][2]; float fade; int32_t quiet; int16_t key; } wt_sdist_t;     /* a distortion on one source (the synth, or the drums). fade: the onset fade after silence (0..1), quiet: samples of silence so far */
 typedef struct { float b0, b1, b2, a1, a2; } eq_coef_t;
 typedef struct {
     eq_coef_t c[3];

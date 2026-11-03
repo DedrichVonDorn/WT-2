@@ -87,6 +87,14 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Where:** The web editor (WT-2 build) only. The wasm gains `wt_w_seq_fill`, and `wt_w_step_set` now accepts condition bytes 101 to 180 (before, it clamped them to 100). Audio rendering is unchanged: the default and random-patch renders are bit-identical to `cursor/wt2j-trigcond`.
 - **Branch:** `cursor/wt2j-web-clip-trig`, off `cursor/wt2j-trigcond`. Not flashed.
 
+### Synth distortion: soft onset (cursor/wt2j-dist-click)
+
+- A note that starts from silence fades the distortion in over 20 ms, from the clean signal to the full distortion. Before this, a high drive (up to about 64x gain on quiet signals) pushed a pad's slow attack to full level in about 1 ms, which you heard as a click.
+- "Silence" means the synth was below about -60 dB for 50 ms. Notes played over a sound that is already going are unchanged, and so is the sustain.
+- At the end, once the tail has been silent for 50 ms, the distortion fades back out. Quiet tails stop being lifted by the drive, so there is no click there either.
+- Switching distortion on while a sound is playing also fades it in over 20 ms.
+- With distortion Off nothing changes: the sound is bit-identical. No params were added.
+
 ## Added to the manual
 
 ## Trig conditions: the full Elektron set (core, cursor/wt2j-trigcond)

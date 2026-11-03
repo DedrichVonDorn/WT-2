@@ -1384,6 +1384,9 @@ void wt_synth_load(wt_synth_t *s, uint32_t pct)
     if (s->lane_budget < 16) s->lane_budget = 16;
 }
 
+#define SDIST_QUIET 8         /* accumulator units (8192 = nominal): about -60 dB */
+#define SDIST_FADE 882.0f     /* 20 ms at 44.1 kHz */
+#define SDIST_HOLD 2205       /* 50 ms of silence before it counts as silence */
 /* a source's own distortion: the master's characters and drive curve, applied before the source joins the mix. x is in the effects units (1.0 = the master stage's nominal level) */
 static void sdist_prep(wt_sdist_t *d, int type, int pot)
 {
@@ -1618,12 +1621,26 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             }
 #endif
             sdist_prep(sd, s->p[P_SYN_DIST], drv);
+            {   /* Onset fade. The drive's small-signal gain (up to ~64x) turns a pad's slow attack into a step at full level: the click.
+                 * After SDIST_HOLD samples of silence (below about -60 dB) the distortion fades out to the dry signal; when sound comes
+                 * back it fades in again over SDIST_FADE samples. A playing sound never meets this: fade stays at 1, the old path exactly. */
+                int32_t pk = 0;
+                for (i = 0; i < WT_CTL; i++) { int32_t a = accL[i] < 0 ? -accL[i] : accL[i], c = accR[i] < 0 ? -accR[i] : accR[i]; if (a > pk) pk = a; if (c > pk) pk = c; }
+                if (pk >= SDIST_QUIET) sd->quiet = 0;
+                else if (sd->quiet < SDIST_HOLD) sd->quiet += WT_CTL;
+            }
             for (i = 0; i < WT_CTL; i++) {
-                float l = sdist_one(sd, (float)accL[i] * (1.0f / 8192.0f), sd->st[0]) * 8192.0f, r = sdist_one(sd, (float)accR[i] * (1.0f / 8192.0f), sd->st[1]) * 8192.0f;
+                float xl = (float)accL[i] * (1.0f / 8192.0f), xr = (float)accR[i] * (1.0f / 8192.0f);
+                float l = sdist_one(sd, xl, sd->st[0]), r = sdist_one(sd, xr, sd->st[1]);
+                float f = sd->fade;
+                if (sd->quiet >= SDIST_HOLD) { if (f > 0.0f) { f -= 1.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; } }
+                else if (f < 1.0f) { f += 1.0f / SDIST_FADE; sd->fade = f = f > 1.0f ? 1.0f : f; }
+                if (f < 1.0f) { l = xl + (l - xl) * f; r = xr + (r - xr) * f; }
+                l *= 8192.0f; r *= 8192.0f;
                 accL[i] = (int32_t)(l > 1.0e8f ? 1.0e8f : l < -1.0e8f ? -1.0e8f : l);
                 accR[i] = (int32_t)(r > 1.0e8f ? 1.0e8f : r < -1.0e8f ? -1.0e8f : r);
             }
-        }
+        } else { s->sdist[0].fade = 0.0f; s->sdist[0].quiet = 0; }   /* switching it on later fades in too */
 #if !WT_NODRUMS
         if (dact)                                                /* the synth alone, for its own sends */
             for (i = 0; i < WT_CTL; i++) sm[i] = ((float)accL[i] * (FX_IN / 32768.0f) + (float)accR[i] * (FX_IN / 32768.0f)) * 0.5f;

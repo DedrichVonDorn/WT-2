@@ -111,15 +111,26 @@ static void params_init(void)
 #else
         pd(P_DR_KIT, "DR_KIT", 0, 1, 0);
 #endif
-        pd(P_DR_LEVEL, WT_LFOSHAPES ? "CH_DEPTH" : "DR_LEVEL", 0, 1000, WT_LFOSHAPES ? 500 : 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25); pd(P_CORE2, "CORE2", 0, 1, 1);
+        pd(P_DR_LEVEL, WT_LFOSHAPES ? "CH_DEPTH" : "DR_LEVEL", 0, 1000, WT_LFOSHAPES ? 500 : 800); pd(P_CORE2, "CORE2", 0, 1, 1);
+#if WT_NODRUMS
+        pd(P_CLIP_TYPE, "CLIP_TYPE", 1, 5, 1); pd(P_CLIP_MIX, "CLIP_MIX", 155, 255, 255); pd(P_CLIP_OUT, "CLIP_OUT", -23, 37, 25);
+#else
+        pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25);
+#endif
         pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
 #if WT_NODRUMS
         pd(P_DR_DIST, "HYPER", 0, 7, 0);
 #else
         pd(P_DR_DIST, "DR_DIST", 0, 7, 0);
 #endif
+#if WT_NODRUMS
+        pd(P_CLIP_DRIVE, "CLIP_DRIVE", 40, 88, 40); pd(P_CLIP_THR, "CLIP_THR", 79, 127, 127);
+        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127);
+#else
         pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
-        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127); pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
+        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127);
+#endif
+        pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
         pd(P_SC_AMT, WT_LFOSHAPES ? "CH_MIX" : "SC_AMT", 0, 1000, 0); pd(P_SC_REL, WT_LFOSHAPES ? "CH_RATE" : "SC_REL", 0, 1000, WT_LFOSHAPES ? 350 : 450);
         pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
         pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
@@ -915,6 +926,70 @@ static void wt2_q15_ramp(int32_t *L, int32_t *R, int n, int32_t g0, int32_t g1)
         R[i] = (int32_t)(((int64_t)R[i] * g) >> 15);
     }
 }
+/* ---- WT-2 Clipper (integer only, so the device, native and wasm builds agree to the bit) ---- */
+const char *const wt_clip_names[WT_CLIP_NTYPES] = {"Soft", "Hard", "Tube", "Fold", "Crush"};
+static const int32_t clip_db[97] = {   /* Q16 gain for -24..+24 dB in 0.5 dB steps */
+    4135, 4380, 4640, 4915, 5206, 5514, 5841, 6187, 6554, 6942, 7353, 7789,
+    8250, 8739, 9257, 9806, 10387, 11002, 11654, 12345, 13076, 13851, 14672, 15541,
+    16462, 17437, 18471, 19565, 20724, 21952, 23253, 24631, 26090, 27636, 29274, 31008,
+    32846, 34792, 36854, 39037, 41350, 43801, 46396, 49145, 52057, 55142, 58409, 61870,
+    65536, 69419, 73533, 77890, 82505, 87394, 92572, 98057, 103868, 110022, 116541, 123447,
+    130762, 138510, 146717, 155410, 164619, 174373, 184706, 195650, 207243, 219523, 232531, 246309,
+    260904, 276363, 292739, 310084, 328458, 347920, 368536, 390373, 413504, 438006, 463959, 491451,
+    520571, 551417, 584090, 618700, 655360, 694193, 735326, 778897, 825049, 873937, 925721, 980573,
+    1038676
+};
+typedef struct { int type, on; int32_t gd, thr, mixq, go; } clip_cfg_t;
+static int clip_cfg(const int16_t *p, clip_cfg_t *c)
+{
+    int t = p[P_CLIP_TYPE] - WT_CLIP_TYPE0, d = p[P_CLIP_DRIVE] - WT_CLIP_DRIVE0, th = p[P_CLIP_THR] - WT_CLIP_THR0;
+    int m = p[P_CLIP_MIX] - WT_CLIP_MIX0, o = p[P_CLIP_OUT] - WT_CLIP_OUT0;
+    c->type = t < 0 || t >= WT_CLIP_NTYPES ? 0 : t;
+    d = clampi(d, 0, 48); th = clampi(th, -48, 0); m = clampi(m, 0, 100); o = clampi(o, -48, 12);
+    c->gd = clip_db[48 + d]; c->thr = (int32_t)(((int64_t)32768 * clip_db[48 + th]) >> 16); c->go = clip_db[48 + o];
+    c->mixq = m == 100 ? 65536 : m * 65536 / 100;
+    if (c->thr < 1) c->thr = 1;
+    /* at the defaults Soft is the identity up to full scale, so with the final clamp it is the old output exactly */
+    c->on = !(c->type <= 1 && d == 0 && th == 0 && m == 100 && o == 0);
+    return c->on;
+}
+static int32_t clip_knee(int32_t a, int32_t k, int32_t r)    /* a over the knee k bends toward k + r: k + r - r^2 / (r + a - k) */
+{
+    if (a <= k) return a;
+    if (a - k > (1 << 30) - r) return k + r;
+    return k + r - (int32_t)((uint32_t)r * (uint32_t)r / (uint32_t)(r + a - k));
+}
+static int32_t clip_one(const clip_cfg_t *c, int32_t x)
+{
+    int64_t d64 = ((int64_t)x * c->gd) >> 16;
+    int32_t d = d64 > (1 << 30) ? (1 << 30) : d64 < -(1 << 30) ? -(1 << 30) : (int32_t)d64;
+    int32_t a = d < 0 ? -d : d, T = c->thr, w, y;
+    switch (c->type) {
+    default:                                                     /* Soft: rounds over the threshold, never more than 6 dB over it */
+        w = clip_knee(a, T, T); break;
+    case 1: w = a > T ? T : a; break;                            /* Hard */
+    case 2:                                                      /* Tube: the negative half bends earlier and flatter */
+        w = d >= 0 ? clip_knee(a, T, T >> 1) : clip_knee(a, (T * 3) >> 2, T >> 2); break;
+    case 3: {                                                    /* Fold: past the threshold the peaks fold back */
+        int32_t P = (a + T) % (4 * T);
+        w = P < 2 * T ? P - T : 3 * T - P; break; }
+    case 4: {                                                    /* Crush: hard clip, then 16 steps across the range */
+        int32_t q = T >> 3, cc = a > T ? T : a;
+        if (q < 1) q = 1;
+        w = (cc + (q >> 1)) / q * q; if (w > T) w = T; break; }
+    }
+    if (d < 0) w = -w;
+    y = c->mixq == 65536 ? w : (int32_t)(x + (((int64_t)(w - x) * c->mixq) >> 16));
+    y = (int32_t)(((int64_t)y * c->go) >> 16);
+    return y;
+}
+int32_t wt_clip_curve(const int16_t *p, int32_t x)
+{
+    clip_cfg_t c; int32_t y;
+    clip_cfg(p, &c);
+    y = clip_one(&c, x);
+    return y > 32767 ? 32767 : y < -32768 ? -32768 : y;
+}
 static int32_t wt2_shl(int32_t x)
 {
     if (x > 1000000000) return 2000000000;
@@ -1577,7 +1652,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         eq_block(s, accL, accR);
 #if WT_NODRUMS
-        {   int32_t mg = g;
+        {   int32_t mg = g; clip_cfg_t cc; int con = clip_cfg(s->p, &cc);
             if (s->hold_gd[5]) {
                 int32_t mv = clampi((int)s->p[P_MASTER] + s->hold_gd[5], 0, 1000);
                 mg = (int32_t)(((int64_t)mv * mv / 1000) * 32768 / 1000);
@@ -1587,6 +1662,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 L = (int32_t)(((int64_t)L * mg) >> 15);
                 R = (int32_t)(((int64_t)R * mg) >> 15);
                 wt2_ride(s, &L, &R);
+                if (con) { L = clip_one(&cc, L); R = clip_one(&cc, R); }
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;
                 out[2 * (b + i)] = (int16_t)L;

@@ -145,6 +145,24 @@ enum {
     P_COUNT
 };
 _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
+/* WT-2 Clipper: the last stage before the output (after the gain rider). It reuses five drum slots WT-2 never plays,
+ * stored with an offset so every patch made before it (which holds the drum defaults there) loads as the default:
+ * Soft, Drive 0 dB, Threshold 0 dB, Mix 100 %, Output 0 dB, which is the same as the plain clamp at full scale.
+ * The patch store stays 206 parameters. */
+#define P_CLIP_TYPE  P_DR_SEQ      /* 1..5 = Soft, Hard, Tube, Fold, Crush (raw - WT_CLIP_TYPE0) */
+#define P_CLIP_DRIVE P_DR_DRIVE    /* 40..88: (raw - 40) x 0.5 dB = 0..+24 dB */
+#define P_CLIP_THR   P_DR_DLSEND   /* 79..127: (raw - 127) x 0.5 dB = -24..0 dB */
+#define P_CLIP_MIX   P_DR_ACCENT   /* 155..255: raw - 155 = 0..100 % */
+#define P_CLIP_OUT   P_DR_SOFT     /* -23..37: (raw - 25) x 0.5 dB = -24..+6 dB */
+#define WT_CLIP_TYPE0 1
+#define WT_CLIP_DRIVE0 40
+#define WT_CLIP_THR0 127
+#define WT_CLIP_MIX0 155
+#define WT_CLIP_OUT0 25
+#define WT_CLIP_NTYPES 5
+extern const char *const wt_clip_names[WT_CLIP_NTYPES];
+int32_t wt_clip_curve(const int16_t *p, int32_t x);   /* the Clipper's transfer for a patch's params: x in samples (32768 = full scale), with the final clamp */
+
 /* Drawn LFO shapes (WT2): LFO SHAPE 7.. = user shape 0.. of a bank the editor fills. A shape is up to 16 breakpoints; the synth keeps
  * each as a 128-sample table. x 0..255 across the cycle, y -127..127, c = the bend of the segment that ends at the point (-100..100). */
 #ifndef WT_LFOSHAPES
@@ -156,6 +174,7 @@ _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 #endif
 /* WT2 has no drums, so three of the drums' parameters are the chorus's (patch storage has no room for new ones) */
 #if WT_LFOSHAPES
+
 #define P_CH_MIX P_SC_AMT
 #define P_CH_RATE P_SC_REL
 #define P_CH_DEPTH P_DR_LEVEL

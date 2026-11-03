@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include "wt_core.h"
+#include "wt_patch.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -94,6 +95,8 @@ static void setup_chorus(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P
 static void setup_hyper(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P_CH_MIX, 0); wt_synth_set_param(s, P_DR_DIST, 7); }
 static void setup_dist(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P_SYN_DIST, 2); wt_synth_set_param(s, P_SYN_DRIVE, 90); }
 static void setup_comp(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, wt_param_find("FX_COMP"), 90); }
+static int clip_t;
+static void setup_clip(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P_CLIP_TYPE, WT_CLIP_TYPE0 + clip_t); wt_synth_set_param(s, P_CLIP_DRIVE, WT_CLIP_DRIVE0 + 24); wt_synth_set_param(s, P_CLIP_THR, WT_CLIP_THR0 - 12); }
 static void setup_pwm(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P_OSC(0, O_WARPMODE), 6); wt_synth_set_param(s, P_OSC(0, O_WARP), 700); }
 
 int main(void)
@@ -196,6 +199,37 @@ int main(void)
             {"heavy + PWM warp", setup_pwm},
         };
         for (i = 0; i < 7; i++) printf("cpu %-40s %6.2f%% of realtime\n", c[i].name, 100.0 * cpu_load(c[i].fn, N));
+    }
+    {   /* the Clipper: old patches untouched, every type a curve, the same numbers wasm must give (build/clip_ref.txt) */
+        int16_t p[P_COUNT]; int32_t x; int t, k, bad = 0; FILE *f = fopen("build/clip_ref.txt", "w");
+        for (k = 0; k < WT_NPATCHES; k++) {
+            wt_patch_values(wt_patch_names[k], p);
+            if (p[P_CLIP_TYPE] != WT_CLIP_TYPE0 || p[P_CLIP_DRIVE] != WT_CLIP_DRIVE0 || p[P_CLIP_THR] != WT_CLIP_THR0 || p[P_CLIP_MIX] != 255 || p[P_CLIP_OUT] != WT_CLIP_OUT0) bad++;
+        }
+        CHECK(bad == 0, "factory patches load the Clipper at its defaults (%d not)", bad);
+        CHECK(wt_param_find("CLIP_TYPE") == P_DR_SEQ && wt_param_find("CLIP_OUT") == P_DR_SOFT && wt_param_find("DR_SEQ") < 0, "Clipper slots");
+        for (k = 0; k < P_COUNT; k++) p[k] = wt_param_desc[k].def;
+        for (x = -80000; x <= 80000; x++) if (wt_clip_curve(p, x) != (x > 32767 ? 32767 : x < -32768 ? -32768 : x)) bad++;
+        CHECK(bad == 0, "Soft at the defaults = the old clamp (%d differ)", bad);
+        for (t = 0; t < WT_CLIP_NTYPES; t++) {
+            uint32_t h = 2166136261u; int16_t buf[512]; int n;
+            p[P_CLIP_TYPE] = WT_CLIP_TYPE0 + t; p[P_CLIP_DRIVE] = WT_CLIP_DRIVE0 + 24; p[P_CLIP_THR] = WT_CLIP_THR0 - 12; p[P_CLIP_MIX] = WT_CLIP_MIX0 + 80; p[P_CLIP_OUT] = WT_CLIP_OUT0 - 4;
+            for (x = -40000; x <= 40000; x += 7) h = (h ^ (uint32_t)wt_clip_curve(p, x)) * 16777619u;
+            if (f) fprintf(f, "%s %u\n", wt_clip_names[t], h);
+            clip_t = t; base(&synth); wt_synth_set_param(&synth, P_CLIP_TYPE, WT_CLIP_TYPE0 + t); wt_synth_set_param(&synth, P_CLIP_DRIVE, WT_CLIP_DRIVE0 + 24); wt_synth_set_param(&synth, P_CLIP_THR, WT_CLIP_THR0 - 12);
+            wt_synth_note_on(&synth, 57, 100);
+            for (n = 0; n < 22050; n += 128) { int j; wt_synth_render(&synth, buf, 128); for (j = 0; j < 256; j++) h = (h ^ (uint16_t)buf[j]) * 16777619u; }
+            printf("clip %-5s hash %08x\n", wt_clip_names[t], h);
+        }
+        if (f) fclose(f);
+        {   const int N = 44100 * 4; double b0 = cpu_load(setup_four, N);
+            for (t = 0; t < WT_CLIP_NTYPES; t++) { clock_t c0; volatile int32_t acc = 0; double ns;
+                clip_t = t; printf("cpu heavy + clip %-5s %6.2f%% of realtime (heavy alone %.2f%%)", wt_clip_names[t], 100.0 * cpu_load(setup_clip, N), 100.0 * b0);
+                p[P_CLIP_TYPE] = WT_CLIP_TYPE0 + t; c0 = clock();
+                for (x = 0; x < 4000000; x++) acc += wt_clip_curve(p, (x * 37) % 120000 - 60000);
+                ns = (double)(clock() - c0) / CLOCKS_PER_SEC * 1e9 / 4000000; printf("  curve call %.1f ns\n", ns);
+            }
+        }
     }
     printf("chord_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

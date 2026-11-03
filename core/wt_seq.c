@@ -137,6 +137,14 @@ int wt_tc_ab(int a, int b)
     if (b < 2 || b > 8 || a < 1 || a > b) return 0;
     return TC_AB + (b * (b - 1)) / 2 - 1 + (a - 1);            /* B = 2 starts at 101, B = 3 at 103, ... 8:8 = 135 */
 }
+int wt_tc_nab(int a, int b) { int c = wt_tc_ab(a, b); return c ? c - TC_AB + TC_NAB : 0; }
+
+static int tc_ab_hit(uint16_t loops, int k)                     /* k = 0..34 in A:B order: is this pass A of B */
+{
+    int b = 2;
+    while (k >= b) { k -= b; b++; }
+    return (int)(loops % (uint16_t)b) == k;
+}
 
 void wt_seq_set_ext(wt_synth_t *s, int pat, const wt_patx_t *x) { if (pat >= 0 && pat < WT_NPAT) s->seq.ext[pat] = x; }
 void wt_seq_set_fill(wt_synth_t *s, int on) { s->seq.fill = (uint8_t)(on != 0); }
@@ -145,11 +153,9 @@ void wt_seq_set_fill(wt_synth_t *s, int on) { s->seq.fill = (uint8_t)(on != 0); 
 static int tc_pass(wt_seq_t *q, int c)
 {
     int r;
-    if (c >= TC_AB && c <= TC_AB_LAST) {
-        int b = 2, k = c - TC_AB;
-        while (k >= b) { k -= b; b++; }
-        r = (int)(q->loops % (uint16_t)b) == k;
-    } else switch (c) {
+    if (c >= TC_AB && c <= TC_AB_LAST) r = tc_ab_hit(q->loops, c - TC_AB);
+    else if (c >= TC_NAB && c <= TC_NAB_LAST) r = !tc_ab_hit(q->loops, c - TC_NAB);
+    else switch (c) {
         case TC_FILL: r = q->fill; break;
         case TC_NFILL: r = !q->fill; break;
         case TC_PRE: return q->pre;                                 /* PRE / NEI read the last result, they do not set it */
@@ -158,6 +164,8 @@ static int tc_pass(wt_seq_t *q, int c)
         case TC_NNEI: return 1;
         case TC_FIRST: r = q->loops == 0; break;
         case TC_NFIRST: r = q->loops != 0; break;
+        case TC_LAST: r = q->next != 255; break;                     /* a pattern is queued: this pass is the last */
+        case TC_NLAST: r = q->next == 255; break;
         default: return 1;                                          /* unknown: plays (as old firmware does with prob > 100) */
     }
     q->pre = (uint8_t)r;
@@ -220,8 +228,10 @@ static void fire_step(wt_synth_t *s)
         case SD_REV: pos--; if (pos < lo || pos >= hi) { pos = hi - 1; wrapped = 1; } break;
         case SD_PING:
             pos += q->pp;
-            if (pos >= hi) { pos = nn > 1 ? hi - 2 : lo; q->pp = -1; wrapped = 1; }
-            else if (pos < lo) { pos = nn > 1 ? lo + 1 : lo; q->pp = 1; wrapped = 1; }
+            /* one pass = there and back (1 2 3 4 3 2): a new pass starts when the step comes back to the first one */
+            if (pos >= hi) { pos = nn > 1 ? hi - 2 : lo; q->pp = -1; wrapped = nn > 1 ? 2 : 1; }   /* 2: the far end, no new pass */
+            else if (pos < lo) { pos = nn > 1 ? lo + 1 : lo; q->pp = 1; wrapped = nn > 1 ? 0 : 1; }
+            if (nn > 1 && q->pp == -1 && pos == lo) { q->pp = 1; wrapped = 1; pos = lo; }
             break;
         case SD_RAND: pos = lo + (int)(seq_rand(q) % (uint32_t)nn); wrapped = (q->n % (uint32_t)nn) == 0; break;
         default: pos++; if (pos >= hi || pos < lo) { pos = lo; wrapped = 1; }
@@ -234,7 +244,7 @@ static void fire_step(wt_synth_t *s)
         loop_range(p, len, &lo, &nn); hi = lo + nn;
         q->pos = (int16_t)(p->dir == SD_REV ? hi - 1 : lo);                    /* the queued pattern starts at the start of its loop */
         q->loops = 0;
-    } else if (wrapped) q->loops = (uint16_t)(q->loops + 1);
+    } else if (wrapped == 1) q->loops = (uint16_t)(q->loops + 1);   /* a new pass */
     x = q->ext[q->cur % WT_NPAT];
     st = &p->step[q->pos % WT_NSTEP];
     q->len_q8 = step_len_q8(s, p, q->n);                           /* how long until the next step fires: this step's length */
@@ -254,7 +264,10 @@ static void fire_step(wt_synth_t *s)
     /* 2. what this step does */
     for (i = 0; i < 4; i++) nnotes += st->note[i] != 0;
     if ((st->flags & SF_ON) && st->prob > 100) { if (!tc_pass(q, st->prob)) nnotes = 0; }   /* v2: a trig condition */
-    else if ((st->flags & SF_ON) && st->prob < 100 && (int)(seq_rand(q) % 100u) >= (int)st->prob) { nnotes = 0; }   /* the dice: a rest */
+    else if ((st->flags & SF_ON) && st->prob < 100) {                 /* the dice (a condition for PRE, as on Elektron) */
+        q->pre = (uint8_t)((int)(seq_rand(q) % 100u) < (int)st->prob);
+        if (!q->pre) nnotes = 0;
+    }
     if (x && x->nlock) locks_apply(s, x, q->pos % WT_NSTEP, (st->flags & SF_ON) && nnotes);   /* v2: the step's locks, before its notes start */
     if ((st->flags & SF_ON) && (st->flags & SF_TIE) && held_count(q)) {
         for (i = 0; i < 8; i++)                                   /* a tie: the notes go on, to the end of this step's gate */

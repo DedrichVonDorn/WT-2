@@ -264,14 +264,31 @@ typedef struct {
 } wt_pat_t;
 
 /* ---- Sequencer v2 ("WTS2"): the base pattern above is unchanged; a pattern with no extension plays exactly as before ----
- * prob: 0..100 = chance (as before); 101..143 = a trig condition (the step then plays at 100 % when it passes):
- *   101..135 A:B (B = 2..8, A = 1..B: 1:2 2:2 1:3 2:3 3:3 1:4 .. 8:8), 136 FILL, 137 !FILL, 138 PRE, 139 !PRE,
- *   140 NEI, 141 !NEI (no neighbour track on WT-2: NEI never passes), 142 1ST, 143 !1ST.
+ * prob: 0..100 = chance (as before); 101..180 = a trig condition, Elektron's set (Digitakt II / Syntakt manual §"Trig
+ * conditions and conditional locks"); the step then plays at 100 % when it passes. A "pass" is one play-through of the
+ * pattern (its loop range); the pass counter (seq.loops, 0 = pass 1) resets on play and when another pattern takes over.
+ *   101..135 A:B   plays on pass A of every B: pass n (1-based) plays when (n - 1) % B == A - 1.
+ *                  1:2 = passes 1 3 5..; 2:2 = 2 4 6..; 1:4 = 1 5 9..; 4:4 = 4 8 12..; 4:7 = 4 11 18..
+ *                  Order: B = 2..8, A = 1..B (1:2 2:2 1:3 2:3 3:3 1:4 .. 8:8), see wt_tc_ab().
+ *   136 FILL / 137 !FILL   plays only while Fill is on / only while it is off (wt_seq_set_fill: the app's Fill button,
+ *                  momentary while held or latched; the device holds PLAY).
+ *   138 PRE / 139 !PRE     plays when the most recently evaluated condition on this track passed / failed. Every condition
+ *                  is "evaluated" (chance %, A:B, !A:B, FILL, !FILL, 1ST, !1ST, LST, !LST) except PRE, !PRE, NEI and
+ *                  !NEI, which read the result without setting it. Before any condition this pass-run: false.
+ *   140 NEI / 141 !NEI     the most recently evaluated condition on the neighbour track (the track before this one).
+ *                  WT-2 has one melodic track, so there is no neighbour: per Elektron, NEI is false when the neighbour has
+ *                  no conditional trigs, so NEI never plays and !NEI always plays.
+ *   142 1ST / 143 !1ST     plays on pass 1 only / on every pass but the first.
+ *   144..178 !A:B  the inverse of A:B (same order): plays on every pass except pass A of every B.
+ *   179 LST / 180 !LST     plays only on the last pass before a pattern change, i.e. while another pattern is queued
+ *                  (seq.next) / plays on every pass except that one. With nothing queued LST never plays.
+ * Older firmware plays 144..180 as "always" (an unknown condition plays), so patterns stay safe to load there.
  * The extension (optional, per pattern): note lengths 1..64 steps (0 = flags bits 4..7), a reserved micro byte per step,
  * and parameter locks {step, param, value} sorted by step, applied (through wt_synth_set_param) when the step plays and
  * restored when the next step fires. Locks on a step whose condition or chance fails are not applied. */
 #define WT_PAT_V2 2
-enum { TC_AB = 101, TC_AB_LAST = 135, TC_FILL = 136, TC_NFILL, TC_PRE, TC_NPRE, TC_NEI, TC_NNEI, TC_FIRST, TC_NFIRST, TC_END };
+enum { TC_AB = 101, TC_AB_LAST = 135, TC_FILL = 136, TC_NFILL, TC_PRE, TC_NPRE, TC_NEI, TC_NNEI, TC_FIRST, TC_NFIRST,
+       TC_NAB = 144, TC_NAB_LAST = 178, TC_LAST = 179, TC_NLAST, TC_END };
 #define WT_LOCK_TRIGLESS 0x40
 #define WT_MICRO_INCID 0x02       /* wt_patx_t.micro bit 1: an incidental, the step's notes are not snapped to the scale (SCALE_SEQ); bit 0 is the apps' rest mark */
 #define WT_SLIDE_IDX(v) (440 + (v) * 21 / 100)   /* a slide's glide time (wt_coef index) from P_SLIDE 0..1000: about 30 ms .. 0.4 s to 90 %, 300 = about 60 ms (a TB-303's) */       /* wt_lock_t.step bit 6: apply even when the step has no note */
@@ -286,6 +303,7 @@ typedef struct {
 #define WT_SEQ_LKSTEP 16            /* locks applied per step at most (the device cap); the apps may raise it */
 #endif
 int wt_tc_ab(int a, int b);         /* the prob byte of condition A:B (1 <= a <= b, 2 <= b <= 8), 0 if out of range */
+int wt_tc_nab(int a, int b);        /* the prob byte of !A:B, 0 if out of range */
 typedef struct {
     wt_pat_t pat[WT_NPAT];
     volatile uint8_t run;           /* 1 = playing */
@@ -299,7 +317,7 @@ typedef struct {
     int16_t slide_from;             /* the note a slide starts from (the previous step had SF_SLIDE), -1 */
     /* Sequencer v2 */
     const wt_patx_t *ext[WT_NPAT];  /* each pattern's extension, or null (v1: plays as before) */
-    uint16_t loops;                 /* times the playing pattern has wrapped since play / a pattern change (A:B, 1ST) */
+    uint16_t loops;                 /* passes completed since play / a pattern change (A:B, 1ST): 0 = pass 1. Ping-pong: one there-and-back */
     uint8_t fill, pre;              /* FILL is held; PRE: the last condition evaluated passed */
     uint8_t nlk;                    /* locks applied by the step sounding now */
     uint8_t lk_par[WT_SEQ_LKSTEP];

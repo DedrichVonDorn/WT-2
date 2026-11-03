@@ -73,3 +73,23 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Branch:** `cursor/wt2-seq-v2`, also in `cursor/wt2j-seq-v2`. Not flashed.
 
 ## Added to the manual
+
+## Trig conditions: the full Elektron set (core, cursor/wt2j-trigcond)
+
+The step's `prob` byte holds a chance (0..100) or a condition (101..180). It stays one byte, so the file format is unchanged.
+
+| Code | Condition | Plays when |
+|---|---|---|
+| 0..100 | chance % | the dice pass (this counts as an evaluated condition for PRE) |
+| 101..135 | A:B (1:2 2:2 1:3 .. 8:8) | pass n with (n-1) % B == A-1. 1:4 → passes 1 5 9; 4:4 → 4 8 |
+| 136 / 137 | FILL / !FILL | Fill is on / off (the app's Fill button, held or latched; the device holds PLAY) |
+| 138 / 139 | PRE / !PRE | the most recent evaluated condition on this track passed / failed. PRE, !PRE, NEI and !NEI read it but don't set it |
+| 140 / 141 | NEI / !NEI | WT-2 has one melodic track and so no neighbour. NEI never plays; !NEI always plays (Elektron: NEI is false when the neighbour track has no conditions) |
+| 142 / 143 | 1ST / !1ST | pass 1 only / every pass except pass 1 |
+| 144..178 | !A:B (new) | every pass except the ones A:B plays on |
+| 179 / 180 | LST / !LST (new) | the last pass before a pattern change, i.e. while another pattern is queued / every other pass |
+
+- A pass is one play-through of the loop range. In ping-pong mode one pass is there and back; before this change each end counted as its own pass.
+- The pass counter resets on play and when a queued pattern takes over.
+- Firmware older than this treats 144..180 as "always plays".
+- Tests: `test_trig_conds` in tests/wt_test.c. It checks all 35 A:B and 35 !A:B conditions over 24 passes, plus 1ST, NEI, FILL, LST, the PRE chain, chance feeding PRE, the reset on play and on pattern change, and ping-pong.

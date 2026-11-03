@@ -28,7 +28,7 @@ FACTORY = ROOT / "factory"
 GEN = ROOT / "core" / "wt_factory_gen.inc"
 PATCH_C = ROOT / "core" / "wt_patch.c"
 APP_JS = ROOT / "web" / "app.js"
-N = 11
+N = 13
 NAME_RE = re.compile(r"^[a-z0-9-]{1,11}$")
 ALIASES = {
     "UNI_TOP": "DR_KIT", "DR_KIT": "UNI_TOP",

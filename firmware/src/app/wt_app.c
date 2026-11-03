@@ -24,7 +24,11 @@ static int16_t wtab_mem[WT_NTABLES][WT_TAB_SAMPLES] __attribute__((section(".poo
 static wt_sample_t wsmp[3];
 
 /* parameters a patch change leaves alone: the setup and the song-level settings */
+#if WT_NODRUMS
+static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};   /* DR_MUTE's slot is DIST_THR: a patch's own */
+#else
 static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
+#endif
 #define WT_NKEEP ((uint32_t)sizeof WT_KEEP)
 
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */

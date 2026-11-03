@@ -113,6 +113,9 @@ static const wpage_t PAGES[] = {
     {"MASTER FX", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"DISTORT", "DRIVE", "COMPRESS", "OUTPUT"}},
 #endif
     {"SYNTH FX", B_FX, K_DIALS, {"SYN_DIST", "SYN_DRIVE", "DL_SEND", "RV_SEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
+#if WT_NODRUMS
+    {"SYNTH FX 2", B_FX, K_DIALS, {"DIST_THR", 0, 0, 0}, {"CLIP THRESH", 0, 0, 0}},
+#endif
 #if !WT_NODRUMS
     {"SIDECHAIN", B_FX, K_DIALS, {"SC_AMT", "SC_REL", 0, 0}, {"DUCK", "RECOVER", 0, 0}},
 #endif
@@ -394,6 +397,15 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
         else fmt_int(b, v);
         return;
     }
+#if WT_NODRUMS
+    if (id == P_DIST_THR) {                                              /* the Clip mode's threshold: 0.5 dB steps */
+        int a = v < 0 ? -v : v, n = 0;
+        if (v < 0) b[n++] = '-';
+        fmt_int(b + n, a / 2); n = (int)str_len(b);
+        b[n++] = '.'; b[n++] = a & 1 ? '5' : '0'; b[n++] = ' '; b[n++] = 'D'; b[n++] = 'B'; b[n] = 0;
+        return;
+    }
+#endif
     if (id == P_EQ_Q) { fmt_int(b, v / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + v % 10); b[n] = 0; } return; }
     if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING || id == VP_GDENS || id == VP_GSPICE || id == VP_DGDENS) { fmt_pct(b, v); return; }
     if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }

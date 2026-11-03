@@ -163,6 +163,12 @@ _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 #define WT_CLIP_MIX0 155
 #define WT_CLIP_OUT0 25
 #define WT_CLIP_NTYPES 5
+/* WT-2 synth distortion, Clip mode: its threshold, in the drum machine's DR_MUTE slot (no drums on WT-2; the drum mixer that set it
+ * is not in the WT-2 firmware or editor, so every WT-2 patch holds 0 there = 0 dB = the old Clip exactly). Same steps and range as
+ * the Clipper's CLIP_THR: raw x 0.5 dB, -48..0 = -24..0 dB. Firmware before it clamps the slot to 0..2, so a lower threshold is
+ * simply 0 dB there. Still 206 parameters. */
+#define P_DIST_THR P_DR_MUTE
+#define WT_DIST_CLIP 2             /* SYN_DIST: the mode the threshold applies to (Off, Diode, Clip, ...) */
 extern const char *const wt_clip_names[WT_CLIP_NTYPES];
 int32_t wt_clip_curve(const int16_t *p, int32_t x);   /* the Clipper's transfer for a patch's params: x in samples (32768 = full scale), with the final clamp */
 

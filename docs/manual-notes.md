@@ -4,6 +4,11 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Distortion: Clip threshold (WT-2)
+- **What:** A Threshold knob on the synth Distortion card (SYNTH FX 2 page on the device, CLIP THRESH). It sets where the Clip mode starts to clip, from −24.0 to 0.0 dB in 0.5 dB steps, the same scale as the master clipper's threshold. Lower settings clip earlier and lower the output peak. The knob only affects the Clip mode, and it is dimmed for the other modes.
+- **Default:** 0.0 dB. That is exactly the old Clip sound, bit for bit, so existing patches are unchanged.
+- **Patches and SysEx:** Stored in the slot WT-2 did not use (the drum mute, DR_MUTE). The param count stays 206, and the patch and SysEx formats do not change. Older patches load at 0 dB. A patch with a threshold loads on older WT-2 firmware with the threshold ignored (0 dB). A patch change sets the threshold, so it is no longer a kept setting the way the drum mute was.
+
 ### Clipper
 - **What:** A clipper at the very end of the signal path (after the effects, EQ, master volume and the gain rider). It has five types:
   - Soft: rounds off peaks above the threshold, never more than 6 dB over it.

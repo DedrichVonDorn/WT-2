@@ -125,6 +125,22 @@ static int clip_t;
 static void setup_clip(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P_CLIP_TYPE, WT_CLIP_TYPE0 + clip_t); wt_synth_set_param(s, P_CLIP_DRIVE, WT_CLIP_DRIVE0 + 24); wt_synth_set_param(s, P_CLIP_THR, WT_CLIP_THR0 - 12); }
 static void setup_pwm(wt_synth_t *s) { setup_four(s); wt_synth_set_param(s, P_OSC(0, O_WARPMODE), 6); wt_synth_set_param(s, P_OSC(0, O_WARP), 700); }
 
+/* the synth distortion's Clip threshold (DIST_THR): the scene web/test_wasm2.mjs renders too (wt_w_init's tables, the init patch) */
+static wt_table_t dtab[3]; static wt_sample_t dsm[3];
+static uint32_t dist_hash(int type, int thr, int *peak)
+{
+    static int ready; int16_t p[P_COUNT], buf[256]; uint32_t h = 2166136261u; int i, n;
+    if (!ready) { wt_sample_t g[3]; ready = 1; wt_gen_basic_shapes(&dtab[0]); wt_gen_fold_sine(&dtab[1]); wt_gen_odd_even(&dtab[2]); wt_gen_samples(g); for (i = 0; i < 3; i++) dsm[i] = g[i]; }
+    wt_synth_init(&synth);
+    for (i = 0; i < 3; i++) { wt_synth_set_table(&synth, i, &dtab[i]); wt_synth_set_sample(&synth, i, &dsm[i]); }
+    wt_patch_values("init", p); for (i = 0; i < P_COUNT; i++) wt_synth_set_param(&synth, i, p[i]);
+    wt_synth_set_param(&synth, P_SYN_DIST, type); wt_synth_set_param(&synth, P_SYN_DRIVE, 100); wt_synth_set_param(&synth, P_DIST_THR, thr);
+    wt_synth_key_on(&synth, 57, 100); wt_synth_key_on(&synth, 64, 90);
+    *peak = 0;
+    for (n = 0; n < 22050; n += 128) { wt_synth_render(&synth, buf, 128); for (i = 0; i < 256; i++) { h = (h ^ (uint16_t)buf[i]) * 16777619u; if (iabs(buf[i]) > *peak) *peak = iabs(buf[i]); } }
+    return h;
+}
+
 int main(void)
 {
     int one_pk, four_pk, loud_pk, clips, i;
@@ -274,6 +290,21 @@ int main(void)
                 for (x = 0; x < 4000000; x++) acc += wt_clip_curve(p, (x * 37) % 120000 - 60000);
                 ns = (double)(clock() - c0) / CLOCKS_PER_SEC * 1e9 / 4000000; printf("  curve call %.1f ns\n", ns);
             }
+        }
+    }
+    {   /* DIST_THR: at 0 dB every distortion mode renders exactly as rc1 (c2a64c6) did; lower, only Clip changes, and its peak drops */
+        static const uint32_t rc1[8] = {0, 3839869993u, 3517661545u, 2485191097u, 875177929u, 4095042631u, 3665320753u, 2841287667u};
+        int16_t p[P_COUNT]; int t, k, bad = 0, pk0, pk1, pk2; FILE *f = fopen("build/dist_ref.txt", "w");
+        CHECK(wt_param_find("DIST_THR") == P_DR_MUTE && wt_param_find("DR_MUTE") < 0 && wt_param_desc[P_DIST_THR].min == -48 && wt_param_desc[P_DIST_THR].max == 0 && wt_param_desc[P_DIST_THR].def == 0, "DIST_THR slot and range");
+        for (k = 0; k < WT_NPATCHES; k++) { wt_patch_values(wt_patch_names[k], p); if (p[P_DIST_THR] != 0) bad++; }
+        CHECK(bad == 0, "factory patches load DIST_THR at 0 dB (%d not)", bad);
+        for (t = 1; t <= 7; t++) { uint32_t h = dist_hash(t, 0, &pk0); CHECK(h == rc1[t], "dist %d at 0 dB: %u, rc1 %u", t, h, rc1[t]); }
+        for (t = 1; t <= 7; t++) if (t != WT_DIST_CLIP) { uint32_t h = dist_hash(t, -12, &pk0); CHECK(h == rc1[t], "dist %d ignores DIST_THR", t); }
+        {   uint32_t h0 = dist_hash(WT_DIST_CLIP, 0, &pk0), h1 = dist_hash(WT_DIST_CLIP, -12, &pk1), h2 = dist_hash(WT_DIST_CLIP, -48, &pk2);
+            CHECK(h1 != h0 && h2 != h1 && pk1 < pk0 && pk2 < pk1, "Clip threshold lowers the peak (%d %d %d)", pk0, pk1, pk2);
+            CHECK(dist_hash(-WT_DIST_CLIP, -12, &pk1) != h1, "bypassed Clip with a threshold");
+            if (f) { fprintf(f, "0 %u\n-12 %u\n-48 %u\n", h0, dist_hash(WT_DIST_CLIP, -12, &pk1), h2); fclose(f); }
+            printf("dist Clip peak 0 dB %d, -6 dB %d, -24 dB %d\n", pk0, pk1, pk2);
         }
     }
     printf("chord_test: %d checks, %d failed\n", checks, fails);

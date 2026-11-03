@@ -133,7 +133,12 @@ static void params_init(void)
         pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
         pd(P_SC_AMT, WT_LFOSHAPES ? "CH_MIX" : "SC_AMT", WT_LFOSHAPES ? -1000 : 0, 1000, 0); pd(P_SC_REL, WT_LFOSHAPES ? "CH_RATE" : "SC_REL", 0, 1000, WT_LFOSHAPES ? 350 : 450);
         pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
-        pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
+        pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0);
+#if WT_NODRUMS
+        pd(P_DIST_THR, "DIST_THR", -48, 0, 0);
+#else
+        pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
+#endif
         pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
         pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
         pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
@@ -699,8 +704,10 @@ static void midi_note(wt_synth_t *s, int on, int note, int vel)
 int wt_syn_audible(const wt_synth_t *s)
 {
     /* P_DR_MUTE stays in every patch. Solo on the drum machine (2) still silences the synth, so a stored patch sounds as it did. */
+#if WT_NODRUMS
+    int any = s->p[P_SYN_MUTE] == 2;            /* WT-2: the slot is DIST_THR */
+#else
     int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2;
-#if !WT_NODRUMS
     int t;
     if (s->dr) for (t = 0; t < WT_DTRACKS; t++) any |= s->dr->mute[t] == 2;
 #endif
@@ -1695,6 +1702,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         if (s->p[P_SYN_DIST] > 0 || (s->p[P_SYN_DIST] < 0 && s->sdist[0].fade > 0.0f)) {   /* the synth's own distortion, before the drums join; negative = bypassed, fading out */
             wt_sdist_t *sd = &s->sdist[0];
             const int sbyp = s->p[P_SYN_DIST] < 0;
+            float tk = 1.0f, ti = 1.0f;                  /* Clip threshold (WT-2): out gain, in gain */
             int drv = s->p[P_SYN_DRIVE];
 #if WT_NODRUMS
             {   int nv = blk_nact[(b / WT_CTL) & 15];
@@ -1702,6 +1710,14 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             }
 #endif
             sdist_prep(sd, iabs16(s->p[P_SYN_DIST]), drv);
+#if WT_NODRUMS
+            {   /* Clip's threshold: the curve scaled down by it (in / t, then x t), so it starts clipping t lower and tops out t lower.
+                 * 0 dB skips this: the old path exactly. The gain is the Clipper's own 0.5 dB table, so float or not it is the same number. */
+                int th = s->p[P_DIST_THR];
+                th = th < -48 ? -48 : th > 0 ? 0 : th;
+                if (iabs16(s->p[P_SYN_DIST]) == WT_DIST_CLIP && th < 0) { tk = (float)clip_db[48 + th] * (1.0f / 65536.0f); ti = 65536.0f / (float)clip_db[48 + th]; }
+            }
+#endif
             {   /* Onset fade. The drive's small-signal gain (up to ~64x) turns a pad's slow attack into a step at full level: the click.
                  * After SDIST_HOLD samples of silence (below about -60 dB) the distortion fades out to the dry signal; when sound comes
                  * back it fades in again over SDIST_FADE samples. A playing sound never meets this: fade stays at 1, the old path exactly. */
@@ -1712,8 +1728,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             }
             for (i = 0; i < WT_CTL; i++) {
                 float xl = (float)accL[i] * (1.0f / 8192.0f), xr = (float)accR[i] * (1.0f / 8192.0f);
-                float l = sdist_one(sd, xl, sd->st[0]), r = sdist_one(sd, xr, sd->st[1]);
-                float f = sd->fade;
+                float l, r, f = sd->fade;
+                if (tk == 1.0f) { l = sdist_one(sd, xl, sd->st[0]); r = sdist_one(sd, xr, sd->st[1]); }
+                else { l = sdist_one(sd, xl * ti, sd->st[0]) * tk; r = sdist_one(sd, xr * ti, sd->st[1]) * tk; }
                 if (sbyp) { f -= 2.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; }   /* switched off: 10 ms */
                 else if (sd->quiet >= SDIST_HOLD) { if (f > 0.0f) { f -= 1.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; } }
                 else if (f < 1.0f) { f += 1.0f / SDIST_FADE; sd->fade = f = f > 1.0f ? 1.0f : f; }

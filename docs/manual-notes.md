@@ -4,6 +4,30 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Clipper
+- **What:** A clipper at the very end of the signal path (after the effects, EQ, master volume and the gain rider). It has five types:
+  - Soft: rounds off peaks above the threshold, never more than 6 dB over it.
+  - Hard: a flat cut at the threshold.
+  - Tube: uneven. The negative half bends earlier and flatter than the positive half.
+  - Fold: peaks past the threshold fold back down.
+  - Crush: a hard clip followed by coarse steps (16 levels across the range).
+- **Controls:**
+  - Type.
+  - Drive: 0 to +24 dB.
+  - Threshold: −24 to 0 dB.
+  - Mix: 0 to 100%.
+  - Output: −24 to +6 dB.
+  - The knobs move in 0.5 dB steps (1% for Mix).
+- **Where:**
+  - The Apple editor: the Clipper card on the FX page.
+  - The core and the WT-2 wasm: parameters CLIP_TYPE, CLIP_DRIVE, CLIP_THR, CLIP_MIX and CLIP_OUT.
+  - Not yet on the keyboard's own screens or in the web editor's panels.
+- **Limits:**
+  - The defaults are Soft, Drive 0, Threshold 0 dB, Mix 100% and Output 0 dB. This is exactly the old plain clamp at full scale, so patches saved before the Clipper sound the same.
+  - It uses five drum slots that WT-2 never plays (DR_SEQ, DR_DRIVE, DR_DLSEND, DR_ACCENT, DR_SOFT). Their values are stored with an offset, so the old stored values mean the defaults. The patch store stays at 206 parameters, with the same 18 user slots and the same SysEx.
+- **Landed:** 314da06, 2026-11-02.
+- **Branch:** `cursor/wt2j-clipper`, off `cursor/wt2j-seq-v2`. It has not been flashed.
+
 ### Factory presets (wt2j)
 - **What:** 13 factory sounds in slots F01–F13:
   - F01 init, F02 pad, F03 neuro-1, F04 neuro-2, F05 lead, F06 d-planet, F07 d-quantum

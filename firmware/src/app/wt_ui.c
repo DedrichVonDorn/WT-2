@@ -187,7 +187,7 @@ enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, 
 #define NID VP_END
 static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH"};
 static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1};
-static int pmin(int id) { return id < P_COUNT ? wt_param_desc[id].min : VP_MIN[id - P_COUNT]; }
+static int pmin(int id) { return id < P_COUNT ? wt_param_kmin(id) : VP_MIN[id - P_COUNT]; }   /* bypassable: the knob's range, not the stored negative one */
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
 static int ui_find(const char *n)
@@ -285,6 +285,7 @@ static const char *const E_DIR[4] = {"FORWARD", "REVERSE", "PING-PONG", "RANDOM"
 
 static const char *wui_enum(int id, int v)      /* the parameter's value as text, or 0 for a number */
 {
+    if (v < 0 && id >= 0 && id < P_COUNT && wt_param_byp(id)) return "BYPASSED";
     if (id == VP_RATE) return E_RATE[v & 3];
     if (id == VP_DIR) return E_DIR[v & 3];
     if (id == VP_WHAT) return E_WHAT[v > 4 ? 4 : v];
@@ -1192,6 +1193,7 @@ static void wui_knob(int k, int32_t d)
     step = span >= 200 ? span / 100 : 1;
     if (d > 1 || d < -1) d *= 2;
     v = ui_p[id] + (int)d * step;
+    if (id < P_COUNT && ui_p[id] < 0 && wt_param_byp(id)) v = -ui_p[id] + (int)d * step;   /* a bypassed effect: turning it switches it back on from its kept amount */
     if (v < pmin(id)) v = pmin(id);
     if (v > pmax(id)) v = pmax(id);
     if (id == P_OSC(0, O_WTPOS) || id == P_OSC(1, O_WTPOS)) {   /* WT POS stops on each stored frame (a clean saw, square ...) when the knob passes it */
@@ -1680,7 +1682,7 @@ static void p37_faders(void)
             continue;
         }
         if (!fdr_ok(id) || wui.fb_down) { wui.flast[s] = (uint8_t)raw; continue; }
-        cur = (ui_p[id] - pmin(id)) * 127 / (pmax(id) - pmin(id));
+        cur = ((ui_p[id] < 0 && wt_param_byp(id) ? -ui_p[id] : ui_p[id]) - pmin(id)) * 127 / (pmax(id) - pmin(id));
         if ((wui.fpend >> s) & 1u) {            /* after a bank change the fader does nothing until it reaches the value */
             if (raw - cur > 3 || cur - raw > 3) { wui.flast[s] = (uint8_t)raw; continue; }
             wui.fpend &= (uint8_t)~(1u << s);

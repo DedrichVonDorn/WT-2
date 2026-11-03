@@ -95,6 +95,18 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - Switching distortion on while a sound is playing also fades it in over 20 ms.
 - With distortion Off nothing changes: the sound is bit-identical. No params were added.
 
+### FX on/off switches (cursor/wt2j-rc1)
+
+- **Every FX card has a power switch (⏻)** at the right end of its header: Distortion, Chorus, Delay, Reverb, 3-Band EQ, Compressor, Widener and Clipper. Orange means on. A bypassed card shows a "Bypassed" tag and its controls dim, but they stay editable, so you can set up an effect before you turn it on.
+- **Turning a knob on a bypassed effect's amount turns it back on.** That applies to Drive mode/Bus, Chorus Mix, Delay Send, Reverb Send, Comp Amount, Hyper and Clip type, and it works the same on the hardware knobs (the screen shows BYPASSED for a bypassed value).
+- **No clicks:** switching an effect fades it in or out over about 10 ms. Delay and reverb tails ring out when you bypass them, because only the send is closed.
+- **EQ:** the EQ card has a master switch, and the Low, Mid and High bands each have their own switch. A bypassed band is drawn dashed grey on the curve and left out of it. Turning the master off keeps each band's state, so turning it back on gives you the same setup.
+- **Signal chain strip:** click a node to toggle that effect. Alt-click (Option on Mac) solos it, which bypasses all the others, and Alt-click again or Esc restores them. Solo is meant for listening only, so end it before you save.
+- **Keyboard:** focus a card (Tab) and press B to toggle it. On a focused EQ band, B toggles just that band.
+- **An effect at zero:** an effect whose amount is 0 (for example the init patch's Delay Send) shows as off. Its switch turns it on at a default amount (Delay or Reverb send 40, Chorus mix 400, Comp 70, Hyper 4, Distortion mode 6).
+- **In the patch:** a bypassed effect is saved as its amount with a minus sign, so the setting is kept. Older patches load unchanged, and with every effect on the sound is bit-identical to before.
+- **Master bus distortion** also gets the soft 20 ms onset from silence, like the synth distortion.
+
 ## Added to the manual
 
 ## Trig conditions: the full Elektron set (core, cursor/wt2j-trigcond)

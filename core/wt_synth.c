@@ -97,15 +97,15 @@ static void params_init(void)
                                                     "DL_WEAR", "DL_PING"};
         for (f = 0; f < FX_NPARAMS; f++) {
             const wt_fxp_t *q = fxbus_param(f);
-            pd(P_FX0 + f, fxn[f], 0, q->max, q->def);
+            pd(P_FX0 + f, fxn[f], (f == FX_DIST || f == FX_COMP) ? -(int)q->max : 0, q->max, q->def);   /* negative: bypassed */
         }
-        pd(P_FX_RVSEND, "RV_SEND", 0, 127, 0); pd(P_FX_DLSEND, "DL_SEND", 0, 127, 0); pd(P_BPM, "BPM", 40, 240, 120);
+        pd(P_FX_RVSEND, "RV_SEND", -127, 127, 0); pd(P_FX_DLSEND, "DL_SEND", -127, 127, 0); pd(P_BPM, "BPM", 40, 240, 120);
         pd(P_ACCENT, "ACCENT", 0, 1000, 600); pd(P_SLIDE, "SLIDE", 0, 1000, 300); pd(P_CPUMODE, "CPU_MODE", 0, 2, 1);
         pd(P_ARP_ON, "ARP_ON", 0, 1, 0); pd(P_ARP_MODE, "ARP_MODE", 0, AM_N - 1, 0); pd(P_ARP_RATE, "ARP_RATE", 0, 5, 3); pd(P_ARP_OCT, "ARP_OCT", 1, 4, 1);
         pd(P_ARP_GATE, "ARP_GATE", 5, 100, 60); pd(P_ARP_SWING, "ARP_SWING", 50, 75, 50); pd(P_ARP_LATCH, "ARP_LATCH", 0, 1, 0);
-        pd(P_EQ_ON, "EQ_ON", 0, 1, 1); pd(P_EQ_LOW, "EQ_LOW", -120, 120, 0); pd(P_EQ_LOWF, "EQ_LOWF", 40, 400, 120);
-        pd(P_EQ_MID, "EQ_MID", -120, 120, 0); pd(P_EQ_MIDF, "EQ_MIDF", 200, 8000, 1000); pd(P_EQ_Q, "EQ_Q", 3, 40, 10);
-        pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", 2000, 12000, 6000);
+        pd(P_EQ_ON, "EQ_ON", 0, 1, 1); pd(P_EQ_LOW, "EQ_LOW", -120, 120, 0); pd(P_EQ_LOWF, "EQ_LOWF", -400, 400, 120);
+        pd(P_EQ_MID, "EQ_MID", -120, 120, 0); pd(P_EQ_MIDF, "EQ_MIDF", -8000, 8000, 1000); pd(P_EQ_Q, "EQ_Q", 3, 40, 10);
+        pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", -12000, 12000, 6000);
 #if WT_NODRUMS
         pd(P_DR_KIT, "UNI_TOP", 0, 1, 0);
 #else
@@ -113,13 +113,13 @@ static void params_init(void)
 #endif
         pd(P_DR_LEVEL, WT_LFOSHAPES ? "CH_DEPTH" : "DR_LEVEL", 0, 1000, WT_LFOSHAPES ? 500 : 800); pd(P_CORE2, "CORE2", 0, 1, 1);
 #if WT_NODRUMS
-        pd(P_CLIP_TYPE, "CLIP_TYPE", 1, 5, 1); pd(P_CLIP_MIX, "CLIP_MIX", 155, 255, 255); pd(P_CLIP_OUT, "CLIP_OUT", -23, 37, 25);
+        pd(P_CLIP_TYPE, "CLIP_TYPE", -5, 5, 1); pd(P_CLIP_MIX, "CLIP_MIX", 155, 255, 255); pd(P_CLIP_OUT, "CLIP_OUT", -23, 37, 25);
 #else
         pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25);
 #endif
-        pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
+        pd(P_SYN_DIST, "SYN_DIST", -7, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
 #if WT_NODRUMS
-        pd(P_DR_DIST, "HYPER", 0, 7, 0);
+        pd(P_DR_DIST, "HYPER", -7, 7, 0);
 #else
         pd(P_DR_DIST, "DR_DIST", 0, 7, 0);
 #endif
@@ -131,7 +131,7 @@ static void params_init(void)
         pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127);
 #endif
         pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
-        pd(P_SC_AMT, WT_LFOSHAPES ? "CH_MIX" : "SC_AMT", 0, 1000, 0); pd(P_SC_REL, WT_LFOSHAPES ? "CH_RATE" : "SC_REL", 0, 1000, WT_LFOSHAPES ? 350 : 450);
+        pd(P_SC_AMT, WT_LFOSHAPES ? "CH_MIX" : "SC_AMT", WT_LFOSHAPES ? -1000 : 0, 1000, 0); pd(P_SC_REL, WT_LFOSHAPES ? "CH_RATE" : "SC_REL", 0, 1000, WT_LFOSHAPES ? 350 : 450);
         pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
         pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
         pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
@@ -407,19 +407,72 @@ static void fx_reset(wt_synth_t *s)
 #define FX_IN 4.0f
 #define FX_OUT 0.25f
 
+int wt_param_byp(int id)
+{
+    return id == P_FX0 + FX_DIST || id == P_FX0 + FX_COMP || id == P_FX_RVSEND || id == P_FX_DLSEND || id == P_SYN_DIST ||
+           id == P_EQ_LOWF || id == P_EQ_MIDF || id == P_EQ_HIGHF
+#if WT_NODRUMS
+           || id == P_CLIP_TYPE || id == P_DR_DIST
+#endif
+#if WT_LFOSHAPES
+           || id == P_CH_MIX
+#endif
+        ;
+}
+int wt_param_kmin(int id)
+{
+    if (id < 0 || id >= P_COUNT) return 0;
+    if (!wt_param_byp(id)) return wt_param_desc[id].min;
+    if (id == P_EQ_LOWF) return 40;
+    if (id == P_EQ_MIDF) return 200;
+    if (id == P_EQ_HIGHF) return 2000;
+#if WT_NODRUMS
+    if (id == P_CLIP_TYPE) return 1;
+#endif
+    return 0;
+}
+
+/* WT-2 bypass. A negative value is the effect switched off with its amount kept (|v|); 0 and up is the old meaning.
+ * byp_ramp moves the effect's gain toward on / off over 10 ms: 1 = fully on (the old code exactly), 0 = fully off (skipped),
+ * 2 = fading, gb holds the block's gains. A gain of -1 (not yet known) snaps, so a patch that loads bypassed never fades. */
+enum { BY_CH, BY_HY, BY_RV, BY_DL, BY_EQ, BY_EQB, BY_CLIP = BY_EQB + 3, BY_N };
+typedef char by_fits[BY_N <= (int)(sizeof ((wt_synth_t *)0)->byp / sizeof(float)) ? 1 : -1];
+static int byp_ramp(float *gp, int on, float *gb)
+{
+    float g = *gp, t = on ? 1.0f : 0.0f;
+    int i;
+    if (g < 0.0f) g = t;
+    if (g == t) { *gp = g; return on; }
+    for (i = 0; i < WT_CTL; i++) {
+        g += on ? 1.0f / 441.0f : -1.0f / 441.0f;
+        g = g > 1.0f ? 1.0f : g < 0.0f ? 0.0f : g;
+        gb[i] = g;
+    }
+    *gp = g;
+    return 2;
+}
+static void byp_mix(int32_t *acc, const int32_t *dry, const float *gb)
+{
+    int i;
+    for (i = 0; i < WT_CTL; i++) acc[i] = dry[i] + (int32_t)((float)(acc[i] - dry[i]) * gb[i]);
+}
+static inline int iabs16(int v) { return v < 0 ? -v : v; }
+
 /* smono: the synth alone, mono, in the effects' units, when the drums are in the mix too (the synth's sends must not carry the drums); null = the mix itself */
 static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *drev, const float *ddly, const float *smono)
 {
     const int16_t *P = s->p;
-    int rsv = P[P_FX_RVSEND], dsv = P[P_FX_DLSEND];
+    int rsv = iabs16(P[P_FX_RVSEND]), dsv = iabs16(P[P_FX_DLSEND]);
     int on;
-    float dl[WT_CTL], dr[WT_CTL], rv[WT_CTL], dy[WT_CTL], ol[WT_CTL], orr[WT_CTL], rs, ds;
-    int i;
+    float dl[WT_CTL], dr[WT_CTL], rv[WT_CTL], dy[WT_CTL], ol[WT_CTL], orr[WT_CTL], rs, ds, grv[WT_CTL], gdl[WT_CTL];
+    int i, rr = byp_ramp(&s->byp[BY_RV], P[P_FX_RVSEND] >= 0, grv), dr2 = byp_ramp(&s->byp[BY_DL], P[P_FX_DLSEND] >= 0, gdl);
 #if WT_NODRUMS
     rsv = clampi(rsv + s->hold_gd[4], 0, 127);
     dsv = clampi(dsv + s->hold_gd[3], 0, 127);
 #endif
-    on = P[P_FX0 + FX_DIST] || P[P_FX0 + FX_COMP] || rsv || dsv || drev;
+    if (!rr) rsv = 0;                    /* a bypassed send: nothing new goes in, the tail rings out */
+    if (!dr2) dsv = 0;
+    on = P[P_FX0 + FX_DIST] > 0 || P[P_FX0 + FX_COMP] > 0 || rsv || dsv || drev || fxbus_busy(&s->fx);
     if (!on && s->fx.rv_quiet >= FX_RV_QUIET_LEN && s->fx.dl_quiet >= s->fx.dlen) { s->fx_ran = 0; return; }
     rs = (float)rsv * (1.0f / 127.0f);
     ds = (float)dsv * (1.0f / 127.0f);
@@ -428,8 +481,8 @@ static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *d
         dl[i] = (float)accL[i] * (FX_IN / 32768.0f);
         dr[i] = (float)accR[i] * (FX_IN / 32768.0f);
         m = smono ? smono[i] : (dl[i] + dr[i]) * 0.5f;
-        rv[i] = m * rs;
-        dy[i] = m * ds;
+        rv[i] = rr == 2 ? m * rs * grv[i] : m * rs;
+        dy[i] = dr2 == 2 ? m * ds * gdl[i] : m * ds;
         if (drev) { rv[i] += drev[i]; dy[i] += ddly[i]; }
     }
     fxbus_process_st(&s->fx, dl, dr, rv, dy, ol, orr, WT_CTL);
@@ -455,7 +508,7 @@ static void eq_coefs(wt_eq_t *e, const int16_t *P)
         float A, w0, cs, sn, al, sa, a0;
         eq_coef_t *c = &e->c[b];
         db = (float)P[gi] * 0.1f;
-        f = (float)P[fi];
+        f = (float)iabs16(P[fi]);                                  /* negative: the band bypassed, its frequency kept */
         if (f > 20000.0f) f = 20000.0f;
         if (b == 1) q = (float)P[P_EQ_Q] * 0.1f;
         A = fm_db2lin(db * 0.5f);
@@ -493,22 +546,30 @@ static void eq_block(wt_synth_t *s, int32_t *accL, int32_t *accR)
     const int16_t *P = s->p;
     wt_eq_t *e = &s->eq;
     int16_t key[8] = {P[P_EQ_LOW], P[P_EQ_LOWF], P[P_EQ_MID], P[P_EQ_MIDF], P[P_EQ_Q], P[P_EQ_HIGH], P[P_EQ_HIGHF], 0};
+    float gm[WT_CTL], gbd[3][WT_CTL];
     int i, b, ch, flat = !P[P_EQ_ON] || (!P[P_EQ_LOW] && !P[P_EQ_MID] && !P[P_EQ_HIGH]);
-    if (flat) { e->on = 0; return; }
+    int mr = byp_ramp(&s->byp[BY_EQ], !flat, gm), br[3], all = 1;
+    /* WT-2 bypass: EQ_ON fades the whole EQ over 10 ms; a negative band frequency fades that band out (the others keep
+     * playing). Every band on and EQ_ON steady: the old cascade exactly. */
+    for (b = 0; b < 3; b++) { br[b] = byp_ramp(&s->byp[BY_EQB + b], P[b == 0 ? P_EQ_LOWF : b == 1 ? P_EQ_MIDF : P_EQ_HIGHF] >= 0, gbd[b]); if (br[b] != 1) all = 0; }
+    if (!mr) { e->on = 0; return; }
+    if (mr == 2) all = 0;
     for (i = 0; i < 7; i++)
         if (key[i] != e->key[i] || !e->on) { eq_coefs(e, P); for (b = 0; b < 8; b++) e->key[b] = key[b]; break; }
     if (!e->on) { for (ch = 0; ch < 2; ch++) for (b = 0; b < 3; b++) e->z[ch][b][0] = e->z[ch][b][1] = 0.0f; e->on = 1; }
     for (ch = 0; ch < 2; ch++) {
         int32_t *acc = ch ? accR : accL;
         for (i = 0; i < WT_CTL; i++) {
-            float x = (float)acc[i];
+            float x = (float)acc[i], x0 = x;
             for (b = 0; b < 3; b++) {
                 const eq_coef_t *c = &e->c[b];
                 float *z = e->z[ch][b], y = c->b0 * x + z[0];
                 z[0] = fm_flush(c->b1 * x - c->a1 * y + z[1]);
                 z[1] = fm_flush(c->b2 * x - c->a2 * y);
+                if (!all && br[b] != 1) y = br[b] ? x + (y - x) * gbd[b][i] : x;   /* the filter keeps running, so it comes back clean */
                 x = y;
             }
+            if (mr == 2) x = x0 + (x - x0) * gm[i];
             acc[i] = (int32_t)(x > 1.0e8f ? 1.0e8f : x < -1.0e8f ? -1.0e8f : x);
         }
     }
@@ -547,6 +608,7 @@ void wt_synth_init(wt_synth_t *s)
 #endif
     params_init();
     memset(s, 0, sizeof *s);
+    { int k; for (k = 0; k < 10; k++) s->byp[k] = -1.0f; }
     s->rng = 0x12345679u;
     s->lane_budget = WT_NVOICES * 2 * WT_MAXUNI;
     s->mix_syn_g = 1.0f;
@@ -951,7 +1013,7 @@ static const int32_t clip_db[97] = {   /* Q16 gain for -24..+24 dB in 0.5 dB ste
 typedef struct { int type, on; int32_t gd, thr, mixq, go; } clip_cfg_t;
 static int clip_cfg(const int16_t *p, clip_cfg_t *c)
 {
-    int t = p[P_CLIP_TYPE] - WT_CLIP_TYPE0, d = p[P_CLIP_DRIVE] - WT_CLIP_DRIVE0, th = p[P_CLIP_THR] - WT_CLIP_THR0;
+    int t = iabs16(p[P_CLIP_TYPE]) - WT_CLIP_TYPE0,   /* negative: bypassed (wt_synth_render), the type kept */ d = p[P_CLIP_DRIVE] - WT_CLIP_DRIVE0, th = p[P_CLIP_THR] - WT_CLIP_THR0;
     int m = p[P_CLIP_MIX] - WT_CLIP_MIX0, o = p[P_CLIP_OUT] - WT_CLIP_OUT0;
     c->type = t < 0 || t >= WT_CLIP_NTYPES ? 0 : t;
     d = clampi(d, 0, 48); th = clampi(th, -48, 0); m = clampi(m, 0, 100); o = clampi(o, -48, 12);
@@ -1559,13 +1621,17 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif /* sidechain: not in WT-2 (no drums, and these parameters are the chorus) */
 #if WT_LFOSHAPES
         {   /* the chorus: a delay of about 6 ms swept by a triangle, the right side a quarter cycle behind, mixed in */
-            int32_t mix, dep = s->p[P_CH_DEPTH];
+            int32_t mix, dep = s->p[P_CH_DEPTH], dryL[WT_CTL], dryR[WT_CTL];
             int ch_wrote = 0;
+            float gch[WT_CTL];
+            int chr = byp_ramp(&s->byp[BY_CH], s->p[P_CH_MIX] >= 0, gch);     /* negative CH_MIX: bypassed */
 #if WT_NODRUMS
-            mix = clampi((int32_t)s->p[P_CH_MIX] + s->hold_gd[2], 0, 1000);
+            mix = clampi((int32_t)iabs16(s->p[P_CH_MIX]) + s->hold_gd[2], 0, 1000);
 #else
-            mix = s->p[P_CH_MIX];
+            mix = iabs16(s->p[P_CH_MIX]);
 #endif
+            if (!chr) mix = 0;
+            if (mix && chr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
             if (mix) {
                 uint32_t inc = 9739u + (uint32_t)s->p[P_CH_RATE] * 380u;          /* 0.1 .. 4 Hz */
                 ch_wrote = 1;
@@ -1587,11 +1653,15 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     }
                     s->ch_w = (uint16_t)((s->ch_w + 1) & 511);
                 }
+                if (chr == 2) { byp_mix(accL, dryL, gch); byp_mix(accR, dryR, gch); }
             }
 #if WT_NODRUMS
             /* HYPER: a short cross-mix through the chorus lines. Cheaper than another unison stack. */
-            if (s->p[P_DR_DIST]) {
-                int32_t hm = (int32_t)s->p[P_DR_DIST] * 1000 / 7;
+            float ghy[WT_CTL];
+            int hyr = byp_ramp(&s->byp[BY_HY], s->p[P_DR_DIST] >= 0, ghy);     /* negative HYPER: bypassed */
+            if (s->p[P_DR_DIST] && hyr) {
+                int32_t hm = (int32_t)iabs16(s->p[P_DR_DIST]) * 1000 / 7;
+                if (hyr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
                 int w = ch_wrote ? (int)((s->ch_w - (uint16_t)WT_CTL) & 511) : (int)s->ch_w;
                 for (i = 0; i < WT_CTL; i++) {
                     int32_t xL = accL[i], xR = accR[i];
@@ -1611,6 +1681,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     w = (w + 1) & 511;
                 }
                 if (!ch_wrote) s->ch_w = (uint16_t)w;
+                if (hyr == 2) { byp_mix(accL, dryL, ghy); byp_mix(accR, dryR, ghy); }
             }
 #else
             (void)ch_wrote;
@@ -1621,15 +1692,16 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             int32_t lv = s->p[P_SYN_LEVEL];
             for (i = 0; i < WT_CTL; i++) { accL[i] = (int32_t)(((int64_t)accL[i] * lv) / 1000); accR[i] = (int32_t)(((int64_t)accR[i] * lv) / 1000); }
         }
-        if (s->p[P_SYN_DIST]) {                                  /* the synth's own distortion, before the drums join */
+        if (s->p[P_SYN_DIST] > 0 || (s->p[P_SYN_DIST] < 0 && s->sdist[0].fade > 0.0f)) {   /* the synth's own distortion, before the drums join; negative = bypassed, fading out */
             wt_sdist_t *sd = &s->sdist[0];
+            const int sbyp = s->p[P_SYN_DIST] < 0;
             int drv = s->p[P_SYN_DRIVE];
 #if WT_NODRUMS
             {   int nv = blk_nact[(b / WT_CTL) & 15];
                 if (nv > 1) drv = (int)(((int64_t)drv * wt2_vc_q15(nv)) >> 15);   /* less drive as the chord gets bigger */
             }
 #endif
-            sdist_prep(sd, s->p[P_SYN_DIST], drv);
+            sdist_prep(sd, iabs16(s->p[P_SYN_DIST]), drv);
             {   /* Onset fade. The drive's small-signal gain (up to ~64x) turns a pad's slow attack into a step at full level: the click.
                  * After SDIST_HOLD samples of silence (below about -60 dB) the distortion fades out to the dry signal; when sound comes
                  * back it fades in again over SDIST_FADE samples. A playing sound never meets this: fade stays at 1, the old path exactly. */
@@ -1642,7 +1714,8 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 float xl = (float)accL[i] * (1.0f / 8192.0f), xr = (float)accR[i] * (1.0f / 8192.0f);
                 float l = sdist_one(sd, xl, sd->st[0]), r = sdist_one(sd, xr, sd->st[1]);
                 float f = sd->fade;
-                if (sd->quiet >= SDIST_HOLD) { if (f > 0.0f) { f -= 1.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; } }
+                if (sbyp) { f -= 2.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; }   /* switched off: 10 ms */
+                else if (sd->quiet >= SDIST_HOLD) { if (f > 0.0f) { f -= 1.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; } }
                 else if (f < 1.0f) { f += 1.0f / SDIST_FADE; sd->fade = f = f > 1.0f ? 1.0f : f; }
                 if (f < 1.0f) { l = xl + (l - xl) * f; r = xr + (r - xr) * f; }
                 l *= 8192.0f; r *= 8192.0f;
@@ -1678,7 +1751,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         eq_block(s, accL, accR);
 #if WT_NODRUMS
-        {   int32_t mg = g; clip_cfg_t cc; int con = clip_cfg(s->p, &cc);
+        {   int32_t mg = g; clip_cfg_t cc; int con = clip_cfg(s->p, &cc); float gcl[WT_CTL];
+            int cr = byp_ramp(&s->byp[BY_CLIP], s->p[P_CLIP_TYPE] >= 0, gcl);
+            if (!cr) con = 0;
             if (s->hold_gd[5]) {
                 int32_t mv = clampi((int)s->p[P_MASTER] + s->hold_gd[5], 0, 1000);
                 mg = (int32_t)(((int64_t)mv * mv / 1000) * 32768 / 1000);
@@ -1688,7 +1763,11 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 L = (int32_t)(((int64_t)L * mg) >> 15);
                 R = (int32_t)(((int64_t)R * mg) >> 15);
                 wt2_ride(s, &L, &R);
-                if (con) { L = clip_one(&cc, L); R = clip_one(&cc, R); }
+                if (con) {
+                    if (cr == 1) { L = clip_one(&cc, L); R = clip_one(&cc, R); }
+                    else { int32_t cl = clip_one(&cc, L), crr = clip_one(&cc, R);
+                        L += (int32_t)((float)(cl - L) * gcl[i]); R += (int32_t)((float)(crr - R) * gcl[i]); }
+                }
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;
                 out[2 * (b + i)] = (int16_t)L;

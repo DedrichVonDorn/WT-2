@@ -197,6 +197,10 @@ void wt_lfoshape_table(const wt_lfoshape_t *sh, int16_t out[WT_LTAB]);
 typedef struct { const char *name; int16_t min, max, def; } wt_param_desc_t;
 extern wt_param_desc_t wt_param_desc[P_COUNT];
 int wt_param_find(const char *name);           /* case-insensitive; -1 if unknown */
+/* WT-2 bypass: these parameters keep their amount when switched off, stored negative. wt_param_byp says whether id is one;
+ * wt_param_kmin is the lowest value a knob or fader gives it (desc min is -max, the bypassed range). */
+int wt_param_byp(int id);
+int wt_param_kmin(int id);
 
 /* ---- synth ---- */
 typedef struct { uint8_t st; int32_t lvl; uint32_t cnt; } wt_env_t;
@@ -412,6 +416,7 @@ typedef struct {
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
     int32_t nact;                             /* voices sounding in this block */
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
+    float byp[10];                              /* WT-2 bypass fades (BY_*), -1 = not yet known */
     int fx_ran;                                /* the effects ran in the last block (they idle when off and silent) */
     int32_t cpu_samples;                       /* voice-samples rendered (for benchmarks) */
 #if WT_NODRUMS

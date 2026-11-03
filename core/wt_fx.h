@@ -85,6 +85,10 @@ struct fxbus {
     float comp_env_db, comp_det, c_thr, c_slope, c_makeup, c_drel, c_atk, c_rel;
     uint8_t pots[FX_NPARAMS];
     int active;                       /* WT-1: set by the synth while the effects run */
+    /* WT-2 bypass (modified from X0X / 9W9): a negative FX_DIST / FX_COMP is that stage switched off, its amount kept.
+     * gd / gc fade the stage in and out (-1 = not yet known: snaps); dq counts silence for the distortion's onset fade */
+    float gd, gc;
+    int32_t byd, byc, dq;
 };
 typedef struct fxbus fxbus_t;
 
@@ -110,3 +114,4 @@ int fxbus_nparams(void);
 const wt_fxp_t *fxbus_param(int i);
 void fxbus_set(fxbus_t *f, int i, int value);
 int fxbus_get(const fxbus_t *f, int i);
+int fxbus_busy(const fxbus_t *f);   /* a bypassed stage still fading out */

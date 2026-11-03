@@ -129,6 +129,8 @@ const wt_fxp_t *fxbus_param(int i)
     return i >= 0 && i < FX_NPARAMS ? &fx_p[i].ui : 0;
 }
 
+int fxbus_busy(const fxbus_t *f) { return (f->byd && f->gd > 0.0f) || (f->byc && f->gc > 0.0f); }
+
 int fxbus_get(const fxbus_t *f, int i)
 {
     return i >= 0 && i < FX_NPARAMS ? f->pots[i] : 0;
@@ -186,6 +188,9 @@ void fxbus_set(fxbus_t *f, int i, int value)
     if (i < 0 || i >= FX_NPARAMS)
         return;
     const fx_pspec_t *s = &fx_p[i];
+    if (i == FX_DIST) f->byd = value < 0;
+    if (i == FX_COMP) f->byc = value < 0;
+    if ((i == FX_DIST || i == FX_COMP) && value < 0) value = -value;   /* bypassed: the amount stays */
     if (value < 0) value = 0;
     if (value > s->ui.max) value = s->ui.max;
     f->pots[i] = (uint8_t)value;
@@ -224,6 +229,7 @@ void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len)
 #endif
     f->dbuf = dly_buf;
     f->dlen = dly_len;
+    f->gd = f->gc = -1.0f;
 
     f->rv_decay = 0.62f; f->rv_tone = 0.45f; f->rv_level = 0.8f;
     d9_biquad_set(&f->rv_hp, D9_HP, 150.0f, 0.7071f);
@@ -642,13 +648,46 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
     fx_reverb(f, rev, out_l, out_r, n);
     fx_delay(f, dly, out_l, out_r, n);
     if (f->dist_mode >= 1) {
+        /* WT-2 (modified from X0X / 9W9): bypass and onset fade. The drive's small-signal gain turns a slow attack out of
+         * silence into a step (the same click as the synth's own distortion), so after FX_DQ_HOLD samples below about -60 dB
+         * the stage fades to the dry signal and fades back in when sound returns. Bypassed (negative FX_DIST) it fades out
+         * over 10 ms. Playing and on, gd stays 1: the old loop exactly. */
         const float k = f->drive;
+        float pk = 0.0f, g = f->gd;
+        int tgt;
         for (int i = 0; i < n; ++i) {
-            out_l[i] = d9_shape(&f->shape, out_l[i] * k, f->crush_st) * 0.7f;
-            out_r[i] = d9_shape(&f->shape, out_r[i] * k, f->crush_str) * 0.7f;
+            const float a = fm_fabsf(out_l[i]), b = fm_fabsf(out_r[i]);
+            if (a > pk) pk = a;
+            if (b > pk) pk = b;
         }
-    }
-    if (f->comp > 0.001f) {
+        if (pk >= 0.001f) f->dq = 0;
+        else if (f->dq < 2205) f->dq += n;
+        tgt = !f->byd && f->dq < 2205;
+        if (g < 0.0f) g = tgt ? 1.0f : 0.0f;
+        if (g == 1.0f && tgt) {
+            for (int i = 0; i < n; ++i) {
+                out_l[i] = d9_shape(&f->shape, out_l[i] * k, f->crush_st) * 0.7f;
+                out_r[i] = d9_shape(&f->shape, out_r[i] * k, f->crush_str) * 0.7f;
+            }
+        } else if (g > 0.0f || tgt) {
+            const float st = f->byd ? 1.0f / 441.0f : 1.0f / 882.0f;
+            for (int i = 0; i < n; ++i) {
+                const float xl = out_l[i], xr = out_r[i];
+                const float yl = d9_shape(&f->shape, xl * k, f->crush_st) * 0.7f;
+                const float yr = d9_shape(&f->shape, xr * k, f->crush_str) * 0.7f;
+                g += tgt ? st : -st;
+                g = g > 1.0f ? 1.0f : g < 0.0f ? 0.0f : g;
+                out_l[i] = xl + (yl - xl) * g;
+                out_r[i] = xr + (yr - xr) * g;
+            }
+        }
+        f->gd = g;
+    } else
+        f->gd = 0.0f, f->dq = 0;          /* switched on later: fades in */
+    if (f->comp > 0.001f && !(f->byc && f->gc == 0.0f)) {
+        float gc = f->gc;
+        const int ctg = !f->byc;
+        if (gc < 0.0f) gc = ctg ? 1.0f : 0.0f;
         const float thr = f->c_thr, slope = f->c_slope, makeup = f->c_makeup;
         const float drel = f->c_drel, atk = f->c_atk, rel = f->c_rel;
         float det = f->comp_det, env = f->comp_env_db;
@@ -666,13 +705,22 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
                 gr = -(t * t) * (1.0f / 12.0f) * slope;
             }
             env = gr + (env - gr) * (gr < env ? atk : rel);
-            const float g = fm_db2lin(env + makeup);
+            float g = fm_db2lin(env + makeup);
+            if (gc != 1.0f || !ctg) {                           /* WT-2 bypass: the gain moves to 1 over 10 ms */
+                gc += ctg ? 1.0f / 441.0f : -1.0f / 441.0f;
+                gc = gc > 1.0f ? 1.0f : gc < 0.0f ? 0.0f : gc;
+                g = 1.0f + (g - 1.0f) * gc;
+            }
             out_l[i] *= g;
             out_r[i] *= g;
         }
         f->comp_det = det;
         f->comp_env_db = env;
-    }
+        f->gc = gc;
+    } else if (!f->byc || f->comp <= 0.001f)
+        f->gc = -1.0f;                   /* not bypassed: as before */
+    else
+        f->gc = 0.0f;
     const float vol = f->volume;
     for (int i = 0; i < n; ++i) {
         out_l[i] *= vol;

@@ -107,7 +107,7 @@ Page buttons: press once for the button's first page, press again for the next p
 |---|---|---|---|
 | **SEL** | OSC A | A WARP, A TABLE, A TUNE | SEL is "oscillator A". It is not a mode. |
 | **EDIT** | OSC B | B WARP, B TABLE, B TUNE | |
-| **HOME** | FILTER | FILTER 2, SUB, SUB 2, NOISE, NOISE 2 | The sound's tone section. |
+| **HOME** | FILTER | FILTER 2, FLT ROUTE, SUB, SUB 2, NOISE, NOISE 2 | The sound's tone section. |
 | **ENV** | AMP ENV | AMP ENV 2, ENV 2, ENV 3, ENV 2 GOES TO, ENV 3 GOES TO | On STEPS with a step held: toggles accent on that step. |
 | **LFO** | LFO 1 | LFO 1 GOES TO, LFO 2, LFO 2 GOES TO, SHAPE DRAW, SHAPE CURVE | **Double tap** (two presses within about a third of a second): the MOD pages (MOD 1). On a MOD page a single press steps MOD 1 to MOD 8 and round again; a double tap there returns to LFO 1. The LFO pages and the MOD pages are two separate rings. On STEPS with a step held: toggles slide on that step. |
 | **FX** | SYNTH FX | CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2 | |
@@ -152,7 +152,7 @@ Hold a page button: a list of its shortcut pages appears after a moment and the 
 |---|---|---|---|---|---|---|---|---|---|
 | **SEL** | OSC A | A WARP | A TABLE | A TUNE | | | | | |
 | **EDIT** | OSC B | B WARP | B TABLE | B TUNE | | | | | |
-| **HOME** | FILTER | FILTER 2 | SUB | SUB 2 | NOISE | NOISE 2 | | | |
+| **HOME** | FILTER | FILTER 2 | FLT ROUTE | SUB | SUB 2 | NOISE | NOISE 2 | | |
 | **ENV** | AMP ENV | ENV 2 | ENV 3 | ENV 2 GOES TO | | | | | |
 | **LFO** | LFO 1 | LFO 1 GOES TO | LFO 2 | LFO 2 GOES TO | SHAPE DRAW | SHAPE CURVE | MOD 1 | MOD 2 | MOD 3 |
 | **FX** | SYNTH FX | CHORUS | COMPRESS | DELAY | REVERB | EQ | | | |
@@ -181,6 +181,7 @@ Each row is a page, the button that reaches it and what K1 to K4 control. "(spec
 | A TUNE | SEL | OCTAVE | SEMITONE | FINE | PAN |
 | FILTER | HOME | TYPE | CUTOFF | RESONANCE | DRIVE |
 | FILTER 2 | HOME | KEY TRACK | MIX |  |  |
+| FLT ROUTE | HOME | OSC A | OSC B | SUB | NOISE |
 | OSC B | EDIT | OSC B | WT POS | UNISON | LEVEL |
 | B WARP | EDIT | WARP | AMOUNT | FM FROM A | PD FROM A |
 | B TABLE | EDIT | TABLE | MORPH TO | MORPH | DETUNE |
@@ -224,7 +225,7 @@ Each row is a page, the button that reaches it and what K1 to K4 control. "(spec
 | DELAY 2 | FX | TONE | RETURN | HI-PASS | TYPE |
 | TAPE | FX | WEAR | PING-PONG |  |  |
 | REVERB | FX | SYNTH SEND | DECAY | TONE | RETURN |
-| REVERB 2 | FX | HI-PASS |  |  |  |
+| REVERB 2 | FX | SPACE | HI-PASS |  |  |
 | EQ | FX | LOW | MID | HIGH | EQ |
 | EQ 2 | FX | LOW FREQ | MID FREQ | MID Q | HIGH FREQ |
 | ARP | ARP | ARP | MODE | RATE | OCTAVES |
@@ -250,7 +251,7 @@ Oscillator pages show that oscillator's waveform at its current wavetable positi
 
 ### 5.3 Filter, sub, noise (HOME)
 
-- **FILTER**: TYPE (OFF, LP12, LP24, HP12, BP12, NOTCH, **VOWEL**), CUTOFF, RESONANCE, DRIVE. The default patch has the filter OFF: choose a type to hear it. **FILTER 2**: KEY TRACK, MIX (dry / filtered).
+- **FILTER**: TYPE (OFF, LP12, LP24, HP12, BP12, NOTCH, **VOWEL**), CUTOFF, RESONANCE, DRIVE. The default patch has the filter OFF: choose a type to hear it. **FILTER 2**: KEY TRACK, MIX (dry / filtered). **FLT ROUTE**: one dial per source (OSC A, OSC B, SUB, NOISE), each showing `FLT ON` or `FLT OFF`. A source set to FLT OFF skips the filter and goes straight to the amp envelope and the effects, so you can, for example, keep a sub clean under a heavily filtered pad, or run noise unfiltered for a breath layer. All four are FLT ON by default (old patches sound the same). The noise sample layer follows NOISE. These switches are the patch's existing A_FLT, B_FLT, SUB_FLT and NOI_FLT parameters (the WT-2 editor's "Through filter" switches); only their device page is new. Both paths share the one filter; the bypass costs no extra CPU.
 - **SUB**: ON, WAVE (SINE, TRIANGLE, SQUARE, PULSE), PULSE W, LEVEL. **SUB 2**: OCTAVE, COARSE, PAN.
 - **NOISE**: ON, COLOUR (WHITE, PINK, BROWN, GEIGER, OFF), LEVEL, STEREO. **NOISE 2**: FILTER, PAN, SAMPLE (CRACKLE, AIR, RUMBLE), SMP LEVEL.
 
@@ -281,7 +282,27 @@ STEPS (16 steps per bar page, pattern chooser on the black keys), PATTERN (lengt
 - **SYNTH FX**: DISTORT (OFF, DIODE, CLIP, SAT, BFZ, PDIST, FOLD, CRUSH), DRIVE, DELAY SEND, REVERB SEND. On a chord the drive eases off as more notes sound, so a stack does not distort as hard as one note.
 - **CHORUS**: MIX, RATE (0.1 to 4.0 Hz), DEPTH, **HYPER** (section 7.2).
 - **COMPRESS**: AMOUNT, the one-knob glue compressor that was already in the effects (0 is bypass). It had no page after MASTER FX was removed. Patches that already stored a non-zero FX_COMP were already compressing.
-- **DELAY** (SYNTH SEND, TIME, FEEDBACK, TEMPO), **DELAY 2** (TONE, RETURN, HI-PASS, TYPE digital / tape), **TAPE** (WEAR, PING-PONG), **REVERB** (SYNTH SEND, DECAY, TONE, RETURN), **REVERB 2** (HI-PASS), **EQ** (LOW, MID, HIGH gains, EQ on), **EQ 2** (LOW FREQ, MID FREQ, MID Q, HIGH FREQ).
+- **DELAY** (SYNTH SEND, TIME, FEEDBACK, TEMPO), **DELAY 2** (TONE, RETURN, HI-PASS, TYPE digital / tape), **TAPE** (WEAR, PING-PONG), **REVERB** (SYNTH SEND, DECAY, TONE, RETURN), **REVERB 2** (SPACE, HI-PASS), **EQ** (LOW, MID, HIGH gains, EQ on), **EQ 2** (LOW FREQ, MID FREQ, MID Q, HIGH FREQ).
+
+#### Reverb spaces (REVERB 2, SPACE dial)
+
+SPACE picks the room the reverb models, from smallest to largest. CLASSIC (the default) is the WT-1 reverb, bit for bit, so existing patches are unchanged. Every other space sets its own room size (delay-line taps), decay time, pre-delay, diffusion, stereo width and damping. DECAY still works on top: at its default the space has the time below, and the knob scales it by about x0.2 to x3. TONE and HI-PASS work as before. With DECAY turned up, CATHEDRAL rings for well over 15 s.
+
+| SPACE | Decay (RT60 measured on a pluck, DECAY at default) | Pre-delay | Character |
+|---|---|---|---|
+| CLASSIC | as WT-1 (about 0.4 s) | 0 | the original, tight reverb |
+| BATHROOM | 0.5 s | 0 | tiled, short, bright, narrow |
+| SMALL ROOM | 0.6 s | 1.5 ms | |
+| ROOM | 0.9 s | 3 ms | |
+| STUDIO | 0.7 s | 2 ms | treated live room, dark |
+| CHAMBER | 1.4 s | 6 ms | |
+| PLATE | 2.9 s | 0 | dense and bright |
+| HALL | 2.6 s | 12 ms | wide |
+| LARGE HALL | 3.6 s | 16 ms | wider |
+| CHURCH | 4.9 s | 20 ms | very wide, long |
+| CATHEDRAL | 7.2 s | 23 ms | the widest and longest |
+
+The larger spaces get longer pre-delay, denser diffusion and a wider stereo image. Long spaces wash over fast passages; pull DECAY or the REVERB SEND down if a part gets muddy. The space shares the reverb's existing delay lines; a short pre-delay line (2 KB) was added.
 
 Signal order: voices, a level trim of about 1/sqrt(sounding notes), 6 dB of headroom, chorus and HYPER, the synth level, synth distortion, then delay / reverb / compressor and the EQ, then the 6 dB back and the gain rider (section 7.5).
 
@@ -479,8 +500,10 @@ Patch files are JSON (`wt2-patch`; the editor also opens `wt1-patch` files and i
 | UNI_TOP | 0 off, 1 top note only (WT-1's DR_KIT slot; a stored 1 was the 808 kit) | 0 | UNISON K1 |
 | HYPER | 0 off, 1 to 7 width (WT-1's DR_DIST slot; a stored non-zero was a drum-distortion type) | 0 | CHORUS K4 |
 | FX_COMP | 0 to 127, 0 is bypass (already in the effects; now on the COMPRESS page) | 0 | COMPRESS K1 |
+| RV_SPACE | 0 CLASSIC, 1 BATHROOM, 2 SMALL ROOM, 3 ROOM, 4 STUDIO, 5 CHAMBER, 6 PLATE, 7 HALL, 8 LARGE HALL, 9 CHURCH, 10 CATHEDRAL (WT-1's DR_RVSEND slot; a stored value outside 0 to 10, such as WT-1's 127, plays as CLASSIC) | 0 | REVERB 2 K1 |
+| A_FLT, B_FLT, SUB_FLT, NOI_FLT | 0 FLT OFF (bypass the filter), 1 FLT ON | 1 | FLT ROUTE K1 to K4 (existing parameters, new page) |
 
-The chorus parameters take the places of three parameters that WT-1 used for the sidechain and the drum level, so the patch layout (206 parameters) is the same as WT-1's. In a patch file they appear as CH_MIX, CH_RATE and CH_DEPTH. Everything else is as in the FM-1 manual, Appendix A.
+The chorus parameters take the places of three parameters that WT-1 used for the sidechain and the drum level, so the patch layout (206 parameters) is the same as WT-1's. RV_SPACE likewise reuses the drums' reverb-send slot, so the count stays at 206 (a 207th parameter would cut the slots per store block from 9 to 8 and break saved patches). In a patch file they appear as CH_MIX, CH_RATE and CH_DEPTH. Everything else is as in the FM-1 manual, Appendix A.
 
 ### Appendix B: the drawn shape format
 

@@ -58,6 +58,32 @@ static void render_notes(wt_synth_t *s, const int *notes, int nn, int frames, in
     }
 }
 
+
+/* WT-2 reverb spaces: a short pluck with the reverb send up, then the tail after note-off.
+ * Returns the estimated RT60 in ms (3 x the time the 10 ms RMS takes to fall 20 dB from its post-release peak); *pk = tail peak. */
+static int space_tail(int space, int *pk)
+{
+    static int16_t buf[2 * 441];
+    double ref = 0; int t, t40 = -1, n = 0;
+    base(&synth);
+    wt_synth_set_param(&synth, P_ENV(0, E_DEC), 100); wt_synth_set_param(&synth, P_ENV(0, E_SUS), 0); wt_synth_set_param(&synth, P_ENV(0, E_REL), 20);
+    wt_synth_set_param(&synth, P_FX_RVSEND, 127);
+    wt_synth_set_param(&synth, P_RV_SPACE, space);
+    wt_synth_note_on(&synth, 60, 110);
+    wt_synth_render(&synth, buf, 441); wt_synth_render(&synth, buf, 441);
+    wt_synth_note_off(&synth, 60);
+    *pk = 0;
+    for (t = 0; t < 1400; t++) {                                       /* 14 s in 10 ms windows */
+        double e = 0; int i;
+        wt_synth_render(&synth, buf, 441);
+        for (i = 0; i < 2 * 441; i++) { e += (double)buf[i] * buf[i]; if (iabs(buf[i]) > *pk) *pk = iabs(buf[i]); }
+        if (t >= 2 && t < 12 && e > ref) ref = e;                      /* the tail's level just after the dry pluck has gone */
+        if (t >= 12 && t40 < 0 && e < ref * 1e-2) t40 = t - 2;
+        n++;
+    }
+    return t40 < 0 ? 99999 : t40 * 30;
+}
+
 static int voice_of(const wt_synth_t *s, int note)
 {
     int i;
@@ -187,6 +213,25 @@ int main(void)
         CHECK(wt_voice_lanes(&synth, newest) >= 1 && wt_voice_lanes(&synth, newest) < 10, "newest shed to %d", newest >= 0 ? wt_voice_lanes(&synth, newest) : -1);
     }
 
+    {   /* reverb spaces: CLASSIC is the default, old 127 maps to CLASSIC, and the tails grow from BATHROOM to CATHEDRAL */
+        int sp, rt[FX_RV_NSPACES], pk;
+        CHECK(wt_param_desc[P_RV_SPACE].def == 0 && wt_param_desc[P_RV_SPACE].max == FX_RV_NSPACES - 1, "RV_SPACE desc");
+        base(&synth); wt_synth_set_param(&synth, P_RV_SPACE, 127);
+        CHECK(synth.p[P_RV_SPACE] == 0, "stored 127 -> CLASSIC (%d)", synth.p[P_RV_SPACE]);
+        for (sp = 0; sp < FX_RV_NSPACES; sp++) {
+            rt[sp] = space_tail(sp, &pk);
+            printf("space %-10s rt60 ~ %5d ms  peak %d\n", wt_fx_space_names[sp], rt[sp], pk);
+            CHECK(pk > 200 && pk <= 32767 && rt[sp] < 99999, "space %d peak %d rt %d", sp, pk, rt[sp]);
+        }
+        CHECK(rt[1] < rt[3] && rt[3] < rt[7] && rt[7] < rt[8] && rt[8] < rt[9] && rt[9] < rt[10], "tails grow");
+        CHECK(rt[10] > 6000 && rt[1] < 800, "bathroom %d cathedral %d", rt[1], rt[10]);
+    }
+    {   /* per-source filter routing: OSC A off the filter bypasses a closed lowpass */
+        int on_pk, off_pk, cl, n[1] = {60};
+        base(&synth); wt_synth_set_param(&synth, P_F_TYPE, 1); wt_synth_set_param(&synth, P_F_MIX, 1000); wt_synth_set_param(&synth, P_F_CUTOFF, 0); render_notes(&synth, n, 1, 8192, 4096, &on_pk, &cl);
+        base(&synth); wt_synth_set_param(&synth, P_F_TYPE, 1); wt_synth_set_param(&synth, P_F_MIX, 1000); wt_synth_set_param(&synth, P_F_CUTOFF, 0); wt_synth_set_param(&synth, P_OSC(0, O_FLT), 0); render_notes(&synth, n, 1, 8192, 4096, &off_pk, &cl);
+        CHECK(off_pk > 4 * on_pk && off_pk > 400, "filter bypass on %d off %d", on_pk, off_pk);
+    }
     {   /* host CPU, about 4 seconds of audio each. Printed for the report; not a pass/fail (the machine varies). */
         const int N = 44100 * 4;
         struct { const char *name; void (*fn)(wt_synth_t *); } c[] = {

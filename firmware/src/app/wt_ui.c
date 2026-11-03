@@ -70,6 +70,7 @@ static const wpage_t PAGES[] = {
     {"A TUNE", BT_OSCA, K_OSC_A, {"A_OCT", "A_SEMI", "A_FINE", "A_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
     {"FILTER", BT_FILT, K_DIALS, {"F_TYPE", "F_CUTOFF", "F_RESO", "F_DRIVE"}, {"TYPE", "CUTOFF", "RESONANCE", "DRIVE"}},
     {"FILTER 2", BT_FILT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
+    {"FLT ROUTE", BT_FILT, K_DIALS, {"A_FLT", "B_FLT", "SUB_FLT", "NOI_FLT"}, {"OSC A", "OSC B", "SUB", "NOISE"}},
     {"OSC B", BT_OSCB, K_OSC_B, {"B_ON", "B_WTPOS", "B_UNI", "B_LEVEL"}, {"OSC B", "WT POS", "UNISON", "LEVEL"}},
     {"B WARP", BT_OSCB, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
     {"B TABLE", BT_OSCB, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_DETUNE"}, {"TABLE", "MORPH TO", "MORPH", "DETUNE"}},
@@ -130,7 +131,11 @@ static const wpage_t PAGES[] = {
     {"DELAY 2", B_FX, K_DIALS, {"DL_TONE", "DL_LEVEL", "DL_HPF", "DL_TYPE"}, {"TONE", "RETURN", "HI-PASS", "TYPE"}},
     {"TAPE", B_FX, K_DIALS, {"DL_WEAR", "DL_PING", 0, 0}, {"WEAR", "PING-PONG", 0, 0}},
     {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_DECAY", "RV_TONE", "RV_LEVEL"}, {"SYNTH SEND", "DECAY", "TONE", "RETURN"}},
+#if WT_NODRUMS
+    {"REVERB 2", B_FX, K_DIALS, {"RV_SPACE", "RV_HPF", 0, 0}, {"SPACE", "HI-PASS", 0, 0}},
+#else
     {"REVERB 2", B_FX, K_DIALS, {"RV_HPF", 0, 0, 0}, {"HI-PASS", 0, 0, 0}},
+#endif
     {"EQ", B_FX, K_DIALS, {"EQ_LOW", "EQ_MID", "EQ_HIGH", "EQ_ON"}, {"LOW", "MID", "HIGH", "EQ"}},
     {"EQ 2", B_FX, K_DIALS, {"EQ_LOWF", "EQ_MIDF", "EQ_Q", "EQ_HIGHF"}, {"LOW FREQ", "MID FREQ", "MID Q", "HIGH FREQ"}},
     {"ARP", BT_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
@@ -303,6 +308,10 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == P_ROOT) return E_ROOT[v % 12];
     if (id >= VP_MD0 && id <= VP_MD3) return wt_dst_names[v < 0 ? 0 : v % D_COUNT];
     if (id == P_SYN_DIST) return wt_fx_dist_names[v & 7];
+#if WT_NODRUMS
+    if (id == P_RV_SPACE) return wt_fx_space_names[v < 0 || v >= FX_RV_NSPACES ? 0 : v];
+#endif
+    if (id == P_OSC(0, O_FLT) || id == P_OSC(1, O_FLT) || id == P_SUB_FLT || id == P_NOI_FLT) return v ? "FLT ON" : "FLT OFF";
 #if !WT_NODRUMS
     if (id == P_DR_DIST) return wt_fx_dist_names[v & 7];
 #endif
@@ -387,7 +396,12 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     if (id == P_EQ_Q) { fmt_int(b, v / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + v % 10); b[n] = 0; } return; }
     if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING || id == VP_GDENS || id == VP_GSPICE || id == VP_DGDENS) { fmt_pct(b, v); return; }
     if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }
-    if (id == P_SYN_DRIVE || id == P_DR_DRIVE || id == P_DR_RVSEND || id == P_DR_DLSEND) { fmt_pct(b, v * 100 / 127); return; }
+#if WT_NODRUMS
+    if (id == P_SYN_DRIVE || id == P_DR_DRIVE || id == P_DR_DLSEND)
+#else
+    if (id == P_SYN_DRIVE || id == P_DR_DRIVE || id == P_DR_RVSEND || id == P_DR_DLSEND)
+#endif
+    { fmt_pct(b, v * 100 / 127); return; }
     if (id == VP_NCH) { b[0] = NCHARS[v % NNCH]; if (b[0] == ' ') b[0] = '_'; b[1] = 0; return; }
     if (id == VP_SLOT) { b[0] = 'U'; fmt_int(b + 1, v); return; }
     if (id == P_BPM || id >= P_COUNT) { if (id == VP_SWING) fmt_pct(b, v); else fmt_int(b, v); return; }

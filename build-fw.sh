@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 export JIELI_TOOLCHAIN="${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}"
-export AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}"
+export AC79_SDK="${AC79_SDK:-$HOME/Documents/_My_Apps_and_Agents/M-Vave/fw-AC79_AIoT_SDK}"
 export PATH="/opt/homebrew/bin:$PATH"
 python3 -c 'import PIL' 2>/dev/null || { echo "build-fw.sh: python3 has no Pillow (pip3 install Pillow; brew install libraqm)"; exit 1; }
 [ -x "$JIELI_TOOLCHAIN/pi32v2/bin/clang" ] || { echo "build-fw.sh: no toolchain in $JIELI_TOOLCHAIN (run tools/get_toolchain.sh)"; exit 1; }

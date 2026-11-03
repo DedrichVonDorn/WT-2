@@ -49,8 +49,8 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
   - On the keyboard: the SPACE dial on the REVERB 2 page.
   - In the web editor: the Space menu on the Reverb panel.
 - **Limits:** The default is CLASSIC. Patches saved before this feature sound the same.
-- **Landed:** 846e484, 2026-10-31.
-- **Branch:** `cursor/wt2-reverb-spaces`. This is not yet in `cursor/wt2j-seq-v2` or the Apple apps.
+- **Landed:** 846e484, 2026-10-31. Rebased onto the WT-2 stack as 3859178 and 8adac87, 2026-11-03.
+- **Branch:** `cursor/wt2-reverb-spaces` (the original), and `cursor/wt2j-reverb-spaces`, which sits on `cursor/wt2j-trigcond` with the Clipper and trig conditions. On WT-2, RV_SPACE shares the parameter slot with nothing else (the Clipper uses DR_DRIVE, DR_DLSEND and the other drum slots, not DR_RVSEND). Not in the Apple apps. Not flashed.
 
 ### Filter bypass (FLT ROUTE)
 - **What:** Turns the filter on or off separately for oscillator A, oscillator B, the sub and the noise. A source with its filter off plays dry, past the filter.

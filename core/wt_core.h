@@ -144,6 +144,9 @@ enum {
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
     P_COUNT
 };
+#if WT_NODRUMS
+#define P_RV_SPACE P_DR_RVSEND   /* WT-2: the reverb space rides in the drums' unused reverb send slot; still 206 parameters */
+#endif
 _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 /* WT-2 Clipper: the last stage before the output (after the gain rider). It reuses five drum slots WT-2 never plays,
  * stored with an offset so every patch made before it (which holds the drum defaults there) loads as the default:

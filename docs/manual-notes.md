@@ -21,7 +21,8 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Where:**
   - The Apple editor: the Clipper card on the FX page.
   - The core and the WT-2 wasm: parameters CLIP_TYPE, CLIP_DRIVE, CLIP_THR, CLIP_MIX and CLIP_OUT.
-  - Not yet on the keyboard's own screens or in the web editor's panels.
+  - The web editor: the Clipper card on the FX page (see "Web editor: Clipper, trig conditions and Fill" below).
+  - Not yet on the keyboard's own screens.
 - **Limits:**
   - The defaults are Soft, Drive 0, Threshold 0 dB, Mix 100% and Output 0 dB. This is exactly the old plain clamp at full scale, so patches saved before the Clipper sound the same.
   - It uses five drum slots that WT-2 never plays (DR_SEQ, DR_DRIVE, DR_DLSEND, DR_ACCENT, DR_SOFT). Their values are stored with an offset, so the old stored values mean the defaults. The patch store stays at 206 parameters, with the same 18 user slots and the same SysEx.
@@ -71,6 +72,20 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
   - Sequencer v2 in d048b95, 2026-11-01.
   - Slides and incidentals in 52bc397, 2026-11-02.
 - **Branch:** `cursor/wt2-seq-v2`, also in `cursor/wt2j-seq-v2`. Not flashed.
+
+### Web editor: Clipper, trig conditions and Fill
+- **Clipper card (FX page, last card; "Clipper" in the chain strip):**
+  - A curve preview: the input level across, the output level up. The dashed diagonal is "no change" and the blue lines are ± the threshold. The curve comes from the synth core itself (`wt_clip_curve` in the wasm), so it is exactly what you hear. Tap the preview to step to the next type.
+  - Type: a menu of the five types, each with a one-line description.
+  - Knobs: Drive, Threshold, Mix and Output, shown in dB (Mix in %). There is no bypass chip: the defaults (Soft, Drive 0, Threshold 0 dB, Mix 100%, Output 0 dB) are the old plain clamp.
+- **Trig condition panel (Seq page, under the steps):** It edits the selected step. It has three modes:
+  - Chance: 5 to 100%.
+  - Every A:B: "Every B passes" (2 to 8) and "On pass A" (1 to B), with an Invert chip (!A:B skips those passes). A strip shows which of the first 16 passes play.
+  - Logic: FILL, !FILL, PRE, !PRE, 1ST, !1ST, LST, !LST. NEI and !NEI are hidden because WT-2 has one track.
+  - A caption under the panel says in words when the step plays. A step with a condition shows it in amber in place of its number (for example 3:4, !1:2, FILL, 50%).
+- **Fill button (Seq header, next to Play):** Hold it for a momentary fill (it ends when you let go). A quick tap (under 250 ms) latches it ("Fill · latched"), and another tap releases it. FILL steps play only while it is on, and !FILL steps only while it is off.
+- **Where:** The web editor (WT-2 build) only. The wasm gains `wt_w_seq_fill`, and `wt_w_step_set` now accepts condition bytes 101 to 180 (before, it clamped them to 100). Audio rendering is unchanged: the default and random-patch renders are bit-identical to `cursor/wt2j-trigcond`.
+- **Branch:** `cursor/wt2j-web-clip-trig`, off `cursor/wt2j-trigcond`. Not flashed.
 
 ## Added to the manual
 

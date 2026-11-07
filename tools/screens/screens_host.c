@@ -1,0 +1,325 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Every screen the WT-2 firmware draws on the FM-1, rendered by the firmware's own drawing code on the Mac.
+ * It reuses tests/ui_host.c (wt_ui.c + gfx.c painting into a 240x240 picture, buttons and knobs scripted) and
+ * only adds a script that visits every page, overlay and message, and the one-shot system screens of
+ * main_wt.c / panel.c / wt1.c (re-drawn here with the same draw_text_box calls, since those files need the chip).
+ * Writes <out>/raw/NNN_name.ppm and <out>/screens.tsv; tools/screens/make_screens.py turns them into PNGs.
+ * Build: tools/screens/build.sh  (VARIANT=wt2: -DWT_NODRUMS=1). Nothing here changes the firmware. */
+#define main ui_host_main
+#include "../../tests/ui_host.c"
+#undef main
+
+static FILE *meta;
+static int nshot;
+static const char *BTN_NAME[] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
+
+static void write_ppm(const char *name)
+{
+    char path[512]; FILE *f; int i;
+    snprintf(path, sizeof path, "%s/raw/%03d_%s.ppm", outdir, nshot, name);
+    f = fopen(path, "wb"); if (!f) { perror(path); exit(1); }
+    fprintf(f, "P6\n240 240\n255\n");
+    for (i = 0; i < 240 * 240; i++) { uint16_t v = fb[i]; fputc((v >> 11) * 255 / 31, f); fputc(((v >> 5) & 63) * 255 / 63, f); fputc((v & 31) * 255 / 31, f); }
+    fclose(f);
+}
+/* group | name | title | how to reach | what it shows */
+static void rec(const char *group, const char *name, const char *how, const char *what)
+{
+    write_ppm(name);
+    fprintf(meta, "%03d\t%s\t%s\t%s\t%s\n", nshot, group, name, how, what);
+    nshot++;
+}
+static void shot(const char *group, const char *name, const char *how, const char *what) { wui.dirty = 1; frame(); rec(group, name, how, what); }
+
+/* the system screens: lcd_fill as the device does it, into the picture */
+static void lcd_fill_h(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+{ uint32_t i, j; for (j = y; j < y + h && j < 240; j++) for (i = x; i < x + w && i < 240; i++) fb[j * 240 + i] = c; }
+#define lcd_fill lcd_fill_h
+
+static void clear_ui_state(void)
+{
+    wui.held = -1; wui.rec = 0; wui.armed = 0; wui.msg = 0; wui.toast_t = 0; wui.navbtn = -1; wui.sel_down = 0; wui.sel_latched = 0;
+    sim_buttons = 0; sim_keys = 0; frame();
+}
+static int key_of_slot[16];
+
+/* how a page is reached: its button, pressed n times (a button opens its first page, then steps through its ring) */
+static void page_how(int pg, char *out, size_t n)
+{
+    const wpage_t *p = &PAGES[pg];
+    int i, k = 0, ni, slot = -1, j;
+    if (p->btn < 0) { snprintf(out, n, "SELECT knob to page %d of %d", pg + 1, NPAGE); return; }
+    for (i = 0; i <= pg; i++) if (PAGES[i].btn == p->btn && (p->btn != B_LFO || is_mod_page(i) == is_mod_page(pg))) k++;
+    ni = nav_index(p->btn);
+    if (ni >= 0) for (j = 0; j < nav_count(ni); j++) if (!strcmp(NAV[ni].t[j], p->title)) slot = j;
+    if (p->btn == B_LFO && is_mod_page(pg))
+        snprintf(out, n, "Double-tap LFO (opens MOD 1)%s%s%d more LFO press%s", k > 1 ? ", then " : "", k > 1 ? "" : "", k - 1, k - 1 == 1 ? "" : "es");
+    else if (k == 1) snprintf(out, n, "Press %s once", BTN_NAME[p->btn]);
+    else snprintf(out, n, "Press %s %d times", BTN_NAME[p->btn], k);
+    if (p->btn == B_LFO && is_mod_page(pg) && k == 1) snprintf(out, n, "Double-tap LFO");
+    if (slot >= 0) { size_t L = strlen(out); snprintf(out + L, n - L, "; or hold %s and press white key %d", BTN_NAME[p->btn], slot + 1); }
+    { size_t L = strlen(out); snprintf(out + L, n - L, "; or turn SELECT to page %d/%d", pg + 1, NPAGE); }
+}
+static void page_fields(int pg, char *out, size_t n)
+{
+    const wpage_t *p = &PAGES[pg];
+    int i; size_t L = 0;
+    out[0] = 0;
+    for (i = 0; i < 4; i++) if (pid[pg][i] >= 0) {
+        int id = pid[pg][i];
+        L += (size_t)snprintf(out + L, n - L, "%sK%d %s = %s (%d..%d)", L ? "; " : "", i + 1, p->l[i] ? p->l[i] : "", pname(id), pmin(id), pmax(id));
+    }
+}
+
+int main(int argc, char **argv)
+{
+    int i, k;
+    char how[400], what[600], nm[64];
+    if (argc > 1) outdir = argv[1];
+    snprintf(how, sizeof how, "%s/screens.tsv", outdir);
+    meta = fopen(how, "w"); if (!meta) { perror(how); return 1; }
+    fprintf(meta, "n\tgroup\tname\thow\twhat\n");
+    wt_global_init();
+    wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
+    wt_synth_init(&synth);
+    for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+
+    /* ---- 1. power-on and system screens (main_wt.c, panel.c, wt1.c) ---- */
+    lcd_fill(0, 0, 240, 240, C_BLACK); palette_set(5);
+    draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
+    draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
+    rec("System", "boot_splash", "Power on", "The first thing drawn at power-on: product name.");
+    draw_text_box(0, 168, 240, &FONT_S, "BUILDING WAVETABLES...", C_AMB, 1);
+    rec("System", "boot_building_tables", "Power on (about a second after the splash)", "The three factory wavetables are being built in RAM.");
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
+    draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
+    draw_text_box(0, 176, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+    draw_text_box(0, 196, 240, &FONT_S, "PC 0012A4F0", C_GRAY, 1);
+    rec("System", "boot_after_crash", "Power on after the firmware crashed (shown 2.5 s)", "Notice that the last run crashed; PC = code address of the crash (example value).");
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
+    draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
+    draw_text_box(0, 168, 240, &FONT_S, "BUILDING WAVETABLES...", C_AMB, 1);
+    draw_text_box(0, 190, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+    rec("System", "boot_table_build_failed", "Only if building the wavetables fails (not normally reachable)", "Boot stops here; after two failed boots SAFE MODE takes over.");
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 18, 240, &FONT_B, WT_PRODUCT " SAFE MODE", C_HI, 1);
+    draw_text_box(0, 52, 240, &FONT_S, "IT CRASHED TWICE", C_WHITE, 1);
+    draw_text_box(0, 72, 240, &FONT_S, "WHILE STARTING.", C_WHITE, 1);
+    draw_text_box(0, 102, 240, &FONT_S, "NO SOUND. USB IS ON:", C_WHITE, 1);
+    draw_text_box(0, 122, 240, &FONT_S, "REINSTALL FROM THE", C_WHITE, 1);
+    draw_text_box(0, 142, 240, &FONT_S, "WEB INSTALLER.", C_WHITE, 1);
+    draw_text_box(0, 172, 240, &FONT_S, "PLAY: TRY AGAIN", C_HI, 1);
+    draw_text_box(0, 208, 240, &FONT_S, "PC 0012A4F0", C_GRAY, 1);
+    rec("System", "safe_mode", "Automatic after two crashes/hangs within 30 s of power-on", "No audio; USB stays on so the web installer can reinstall. PLAY = try a normal start. PC = last crash address (example).");
+    draw_text_box(0, 172, 240, &FONT_S, "STARTING " WT_PRODUCT "...", C_HI, 1);
+    rec("System", "safe_mode_restarting", "In SAFE MODE, press PLAY", "Shown for a moment before the device reboots.");
+    lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
+    draw_text_box(0, 8, 240, &FONT_S, WT_PRODUCT " CRASH", C_WHITE, 1);
+    draw_text_box(10, 40, 220, &FONT_S, "00000012", C_WHITE, 0);
+    draw_text_box(10, 60, 220, &FONT_S, "0012A4F0", C_WHITE, 0);
+    draw_text_box(10, 84, 220, &FONT_S, "00000000", C_WHITE, 0);
+    draw_text_box(10, 102, 220, &FONT_S, "00000000", C_WHITE, 0);
+    draw_text_box(10, 120, 220, &FONT_S, "0012A3C8", C_WHITE, 0);
+    rec("System", "crash", "Only on a CPU fault (shown 4 s, then reboot)", "Red crash screen: exception vector, PC, EMU, DBG and return address (example values).");
+    {   static const char *const BN[] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
+        static const char *const EN[] = {"SELECT", "ALGORITHM", "PRESETS", "KNOB 1", "KNOB 2", "KNOB 3", "KNOB 4"};
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        draw_text_box(0, 10, 240, &FONT_S, "HARDWARE CALIBRATION", C_WHITE, 1);
+        draw_text_box(0, 30, 240, &FONT_S, "TEACH EACH BUTTON AND KNOB", C_GRAY, 1);
+        draw_text_box(0, 80, 240, &FONT_S, "PRESS", C_GRAY, 1);
+        draw_text_box(0, 100, 240, &FONT_M, BN[0], C_WHITE, 1);
+        rec("System", "calibration_press", "Hold OCT- and OCT+ while powering on", "Teaches the panel: press the named button (FX, SEL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC, OCT-, OCT+ in turn). 30 s idle = cancel.");
+        draw_text_box(0, 80, 240, &FONT_S, "TURN RIGHT", C_GRAY, 1);
+        draw_text_box(0, 100, 240, &FONT_M, EN[1], C_WHITE, 1);
+        rec("System", "calibration_turn", "Calibration, after all buttons", "Turn the named knob clockwise (SELECT, ALGORITHM, PRESETS, KNOB 1-4 in turn).");
+        (void)BN;
+    }
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 110, 240, &FONT_S, "UBOOT", C_WHITE, 1);
+    rec("System", "uboot", "Hold OCT- + OCT+ for 5 s while running (or the updater asks over USB: 'UBOOT (USB)')", "The chip's update mode (for M-UPGRADE / the web installer).");
+    {   static const char *const STEP[] = {"PACKAGE", "CHECK HEAD", "LOADER", "CONFIRM", "RESTART", "DRY RUN OK", "FAILED"};
+        for (k = 0; k < 7; k++) {
+            lcd_fill(0, 0, 240, 240, C_BLACK);
+            draw_text_box(0, 92, 240, &FONT_S, "UPDATE", C_WHITE, 1);
+            draw_text_box(0, 124, 240, &FONT_S, STEP[k], C_HI, 1);
+            snprintf(nm, sizeof nm, "update_%d", k + 1);
+            snprintf(what, sizeof what, "Firmware update over USB, stage '%s'%s", STEP[k], k == 5 ? " (a test install that writes nothing)" : k == 6 ? " (the install was refused; the old firmware keeps running)" : "");
+            rec("System", nm, "Install a .fwsc from the web installer while WT-2 runs", what);
+        }
+    }
+
+    /* ---- 2. the UI ---- */
+    palette_set(5);
+    wui_init();
+    drain();
+    for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
+    for (k = 0; k < 30; k++) frame();
+    shot("System", "first_screen", "Power on: the first UI screen", "What the UI opens on after power-on.");
+    wui_load_patch(1); drain(); for (k = 0; k < 30; k++) frame();       /* "pad": a patch with modulation, so the rings show */
+    { int key = key_of_slot[4]; sim_keys = 1u << key; for (k = 0; k < 20; k++) frame(); }   /* a note held: the live modulation markers move */
+
+    for (i = 0; i < NPAGE; i++) {
+        const char *t = PAGES[i].title; char gname[64];
+        wui.page = (int8_t)i;
+        if (PAGES[i].kind == K_STEPS) { sim_keys = 0; frame(); }
+        page_how(i, how, sizeof how); page_fields(i, what, sizeof what);
+        if (PAGES[i].kind == K_STEPS) snprintf(what, sizeof what, "16 white keys = 16 steps; black keys = pattern. Each card: note, velocity bar, accent/slide/tie/chance marks.");
+        if (PAGES[i].kind == K_PERF) snprintf(what, sizeof what, "CPU use by part (voices, 2nd core, effects+EQ, control), total CPU and peak, voices playing, unison lanes in use/max, 2nd core on/off, CPU mode.");
+        if (PAGES[i].kind == K_ABOUT) snprintf(what, sizeof what, "Credits, editor address, firmware version (dev in this host render; the release build shows its version), build identity.");
+        if (PAGES[i].kind == K_LFOED) { ed_slot = 0; ed_pt = 1; }
+        snprintf(gname, sizeof gname, "page_%s", t);
+        for (k = 0; gname[k]; k++) if (gname[k] == ' ' || gname[k] == '/') gname[k] = '_'; else if (gname[k] >= 'A' && gname[k] <= 'Z') gname[k] = (char)(gname[k] - 'A' + 'a');
+        { char grp[32]; int b = PAGES[i].btn;
+          snprintf(grp, sizeof grp, "Pages: %s", b == B_LFO && is_mod_page(i) ? "MOD (LFO x2)" : b >= 0 ? BTN_NAME[b] : "other");
+          shot(grp, gname, how, what); }
+        if (PAGES[i].kind == K_STEPS) { int key = key_of_slot[4]; sim_keys = 1u << key; frame(); }
+    }
+    sim_keys = 0; frame();
+
+    /* ---- 3. states within pages ---- */
+    clear_ui_state();
+    /* the header with a scale on */
+    ui_p[P_SCALE] = 1; wq_put(WC_PARAM, P_SCALE, 1); ui_p[P_ROOT] = 9; wq_put(WC_PARAM, P_ROOT, 9); drain();
+    wui.page = (int8_t)page_named("FILTER");
+    shot("States", "header_scale_on", "GLO > SCALE: set a scale", "With a scale on, the header shows the root and scale in amber on every page.");
+    ui_p[P_SCALE] = 0; wq_put(WC_PARAM, P_SCALE, 0); drain();
+    ui_p[P_CPUMODE] = 2; wq_put(WC_PARAM, P_CPUMODE, 2); drain();
+    shot("States", "header_cpu_save", "GLO > LEVELS: CPU MODE = SAVE", "Header shows SAVE next to CPU % when CPU MODE is SAVE (LIMIT shows when voices are being shed).");
+    ui_p[P_CPUMODE] = 0; wq_put(WC_PARAM, P_CPUMODE, 0); drain();
+    /* patch change */
+    wui.page = (int8_t)page_named("OSC A");
+    turn(EN_ALGO, 1); for (k = 0; k < 4; k++) frame();
+    shot("States", "patch_changed", "Turn ALGORITHM", "ALGORITHM steps through the factory patches then the saved user slots; the name top-right changes.");
+    /* bypassed values */
+    wui.page = (int8_t)page_named("CHORUS");
+    { int id = P_CH_MIX; int v = ui_p[id] ? ui_p[id] : 300; ui_p[id] = (int16_t)-v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)-v); drain(); }
+    shot("States", "effect_bypassed", "An effect switched off from the web editor's on/off switch", "A bypassed effect amount reads BYPASSED (the amount is remembered).");
+    { int id = P_CH_MIX; ui_p[id] = (int16_t)-ui_p[id]; wq_put(WC_PARAM, (uint8_t)id, ui_p[id]); drain(); }
+    /* SYNTH FX 2: clip threshold live vs greyed */
+    {   int pg = page_named("SYNTH FX 2"), d;
+        if (pg >= 0) {
+            wui.page = (int8_t)pg;
+            for (d = 0; d < 8; d++) if (!strcmp(wt_fx_dist_names[d], "CLIP")) break;
+            if (d < 8) { ui_p[P_SYN_DIST] = (int16_t)d; wq_put(WC_PARAM, P_SYN_DIST, (int16_t)d); }
+            ui_p[P_DIST_THR] = -12; wq_put(WC_PARAM, P_DIST_THR, -12); drain();
+            shot("States", "synth_fx2_clip_active", "FX > SYNTH FX: DISTORT = CLIP, then FX again for SYNTH FX 2", "CLIP THRESH with the distortion in Clip mode (example -6 dB).");
+            ui_p[P_SYN_DIST] = 0; wq_put(WC_PARAM, P_SYN_DIST, 0); drain();
+            shot("States", "synth_fx2_clip_inactive", "SYNTH FX 2 with DISTORT not CLIP", "On the device the knob is not greyed out (only the web editor greys it); the threshold only acts when DISTORT is CLIP.");
+        }
+    }
+    /* OSC B off */
+    wui.page = (int8_t)page_named("OSC B"); ui_p[P_OSC(1, O_ON)] = 0; wq_put(WC_PARAM, P_OSC(1, O_ON), 0); drain();
+    shot("States", "osc_b_off", "EDIT, with OSC B switched off (K1)", "OFF in red top-right when oscillator B is off.");
+    ui_p[P_OSC(1, O_ON)] = 1; wq_put(WC_PARAM, P_OSC(1, O_ON), 1); drain();
+    /* SYNC: waiting / locked */
+    wui.page = (int8_t)page_named("SYNC");
+    ui_p[P_CLK_SRC] = 1; wq_put(WC_PARAM, P_CLK_SRC, 1); drain(); synth.clk.seen = 0;
+    shot("States", "sync_waiting", "GLO > SYNC: CLOCK FROM = MIDI IN, no clock arriving", "Waiting for an external MIDI clock.");
+    synth.clk.seen = 1; synth.clk.bpm = 124.0f;
+    shot("States", "sync_locked", "GLO > SYNC with an external clock running", "Locked to the external clock; its tempo.");
+    synth.clk.seen = 0; ui_p[P_CLK_SRC] = 0; wq_put(WC_PARAM, P_CLK_SRC, 0); drain();
+
+    /* overlays: shortcut lists (hold a page button) */
+    {   static const int NB2[] = {B_SEL, B_EDIT, B_HOME, B_ARP, B_FX, B_ENV, B_LFO, B_SEQ, B_GLO};
+        for (k = 0; k < (int)(sizeof NB2 / sizeof NB2[0]); k++) {
+            clear_ui_state(); wui.page = (int8_t)page_named("PERFORM");
+            sim_buttons = 1u << NB2[k]; frame(); for (i = 0; i < 16; i++) frame();
+            snprintf(nm, sizeof nm, "shortcuts_%s", BTN_NAME[NB2[k]]); for (i = 0; nm[i]; i++) if (nm[i] >= 'A' && nm[i] <= 'Z') nm[i] = (char)(nm[i] + 32); else if (nm[i] == '-' || nm[i] == '+') nm[i] = '_';
+            snprintf(how, sizeof how, "Hold %s (about 0.2 s)", BTN_NAME[NB2[k]]);
+            shot("Overlays", nm, how, "Shortcut list: while holding the button, press white key 1-9 to jump to that page. Current page in blue.");
+            sim_buttons = 0; frame();
+        }
+    }
+    clear_ui_state();
+    /* toasts */
+    wui.page = (int8_t)page_named("OSC A"); turn(EN_PRESET, 1); frame();
+    shot("Overlays", "toast_table_osc_a", "Turn PRESETS on any page except OSC B", "Oscillator A's wavetable changed (BASIC SHP / FOLD-SINE / ODD-EVEN), shown 1.5 s.");
+    for (k = 0; k < 100; k++) frame();
+    wui.page = (int8_t)page_named("OSC B"); turn(EN_PRESET, 1); frame();
+    shot("Overlays", "toast_table_osc_b", "Turn PRESETS on an OSC B page", "Oscillator B's wavetable changed.");
+    for (k = 0; k < 100; k++) frame();
+    wui.page = (int8_t)page_named("FILTER"); press(B_PLAY); press(B_PLAY);
+    shot("Overlays", "toast_panic", "Press PLAY twice within half a second", "Panic: sequencer stopped and every voice cut.");
+    for (k = 0; k < 100; k++) frame();
+    {   int pg = page_named("SHAPE DRAW");
+        if (pg >= 0) { int pre = ui_p[P_LFO(0, 0)]; wui.page = (int8_t)pg; ed_slot = 0;
+            ui_toast("LFO 1", wt_lfoshape_name(ed_slot));
+            shot("Overlays", "toast_lfo_shape", "SHAPE DRAW/CURVE: the black key that assigns the shape to an LFO", "The edited user shape was given to LFO 1."); (void)pre;
+            for (k = 0; k < 100; k++) frame(); }
+    }
+    /* LFO shape editor: draw with other point */
+    {   int pg = page_named("SHAPE DRAW");
+        if (pg >= 0) { wui.page = (int8_t)pg; ed_slot = 1; ed_pt = 0; shot("States", "shape_draw_point1", "LFO x5 (SHAPE DRAW), K1 = shape 2, K2 = point 1", "Another user shape, first point selected (amber square).");
+            wui.page = (int8_t)page_named("SHAPE CURVE"); ed_pt = 0; shot("States", "shape_curve_point1", "SHAPE CURVE with point 1 selected", "Point 1 has no curve: the hint asks for point 2 or more."); }
+    }
+
+    /* the sequencer */
+    clear_ui_state();
+    wui.page = (int8_t)page_named("STEPS"); wt_seq_clear(cur_pat()); wui.last_note = 52;
+    shot("Sequencer", "steps_empty", "Press SEQ (empty pattern)", "An empty 16-step page.");
+    {   static const int8_t MEL[16] = {48, 0, 55, 0, 60, 0, 58, 55, 48, 0, 51, 0, 53, 55, 0, 60};
+        wt_pat_t *q = cur_pat();
+        for (k = 0; k < 16; k++) if (MEL[k]) { q->step[k].note[0] = (uint8_t)MEL[k]; q->step[k].vel = (uint8_t)(70 + (k * 13) % 57); q->step[k].gate = 60; q->step[k].prob = k == 7 ? 50 : 100; q->step[k].flags = SF_ON | (k == 4 ? SF_ACCENT : 0) | (k == 6 ? SF_SLIDE : 0) | (k == 12 ? (1 << 4) : 0); }
+        q->len = 32;
+        for (k = 16; k < 32; k++) if (MEL[k - 16]) { q->step[k] = q->step[k - 16]; q->step[k].note[0] = (uint8_t)(MEL[k - 16] + 3); }
+    }
+    shot("Sequencer", "steps_pattern", "SEQ with a pattern (accent on 5, slide on 7, 50% chance on 8, a 2-step note on 13)", "Cards tinted where a step has a note; bars = velocity; marks = accent / slide / tie / chance.");
+    sim_keys = 1u << key_of_slot[4]; frame(); turn(EN_K1, 1); frame();
+    shot("Sequencer", "steps_held", "Hold a white key (step) on STEPS", "Held step outlined in white; K1 note, K2 velocity, K3 gate (with ARP held: chance), K4 length; ENV accent, LFO slide, SAVE clear, OCT -/+ octave.");
+    sim_keys = 0; frame(); wui.held = -1;
+    press(B_OCTUP);
+    shot("Sequencer", "steps_page2", "OCT+ on STEPS (pattern longer than 16)", "Steps 17-32.");
+    press(B_OCTDN);
+    press(B_PLAY); for (k = 0; k < 30; k++) frame();
+    shot("Sequencer", "steps_playing", "Press PLAY", "Playhead step outlined in yellow.");
+    press(B_PLAY); for (k = 0; k < 40; k++) frame();
+    press(B_REC); frame();
+    shot("Sequencer", "steps_rec", "Press REC (stopped: step-by-step record)", "REC armed: the keys play notes that are written into successive steps.");
+    press(B_REC);
+    cur_pat()->rsv[0] = 16; cur_pat()->rsv[1] = 16; wui.sp = 0; frame();
+    shot("Sequencer", "steps_loop_bar", "SEQ > PATTERN LENGTH: LOOP BAR = BAR 2", "Bar 1 is outside the looped bar 2, so its steps are blanked (they do not play).");
+    cur_pat()->rsv[0] = 0; cur_pat()->rsv[1] = 0; wui.sp = 0;
+    wui.page = (int8_t)page_named("PATTERN 2"); turn(EN_K3, 1);
+    shot("Sequencer", "pattern2_cleared", "SEQ > PATTERN 2: turn K3 (CLEAR) right", "The CLEAR dial flashes DONE.");
+    for (k = 0; k < 60; k++) frame();
+    wui.page = (int8_t)page_named("GENERATE"); turn(EN_K4, 1);
+    shot("Sequencer", "generate_rolled", "SEQ > GENERATE: turn K4 (ROLL) right", "A new pattern was generated: ROLL flashes ROLLED.");
+    for (k = 0; k < 60; k++) frame();
+    wui.page = (int8_t)page_named("PATTERN LENGTH"); turn(EN_K1, 1);
+    shot("Sequencer", "length_doubled", "SEQ > PATTERN LENGTH: turn K1 right", "The pattern was doubled: DOUBLE flashes.");
+    for (k = 0; k < 60; k++) frame();
+
+    /* SAVE */
+    clear_ui_state(); wt_seq_clear(cur_pat());
+    press(B_SAVE);
+    shot("Save", "save_patch", "Press SAVE", "K1 slot U1-U20, K2 what (PATCH, PATTERNS, SETUP+SHAPES, ALL, ERASE), K3 name place, K4 letter. Bottom lines: flash store status at power-on.");
+    turn(EN_K3, 1); turn(EN_K4, 3);
+    shot("Save", "save_naming", "SAVE page: K3 to a place, K4 to change its letter", "The name being typed; the place being edited underlined.");
+    press(B_SAVE);
+    shot("Save", "save_armed", "On the SAVE page press SAVE", "First press arms: PRESS SAVE AGAIN (cancels after 5 s).");
+    press(B_SAVE);
+    shot("Save", "save_saved", "Press SAVE again", "SAVED (3 s).");
+    for (k = 0; k < 200; k++) frame();
+    turn(EN_K2, 1); shot("Save", "save_what_patterns", "SAVE page: K2 = PATTERNS", "Stores all 16 patterns.");
+    turn(EN_K2, 1); shot("Save", "save_what_setup", "SAVE page: K2 = SETUP+SHAPES", "Stores MIDI, scale, clock settings and the user LFO shapes.");
+    turn(EN_K2, 1); shot("Save", "save_what_all", "SAVE page: K2 = ALL", "Patch, patterns and setup together.");
+    turn(EN_K2, 1); shot("Save", "save_what_erase", "SAVE page: K2 = ERASE", "Empties the slot; shows the name in it.");
+    press(B_SAVE); press(B_SAVE);
+    shot("Save", "save_erased", "ERASE, SAVE twice", "ERASED.");
+    for (k = 0; k < 200; k++) frame();
+    turn(EN_K2, -4); fs_fail = 1; press(B_SAVE); press(B_SAVE);
+    shot("Save", "save_failed", "SAVE when the flash write fails", "FAILED in red.");
+    fs_fail = 0; for (k = 0; k < 200; k++) frame();
+
+    /* update-mode countdown over the UI */
+    clear_ui_state(); wui.page = (int8_t)page_named("FILTER"); wui.dirty = 1; frame();
+    lcd_fill(0, 220, 240, 20, C_BLACK);
+    draw_text_box(0, 222, 240, &FONT_S, "UPDATE MODE IN 3...", C_HI, 1);
+    rec("System", "update_mode_countdown", "Hold OCT- + OCT+ for 2 s while running", "Counts down 3, 2, 1; at 5 s the device enters UBOOT (update mode). Let go to cancel.");
+
+    fclose(meta);
+    printf("%d screens, %d pages in this build (NPAGE)\n", nshot, NPAGE);
+    return 0;
+}

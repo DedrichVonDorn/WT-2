@@ -4,6 +4,26 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Reverb low cut
+- **What:** A Low cut knob on the reverb. It is a high-pass on the reverb's wet signal only, so the dry sound is left alone and the tail loses low end as you turn it up. The bottom of the knob is Off, which is completely flat. The first step up is about 20 Hz and the top is 1 kHz. The screen and the web editor show the cutoff in Hz.
+- **Where:** REVERB 2, the third dial (LOW CUT), next to HI-PASS. In the web editor, the Low cut knob on the Reverb card.
+- **Default:** Off. Existing patches sound the same.
+- **Patches and SysEx:** It reuses the slot the FM-1 never used (the last fader assignment, FDR7). The param count stays 206. The stored default, 8203, is Off. A patch that held some other fader word outside the knob's range also loads Off. The JSON name on a new save is RV_LCUT. An older file's FDR7 key is ignored and the knob comes up Off, which is the same word those files already store.
+
+### Reset effects
+- **What:** The last page of the FX button, FX RESET. Turn the RESET dial past halfway (a small nudge does nothing) and every effect goes back to the init patch: distortion, chorus, delay, reverb, EQ, compressor, widener and clipper, including the low cut. A pop-up says EFFECTS / RESET for a moment. This is not a stored parameter.
+- **Where:** On the web editor, the Reset effects button at the right of the signal-chain strip. It does the same thing and confirms with "Effects reset".
+
+### Pattern from Sel + Octave
+- **What:** On any sequence page, hold Sel and press Octave Right for the next pattern, or Octave Left for the previous one. The patterns wrap (after 16 comes 1). The new pattern number shows briefly. While the sequencer is playing, the change waits for the end of the pattern, the same way the black keys do.
+- **What Sel + Octave did before:** On WT-2 it had no combined action. Sel by itself still opens oscillator A (the page changes when you let go, if you did not use Octave). Octave by itself is unchanged: on STEPS it pages the grid, with a step held it shifts that step's note, and on other pages it changes the keyboard octave.
+- **Not changed on WT-1:** There Sel is the modulation shift, and Octave keeps its own job while Sel is held. That combination was left as it is.
+
+### Filter routing
+- **What:** Each source can skip the filter. Oscillator A, oscillator B, the sub and the noise each have a switch. Off, that source is mixed in after the filter. On is the default, and it is exactly the sound the synth already had.
+- **Where:** The FLT ROUTE page (OSC A, OSC B, SUB, NOISE, each FLT ON or FLT OFF). In the web editor, the Filter switch on oscillator A, oscillator B, the sub and the noise.
+- **Patches:** These are the existing A_FLT, B_FLT, SUB_FLT and NOI_FLT parameters. Nothing new was stored, and the count stays 206.
+
 ### Distortion: Clip threshold (WT-2)
 - **What:** A Threshold knob on the synth Distortion card (SYNTH FX 2 page on the device, CLIP THRESH). It sets where the Clip mode starts to clip, from −24.0 to 0.0 dB in 0.5 dB steps, the same scale as the master clipper's threshold. Lower settings clip earlier and lower the output peak. The knob only affects the Clip mode, and it is dimmed for the other modes.
 - **Default:** 0.0 dB. That is exactly the old Clip sound, bit for bit, so existing patches are unchanged.

@@ -152,8 +152,14 @@ static void params_init(void)
             int f;
             for (f = 0; f < 8; f++) {
                 char nm[8] = "FDR0";
+                int def = (int)(int16_t)(uint16_t)((DEF[2 * f] + 1) | ((DEF[2 * f + 1] + 1) << 8));
                 nm[3] = (char)('0' + f);
-                pd(P_FDR0 + f, nm, -32768, 32767, (int)(int16_t)(uint16_t)((DEF[2 * f] + 1) | ((DEF[2 * f + 1] + 1) << 8)));
+#if WT_NODRUMS
+                /* FM-1 has no faders. FDR7's word (8203, the OSC-warp assignment) is the reverb low cut, flat at that word. */
+                if (f == 7) pd(P_FDR0 + f, "RV_LCUT", WT_RV_LCUT_OFF, WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN, WT_RV_LCUT_OFF);
+                else
+#endif
+                pd(P_FDR0 + f, nm, -32768, 32767, def);
             }
         }
     }
@@ -392,6 +398,7 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
     else if (id == P_BPM) fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
 #if WT_NODRUMS
     else if (id == P_RV_SPACE) fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
+    else if (id == P_RV_LCUT) fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
 #endif
 }
 
@@ -403,6 +410,7 @@ static void fx_reset(wt_synth_t *s)
     fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
 #if WT_NODRUMS
     fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
+    fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
 #endif
 }
 
@@ -646,6 +654,8 @@ void wt_synth_set_param(wt_synth_t *s, int id, int value)
     if (id < 0 || id >= P_COUNT) return;
 #if WT_NODRUMS
     if (id == P_RV_SPACE && (value < 0 || value >= FX_RV_NSPACES)) value = 0;   /* a patch from before the spaces held DR_RVSEND (127): CLASSIC */
+    if (id == P_RV_LCUT && (value < WT_RV_LCUT_OFF || value > WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN))
+        value = WT_RV_LCUT_OFF;   /* an old fader assignment outside the knob is still flat */
 #endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
     fx_push(s, id);

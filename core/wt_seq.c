@@ -316,6 +316,62 @@ static void fire_step(wt_synth_t *s)
     q->n++;
 }
 
+/* Metronome shares the sequencer's planned clock increments, independent of step
+ * rate, swing and pattern length. No allocation, floating point or voice stealing. */
+void wt_metro_set(wt_synth_t *s, int field, int value)
+{
+    if (field == 0) { s->metro.on = value != 0; if (!value && !s->metro.counting) s->metro.left = 0; }
+    if (field == 1) s->metro.volume = (uint8_t)(value < 0 ? 0 : value > 100 ? 100 : value);
+    if (field == 2) s->metro.countin = value != 0;
+}
+static void metro_click(wt_synth_t *s, int accent)
+{
+    s->metro.left = 1323;                 /* 30 ms, linear decay */
+    s->metro.phase = 0;
+    s->metro.period = (uint16_t)(accent ? 28 : 40);
+    s->metro.amp = accent ? 7000 : 4500;
+}
+int32_t wt_metro_sample(wt_synth_t *s)
+{
+    int32_t tri, out;
+    if (!s->metro.left) return 0;
+    tri = (int32_t)s->metro.phase * 4 * 1024 / s->metro.period;
+    tri = tri < 2048 ? tri - 1024 : 3072 - tri;
+    out = (int32_t)((int64_t)tri * s->metro.amp * s->metro.left * s->metro.volume / (1024LL * 1323 * 100));
+    s->metro.phase = (uint16_t)((s->metro.phase + 1) % s->metro.period);
+    s->metro.left--;
+    return out;
+}
+void wt_seq_count_in(wt_synth_t *s)
+{
+    wt_seq_play(s, 0);
+    s->metro.counting = 1; s->metro.first = 1; s->metro.beat = 0; s->metro.acc_q8 = 0;
+}
+static int metro_block(wt_synth_t *s)
+{
+    uint32_t beat = (uint32_t)(((uint64_t)2646000u << 12) / wt_bpm_x16(s));
+    if (!s->seq.run && !s->metro.counting) return 0;
+    if (s->p[P_CLK_SRC] && !s->blk_inc[s->cur_blk & 15]) return s->metro.counting;
+    if (s->metro.first) {
+        s->metro.first = 0;
+        if (s->metro.on || s->metro.counting) metro_click(s, 1);
+    } else s->metro.acc_q8 += s->blk_inc[s->cur_blk & 15];
+    if (s->metro.acc_q8 >= beat) {
+        s->metro.acc_q8 -= beat;
+        s->metro.beat++;
+        if (s->metro.counting && s->metro.beat == 4) {
+            /* Keep this boundary as the first playback downbeat, no extra block. */
+            uint32_t rem = s->metro.acc_q8;
+            s->metro.counting = 0;
+            wt_seq_play(s, 1);
+            s->metro.first = 0; s->metro.acc_q8 = rem;
+        }
+        s->metro.beat &= 3;
+        if (s->metro.on || s->metro.counting) metro_click(s, s->metro.beat == 0);
+    }
+    return s->metro.counting;
+}
+
 void wt_seq_play(wt_synth_t *s, int on)
 {
     wt_seq_t *q = &s->seq;
@@ -328,8 +384,9 @@ void wt_seq_play(wt_synth_t *s, int on)
         q->len_q8 = step_len_q8(s, &q->pat[q->cur % WT_NPAT], 0);
         q->acc_q8 = q->len_q8;                                      /* the first step fires in the first block */
         q->run = 1;
+        s->metro.counting = 0; s->metro.first = 1; s->metro.beat = 0; s->metro.acc_q8 = 0;
     } else {
-        q->run = 0;
+        q->run = 0; s->metro.counting = 0; s->metro.left = 0;
         seq_note_off_all(s);
         locks_restore(s);
         q->pos = -1; q->slide_from = -1;
@@ -347,7 +404,7 @@ void wt_seq_block(wt_synth_t *s)
 {
     wt_seq_t *q = &s->seq;
     int i;
-    if (!q->run) return;
+    if (metro_block(s) || !q->run) return;
     q->t += WT_CTL;
     for (i = 0; i < 8; i++)
         if (q->held[i].used && q->held[i].off_in >= 0) {

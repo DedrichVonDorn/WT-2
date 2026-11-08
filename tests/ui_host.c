@@ -47,7 +47,7 @@ static wt_table_t wtab[WT_NTABLES];
 static uint32_t fm1_ms;
 static void drain(void);
 static void fm1_wdt_feed(void) { fm1_ms++; drain(); }      /* the device's audio interrupt takes commands while the main loop waits */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
 static int16_t wpatch[P_COUNT];
 static volatile uint8_t wpatch_pending;
 static struct { uint8_t t, a; int16_t b; } cq[4096];
@@ -67,6 +67,8 @@ static void drain(void)                              /* the audio interrupt's jo
             wt_drums_play(&synth, cq[i].a);
 #endif
             break;
+        case WC_METRO: wt_metro_set(&synth, cq[i].a, cq[i].b); break;
+        case WC_COUNT: wt_seq_count_in(&synth); break;
         case WC_PANIC: wt_synth_panic(&synth); break;
 #if !WT_NODRUMS
         case WC_DHIT: wt_drums_hit(&synth, cq[i].a, cq[i].b); break;
@@ -541,6 +543,33 @@ int main(int argc, char **argv)
             CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 4, "setup midi channel %d", synth.p[P_MIDI_CH]);
             CHECK(lfs_load() == 1 && ushp[3].y[0] == 40, "shape did not come back (%d)", ushp[3].y[0]);
         }
+    }
+    {   /* rc6: shifted SEQ owns only its modal; normal pages and knobs remain untouched. */
+        int pg, master;
+        wui.page = (int8_t)page_named("FILTER"); wui.toast_t = 0; sim_keys = 0; sim_buttons = 0; frame();
+        pg = wui.page; master = ui_p[P_MASTER];
+        sim_buttons = (1u << B_SEL) | (1u << B_SEQ); frame();
+        CHECK(wui.popup == 1 && wui.page == pg, "Sel+Seq did not open metronome");
+        sim_buttons = 0; frame();
+        turn(EN_K1, 1); turn(EN_K2, 10); turn(EN_K3, 1);
+        CHECK(synth.metro.on && synth.metro.volume == 70 && synth.metro.countin, "metro settings did not reach audio");
+        turn(EN_SELECT, 1); turn(EN_ALGO, 1);
+        CHECK(wui.page == pg && ui_p[P_MASTER] == master, "modal changed page or parameter below");
+        snap("rc6_metronome");
+        CHECK(fb[40 * 240 + 20] == C_BLACK && fb[34 * 240 + 20] == RGB(64, 255, 96), "terminal is not solid black/green");
+        CHECK(drums_save() == 0, "metro setup save failed");
+        wt_metro_set(&synth, 0, 0); wt_metro_set(&synth, 1, 1); wt_metro_set(&synth, 2, 0);
+        CHECK(drums_load() && synth.metro.on && synth.metro.volume == 70 && synth.metro.countin, "metro setup roundtrip");
+        CHECK(lfs_load(), "metro extension broke shape footer");
+        press(B_SEQ); CHECK(!wui.popup && wui.page == pg, "SEQ did not close modal in place");
+        wt_seq_play(&synth, 0); wui.rec = 0; wui.play_t = 0;
+        press(B_REC); CHECK(wui.rec && synth.metro.counting && !synth.seq.run && synth.seq.pos == -1, "REC count-in started sequence early");
+        snap("rc6_count_in");
+        press(B_REC); CHECK(!wui.rec && !synth.metro.counting, "REC did not cancel count-in");
+        press(B_REC); wui.play_t = 0; press(B_PLAY);
+        CHECK(!synth.metro.counting && !synth.seq.run, "PLAY did not cancel count-in");
+        wui.rec = 0; wui.metro_on = 0; wui.metro_countin = 0;
+        wt_metro_set(&synth, 0, 0); wt_metro_set(&synth, 2, 0);
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

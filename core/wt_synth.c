@@ -635,6 +635,7 @@ void wt_synth_init(wt_synth_t *s)
     saw_init();
     wt_synth_defaults(s);
     wt_seq_init(&s->seq);
+    s->metro.volume = 60;
 }
 
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t)
@@ -1795,6 +1796,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     else { int32_t cl = clip_one(&cc, L), crr = clip_one(&cc, R);
                         L += (int32_t)((float)(cl - L) * gcl[i]); R += (int32_t)((float)(crr - R) * gcl[i]); }
                 }
+                { int32_t click = wt_metro_sample(s); L += click; R += click; }
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;
                 out[2 * (b + i)] = (int16_t)L;
@@ -1803,8 +1805,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         }
 #else
         for (i = 0; i < WT_CTL; i++) {
-            out[2 * (b + i)] = (int16_t)limiter((int32_t)(((int64_t)accL[i] * g) >> 15));
-            out[2 * (b + i) + 1] = (int16_t)limiter((int32_t)(((int64_t)accR[i] * g) >> 15));
+            int32_t click = wt_metro_sample(s);
+            out[2 * (b + i)] = (int16_t)clampi(limiter((int32_t)(((int64_t)accL[i] * g) >> 15)) + click, -32768, 32767);
+            out[2 * (b + i) + 1] = (int16_t)clampi(limiter((int32_t)(((int64_t)accR[i] * g) >> 15)) + click, -32768, 32767);
         }
 #endif
         s->prof[2] += TICK() - t0;

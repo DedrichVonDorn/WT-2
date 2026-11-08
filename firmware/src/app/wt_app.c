@@ -32,7 +32,7 @@ static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH,
 #define WT_NKEEP ((uint32_t)sizeof WT_KEEP)
 
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
 #define WCQ 64u
 static volatile uint8_t wq_t[WCQ], wq_a[WCQ];
 static volatile int16_t wq_b[WCQ];
@@ -64,6 +64,8 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
         wt_drums_play(&synth, a);
 #endif
         break;
+    case WC_METRO: wt_metro_set(&synth, a, b); break;
+    case WC_COUNT: wt_seq_count_in(&synth); break;
     case WC_PANIC: wt_synth_panic(&synth); break;
 #if !WT_NODRUMS
     case WC_DHIT: wt_drums_hit(&synth, a, b); break;

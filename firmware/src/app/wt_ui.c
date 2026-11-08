@@ -231,6 +231,8 @@ static struct {
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
     uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 4 s */
+    uint8_t popup;                             /* 1 metronome, 2 transpose, 3 step editor */
+    uint8_t metro_on, metro_volume, metro_countin;
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -716,6 +718,8 @@ static int drums_save(void)                     /* the name is historical: this 
     int i;
     h->magic = WTS_MAGIC; h->nparams = (uint16_t)NSETUP; h->n = 0;
     for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];
+    *q++ = 'M'; *q++ = 'T'; *q++ = 'R'; *q++ = '1';
+    *q++ = wui.metro_on; *q++ = wui.metro_volume; *q++ = wui.metro_countin;
 #if WT_LFOSHAPES
     q = lfs_put(q);
 #endif
@@ -728,7 +732,15 @@ static int drums_load(void)
     const st_head_t *h = (const st_head_t *)sbuf;
     const uint8_t *q = sbuf + sizeof *h, *end = sbuf + (got > 0 ? got : 0);
     if (got < (int)sizeof *h) return 0;
-    if (h->magic == WTS_MAGIC && h->nparams == NSETUP) { setup_take(q, end); return 1; }
+    if (h->magic == WTS_MAGIC && h->nparams == NSETUP) {
+        setup_take(q, end);
+        q += NSETUP;
+        if (end - q >= 7 && q[0] == 'M' && q[1] == 'T' && q[2] == 'R' && q[3] == '1') {
+            wui.metro_on = q[4] != 0; wui.metro_volume = q[5] > 100 ? 100 : q[5]; wui.metro_countin = q[6] != 0;
+            wt_metro_set(&synth, 0, wui.metro_on); wt_metro_set(&synth, 1, wui.metro_volume); wt_metro_set(&synth, 2, wui.metro_countin);
+        }
+        return 1;
+    }
     if ((h->magic == WTD2_MAGIC || h->magic == WTD3_MAGIC) && h->n == WT_NDPAT && h->nparams == WT_OLD_NPOTS) {
         if (q + WT_OLD_NPOTS > end) return 0;
         setup_take(q + WT_OLD_NPOTS, end);          /* pots, then the setup; patterns after that are ignored */
@@ -975,6 +987,7 @@ static void mixer_init(void);
 static void wui_init(void)
 {
     int p, i;
+    wui.metro_volume = 60; wui.metro_on = 0; wui.metro_countin = 0;
     wui.splash = (uint8_t)WT_W2; wui.splash_t = 0;
     for (p = 0; p < NPAGE; p++)
         for (i = 0; i < 4; i++) pid[p][i] = PAGES[p].p[i] ? (int16_t)ui_find(PAGES[p].p[i]) : (int16_t)-1;
@@ -1232,6 +1245,15 @@ static void mixer_knob(int k, int32_t d);
 
 static void wui_knob(int k, int32_t d)
 {
+#if WT_W2
+    if (wui.popup == 1) {
+        if (k == 0) { wui.metro_on = d > 0; wq_put(WC_METRO, 0, wui.metro_on); }
+        if (k == 1) { int v = wui.metro_volume + d; wui.metro_volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v); wq_put(WC_METRO, 1, wui.metro_volume); }
+        if (k == 2) { wui.metro_countin = d > 0; wq_put(WC_METRO, 2, wui.metro_countin); }
+        wui.dirty = 1; return;
+    }
+#endif
+
     int id = pid[wui.page][k], span, step, v;
 #if !WT_NODRUMS
     if (PAGES[wui.page].kind == K_DSOUND) { dsound_knob(k, d); return; }
@@ -1851,6 +1873,23 @@ static void wui_input(void)
         return;
     }
     int32_t d;
+#if WT_W2
+    if ((b & (1u << B_SEL)) && (edge & (1u << B_SEQ))) {
+        wui.popup = wui.popup == 1 ? 0 : 1;
+        wui.navbtn = -1; wui.sel_used = 1; wui.toast_t = 0; wui.dirty = 1;
+        edge &= ~((1u << B_SEQ) | (1u << B_SEL));
+    } else if (wui.popup && (edge & (1u << B_SEQ))) {
+        wui.popup = 0; wui.dirty = 1; edge &= ~(1u << B_SEQ);
+    }
+    if (wui.popup) {                       /* a modal owns knobs and keys: never edit the page below */
+        int j;
+        for (j = 0; j < 4; j++) { d = plat_enc(EN_K1 + j); if (d) wui_knob(j, d); }
+        (void)plat_enc(EN_SELECT); (void)plat_enc(EN_ALGO); (void)plat_enc(EN_PRESET);
+        for (j = 0; j < NKEYS; j++) if (!((k >> j) & 1u) && wui.keynote[j]) { wq_put(WC_OFF, wui.keynote[j], 0); wui.keynote[j] = 0; }
+        wui.keys = k; wui.bprev = b; wui.sel_down = (b >> B_SEL) & 1u; wui.navbtn = -1;
+        wui_vsync(); return;
+    }
+#endif
 #if WT_NODRUMS
     int steps = on_steps_page(), stepkeys = steps && !wui.rec, dpg = on_dsteps();
 #else
@@ -1916,7 +1955,7 @@ static void wui_input(void)
                 if (n > 127) n = 127;
                 wui.keynote[i] = (uint8_t)n;
                 wq_put(WC_ON, (uint8_t)n, KEYVEL((int)i));
-                if (wui.rec) record_note(ui_snap(n), (int)i);
+                if (wui.rec && !synth.metro.counting) record_note(ui_snap(n), (int)i);
             }
         }
     wui.keys = k;
@@ -1973,12 +2012,18 @@ static void wui_input(void)
             { int kk; for (kk = 0; kk < NKEYS; kk++) { wui.keynote[kk] = 0; wui.recst[kk] = 0; } wui.rpk = -1; wui.held = -1; wui.dheld = -1; }
             str_cpy(wui.toast, "PANIC", 23); str_cpy(wui.toast2, "ALL STOPPED", 23); wui.toast_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
 #if WT_NODRUMS
-        } else { wui.play_t = fm1_ms ? fm1_ms : 1; wq_put(WC_PLAY, synth.seq.run ? 0 : 1, 0); }
+        } else { wui.play_t = fm1_ms ? fm1_ms : 1; wq_put(WC_PLAY, (synth.seq.run || synth.metro.counting) ? 0 : 1, 0); }
 #else
         } else { wui.play_t = fm1_ms ? fm1_ms : 1; wq_put(WC_PLAY, (synth.seq.run || drums.run) ? 0 : 1, 0); }
 #endif
     }
-    if (edge & (1u << B_REC)) { rec_finish_pending(fm1_ms); wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1; }
+    if (edge & (1u << B_REC)) {
+        rec_finish_pending(fm1_ms); wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1;
+#if WT_W2
+        if (wui.rec && wui.metro_countin && !synth.seq.run) wq_put(WC_COUNT, 0, 0);
+        else if (!wui.rec && synth.metro.counting) wq_put(WC_PLAY, 0, 0);
+#endif
+    }
     if (edge & (1u << B_SEL)) {
         if (wui.sel_latched) { wui.sel_latched = 0; wui.sel_down = 0; wui.sel_ignore = 1; }       /* a press while the mode stays on: it ends */
 #if !WT_P37 && !WT_W2                           /* (on the P37 KNOB BANK is only a shift: no mode, no page) */
@@ -2783,13 +2828,54 @@ static void wui_p37overlay(void)                 /* the fader assignment while F
 }
 #endif
 
+#if WT_W2
+/* Solid modal panel over a checker-dimmed page, band-safe. All glyphs keep the existing fonts. */
+static void modal_panel(uint16_t fill, uint16_t ink)
+{
+    int x, y;
+    for (y = 0; y < (int)cv_h; y++) for (x = 0; x < (int)cv_w; x++)
+        if ((x + y - cv_oy) & 1) cv_px[y * cv_w + x] = 0;
+    cv_rect(6, 30, 228, 198, C_BLACK);
+    cv_rect(8, 32, 224, 194, fill);
+    cv_rect(10, 34, 220, 1, ink); cv_rect(10, 223, 220, 1, ink);
+    cv_rect(10, 34, 1, 190, ink); cv_rect(229, 34, 1, 190, ink);
+}
+static void modal_text(int y, const felucca_font_t *font, const char *t, uint16_t ink)
+{ cv_text(120 - text_w(font, t) / 2, y, font, t, ink); }
+static void modal_knob(int x, int y, const char *label, const char *value, int v, int max, uint16_t ink)
+{
+    arc(x, y, 23, 225, 495, 2, RGB(96, 96, 96));
+    arc(x, y, 23, 225, 225 + (max ? v * 270 / max : 0), 3, ink);
+    cv_text(x - text_w(&FONT_XS, value) / 2, y - 6, &FONT_XS, value, ink);
+    cv_text(x - text_w(&FONT_XS, label) / 2, y + 28, &FONT_XS, label, ink);
+}
+static void wui_popup(void)
+{
+    char nb[16];
+    if (!wui.popup) return;
+    if (wui.popup == 1) {
+        uint16_t green = RGB(64, 255, 96);
+        modal_panel(C_BLACK, green);
+        modal_text(44, &FONT_M, "METRONOME", green);
+        modal_text(72, &FONT_XS, "4/4  -  ACCENT ON BEAT 1", green);
+        modal_knob(62, 116, "K1 ON/OFF", wui.metro_on ? "ON" : "OFF", wui.metro_on, 1, green);
+        fmt_int(nb, wui.metro_volume);
+        modal_knob(178, 116, "K2 VOLUME", nb, wui.metro_volume, 100, green);
+        modal_knob(62, 184, "K3 COUNT-IN", wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin, 1, green);
+        cv_text(112, 172, &FONT_XS, "REC FROM STOP:", green);
+        cv_text(112, 188, &FONT_XS, "4 BEATS FIRST", green);
+        modal_text(228, &FONT_XS, "SEQ: CLOSE", green);
+    }
+}
+#endif
+
 static void wui_content(void)
 {
     wui_content_page();
 #if WT_P37
     wui_p37overlay();
 #endif
-    if (wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
+    if (!wui.popup && wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
         int ni = nav_index(wui.navbtn), n = nav_count(ni), j, top = nav_top(ni), vis = n < NAV_ROWS ? n : NAV_ROWS, sl = nav_sel(ni);
         char nb[8];
         cv_rect(8, 38, 224, 24 + vis * 20, RGB(10, 10, 16)); cv_rect(8, 38, 224, 2, C_HI); cv_rect(8, 60 + vis * 20, 224, 2, C_HI);
@@ -2844,6 +2930,16 @@ static void wui_draw(void)
         cv_begin(240, 60, C_BG);
         cv_oy = -band * 60;
         wui_content();
+#if WT_W2
+        wui_popup();
+        if (synth.metro.counting && !wui.popup) {
+            char cb[8]; modal_panel(C_WHITE, C_BLACK);
+            modal_text(72, &FONT_M, "COUNT IN", C_BLACK);
+            fmt_int(cb, synth.metro.beat + 1); modal_text(116, &FONT_M, cb, C_BLACK);
+            modal_text(180, &FONT_XS, "REC / PLAY: CANCEL", C_BLACK);
+            wui.anim = 1;
+        }
+#endif
         cv_oy = 0;
         cv_blit(0, (uint32_t)band * 60u);
     }

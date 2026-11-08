@@ -397,6 +397,13 @@ typedef struct {
     uint8_t stack[16]; int nstack;             /* mono note stack */
     fxbus_t fx;
     wt_seq_t seq;
+    /* Session/setup metronome state, never part of a patch or SysEx. 4/4 beat clock. */
+    struct {
+        uint8_t on, volume, countin, counting, beat, first;
+        uint16_t left, phase, period;
+        int32_t amp;
+        uint32_t acc_q8;
+    } metro;
     wt_arp_t arp;
 #if !WT_NODRUMS
     struct wt_drums *dr;                      /* the drum machine (wt_drums.h); null = none */
@@ -454,6 +461,9 @@ void wt_arp_stop(wt_synth_t *s);
 /* random patterns: notes of the scale (minor pentatonic when it is off), density % of steps, range in octaves 1..3, spice % (accents, slides, long notes) */
 void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice);
 void wt_seq_init(wt_seq_t *q);                 /* patterns empty, pattern 1 a bass line */
+void wt_metro_set(wt_synth_t *s, int field, int value);
+void wt_seq_count_in(wt_synth_t *s);          /* four beats, then start pattern at step 1 */
+int32_t wt_metro_sample(wt_synth_t *s);       /* dry click after effects, before final clamp */
 void wt_seq_play(wt_synth_t *s, int on);       /* start (from step 1) or stop; stopping releases the sequencer's notes */
 void wt_seq_queue(wt_synth_t *s, int pat);     /* take pattern pat when the playing one wraps (at once when stopped) */
 void wt_seq_clear(wt_pat_t *p);

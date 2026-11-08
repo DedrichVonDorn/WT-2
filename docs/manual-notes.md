@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Metronome and count-in (rc6)
+- Sel + Seq opens the solid black / bright green terminal panel. K1 on/off (right on, left off), K2 volume 0..100, K3 count-in off / one bar. Seq closes it; the page beneath cannot be edited through it.
+- Dry C-synthesised click, stereo centre, 4/4: higher/louder first beat, independent of pattern rate/swing/length, following the same internal or external clock as the sequencer. Heard during playback or count-in, not while stopped. Master hardware volume still applies.
+- With count-in enabled, Rec from stopped counts four beats, then starts recording at step 1. No notes are written during the count. Rec or Play cancels. Rec during playback still arms live recording immediately.
+- Metronome settings are global/session settings. SAVE > SETUP stores an optional 7-byte `MTR1` extension after the existing setup bytes and before the existing shape footer. Older setup files default to off / volume 60 / no count-in; patch words, 206 params, pattern format and SysEx unchanged. No automatic flash writes.
+- Key audit: Sel+Seq had no prior shifted assignment (it previously performed plain Seq navigation); the shifted chord is consumed before navigation. Plain Seq, Rec, Play/double-tap panic, Sel+Edit and Sel+Octave remain.
+
 ### Shortcut lists scroll; one landing screen, 4 s (rc5)
 - **Shortcut lists:** hold a page button (SEL, LFO, GLOBAL, ...) and the list of its pages shows seven rows at a time. Turning SELECT while it is held moves the cursor through that list (and opens the page), and the list scrolls so the highlighted row stays on screen, centred where it can be. A long list shows the position at the top right (for example 8/8) and small amber marks where there are more rows above or below. Previously the 9-row LFO and GLOBAL lists ran off the bottom of the screen.
 - **SEL's list** is now all eight oscillator pages: OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE. Hold SEL and press white keys 1-8 to jump to them (keys 5-8 are new and open the B pages).

@@ -33,6 +33,8 @@ cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build
 # rc6 metronome: dry stereo click, timing, accent, count-in and external clock hold.
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/metronome_test tests/metronome_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/metronome_test
+cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/transpose_test tests/transpose_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/transpose_test
 # the device's screens and controls on the Mac, under the memory and undefined-behaviour checkers (needs build/gen/felucca_font.h: run ./build-fw.sh once)
 if [ -f build/gen/felucca_font.h ]; then
   mkdir -p build/ui

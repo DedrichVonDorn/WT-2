@@ -1246,6 +1246,13 @@ static void mixer_knob(int k, int32_t d);
 static void wui_knob(int k, int32_t d)
 {
 #if WT_W2
+    if (wui.popup == 2) {
+        if (k == 0) {
+            int v = (int)cur_pat()->trans + d;
+            cur_pat()->trans = (uint8_t)(v < 0 ? 0 : v > 48 ? 48 : v);
+        }
+        wui.dirty = 1; return;
+    }
     if (wui.popup == 1) {
         if (k == 0) { wui.metro_on = d > 0; wq_put(WC_METRO, 0, wui.metro_on); }
         if (k == 1) { int v = wui.metro_volume + d; wui.metro_volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v); wq_put(WC_METRO, 1, wui.metro_volume); }
@@ -1878,6 +1885,10 @@ static void wui_input(void)
         wui.popup = wui.popup == 1 ? 0 : 1;
         wui.navbtn = -1; wui.sel_used = 1; wui.toast_t = 0; wui.dirty = 1;
         edge &= ~((1u << B_SEQ) | (1u << B_SEL));
+    } else if ((b & (1u << B_SEL)) && (edge & (1u << B_PLAY))) {
+        wui.popup = wui.popup == 2 ? 0 : 2;
+        wui.navbtn = -1; wui.sel_used = 1; wui.toast_t = 0; wui.play_t = 0; wui.dirty = 1;
+        edge &= ~((1u << B_PLAY) | (1u << B_SEL));
     } else if (wui.popup && (edge & (1u << B_SEQ))) {
         wui.popup = 0; wui.dirty = 1; edge &= ~(1u << B_SEQ);
     }
@@ -2853,6 +2864,20 @@ static void wui_popup(void)
 {
     char nb[16];
     if (!wui.popup) return;
+    if (wui.popup == 2) {
+        static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        int trans = (int)cur_pat()->trans - 24;
+        int root = (ui_p[P_ROOT] + trans + 24) % 12;
+        modal_panel(C_WHITE, C_BLACK);
+        modal_text(48, &FONT_M, "TRANSPOSE", C_BLACK);
+        modal_text(80, &FONT_XS, "WHOLE PATTERN / HALF STEPS", C_BLACK);
+        fmt_int(nb, trans);
+        modal_knob(64, 136, "K1 SEMITONES", nb, trans + 24, 48, C_BLACK);
+        cv_text(156, 108, &FONT_XS, "ROOT", C_BLACK);
+        cv_text(176 - text_w(&FONT_M, ROOT[root]) / 2, 132, &FONT_M, ROOT[root], C_BLACK);
+        modal_text(188, &FONT_XS, "NOTES KEPT - RANGE +/-24", C_BLACK);
+        modal_text(228, &FONT_XS, "SEQ: CLOSE", C_BLACK);
+    }
     if (wui.popup == 1) {
         uint16_t green = RGB(64, 255, 96);
         modal_panel(C_BLACK, green);

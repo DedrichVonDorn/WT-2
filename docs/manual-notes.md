@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Sequence transpose (rc6)
+- Sel + Play/Stop opens a solid white transpose panel over a dimmed page, without starting/stopping or panicking playback. K1 changes the entire current pattern in exact semitones, -24..+24. The panel shows the resulting root letter (global scale root + offset, C when unset); Seq closes it.
+- Non-destructive: uses the existing pattern `trans` byte (24 = zero), as PATTERN 2 already did. It affects all notes/chords on playback, not live keyboard pitch. SAVE > PATTERNS persists it in the unchanged pattern format. No new params or SysEx fields.
+- When scale-hold is enabled, source notes snap to the scale **before** the transpose, so +1 always means a half step (the whole scale moves). MIDI range edges clamp at 0/127. Existing held notes release normally; the new offset affects subsequent triggers.
+- Testing exposed a pre-existing signed-left-shift in WT-2 output gain on negative samples; replaced it with range-guarded multiplication (same audio, defined C behavior).
+- Key audit: Sel+Play was previously plain Play (including panic double-tap). The new chord is intercepted and clears the double-tap timer; unshifted Play retains its normal behavior.
+
 ### Metronome and count-in (rc6)
 - Sel + Seq opens the solid black / bright green terminal panel. K1 on/off (right on, left off), K2 volume 0..100, K3 count-in off / one bar. Seq closes it; the page beneath cannot be edited through it.
 - Dry C-synthesised click, stereo centre, 4/4: higher/louder first beat, independent of pattern rate/swing/length, following the same internal or external clock as the sequencer. Heard during playback or count-in, not while stopped. Master hardware volume still applies.

@@ -1083,7 +1083,7 @@ static int32_t wt2_shl(int32_t x)
 {
     if (x > 1000000000) return 2000000000;
     if (x < -1000000000) return -2000000000;
-    return x << 1;
+    return x * 2;                         /* defined for negative samples; range guarded above */
 }
 /* Gain rider: fast attack, slow release. Under the threshold it sits at unity, so a quiet patch is not touched. */
 static void wt2_ride(wt_synth_t *s, int32_t *L, int32_t *R)

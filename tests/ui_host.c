@@ -571,6 +571,24 @@ int main(int argc, char **argv)
         wui.rec = 0; wui.metro_on = 0; wui.metro_countin = 0;
         wt_metro_set(&synth, 0, 0); wt_metro_set(&synth, 2, 0);
     }
+    {   /* rc6: shifted Play opens transpose without toggling/panicking transport. */
+        wt_pat_t before;
+        wt_seq_play(&synth, 0); wui.rec = 0; wui.play_t = 0; ui_p[P_ROOT] = 0;
+        cur_pat()->trans = 24; before = *cur_pat();
+        sim_buttons = (1u << B_SEL) | (1u << B_PLAY); frame(); sim_buttons = 0; frame();
+        CHECK(wui.popup == 2 && !synth.seq.run && !wui.play_t, "Sel+Play toggled transport");
+        turn(EN_K1, 3); CHECK(cur_pat()->trans == 27, "transpose not three semitones");
+        CHECK(!memcmp(before.step, cur_pat()->step, sizeof before.step), "transpose rewrote notes");
+        snap("rc6_transpose_d_sharp");
+        CHECK(fb[40*240+20] == C_WHITE && fb[34*240+20] == C_BLACK, "transpose not opaque white panel");
+        turn(EN_K1, 100); CHECK(cur_pat()->trans == 48, "upper transpose clamp");
+        turn(EN_K1, -100); CHECK(cur_pat()->trans == 0, "lower transpose clamp");
+        turn(EN_K1, 24); press(B_SEQ); CHECK(!wui.popup, "transpose close");
+        wui.play_t = 0; press(B_PLAY); CHECK(synth.seq.run, "plain Play no longer plays");
+        sim_buttons = 1u << B_SEL; frame(); press(B_PLAY); sim_buttons = 0; frame();
+        CHECK(wui.popup == 2 && synth.seq.run, "shift Play while playing stopped transport");
+        press(B_SEQ); wt_seq_play(&synth, 0); wui.play_t = 0;
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

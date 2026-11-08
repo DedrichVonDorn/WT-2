@@ -205,6 +205,21 @@ static int next_is_tie(const wt_pat_t *p, int pos, int lo, int hi)
     return (p->step[n % WT_NSTEP].flags & (SF_ON | SF_TIE)) == (SF_ON | SF_TIE);
 }
 
+static int seq_pitch(const wt_synth_t *s, int raw, int trans, int snap)
+{
+#if WT_NODRUMS
+    /* Quantise the source note first: transpose must remain exact half steps,
+     * even when HOLD SEQ TO SCALE is on. The scale travels with the pattern. */
+    if (snap) raw = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], raw);
+    raw += trans;
+    return raw < 0 ? 0 : raw > 127 ? 127 : raw;
+#else
+    raw += trans;
+    raw = raw < 0 ? 0 : raw > 127 ? 127 : raw;
+    return snap ? wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], raw) : raw;
+#endif
+}
+
 static void fire_step(wt_synth_t *s)
 {
     wt_seq_t *q = &s->seq;
@@ -285,9 +300,8 @@ static void fire_step(wt_synth_t *s)
         else seq_off_open_but(s, sf);
         for (i = 0; i < 4; i++) {
             int note = st->note[i] ? st->note[i] + trans : 0;
-            if (!note) continue;
-            note = note < 0 ? 0 : note > 127 ? 127 : note;
-            if (snap) note = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note);
+            if (!st->note[i]) continue;
+            note = seq_pitch(s, st->note[i], trans, snap);
             if (slide) {
                 wt_synth_slide(s, sf, note, st->vel, (st->flags & SF_ACCENT) != 0);
                 if (wt_seq_log) wt_seq_log(2, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
@@ -305,8 +319,7 @@ static void fire_step(wt_synth_t *s)
         q->slide_from = -1;
         if (played && (st->flags & SF_SLIDE) && nnotes == 1) {
             int n0 = st->note[0] + trans;
-            n0 = n0 < 0 ? 0 : n0 > 127 ? 127 : n0;
-            if (snap) n0 = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], n0);
+            n0 = seq_pitch(s, st->note[0], trans, snap);
             q->slide_from = (int16_t)n0;
         }
     } else {                                                        /* a rest: a note held "until the next step" ends now, timed ones run on */

@@ -164,6 +164,8 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
+    shot("System", "landing", "Power on: the landing screen (about 2 s, or until any button or key)", "WT-2 / Firmware for FM-1 / Manual & Editor At / thatsoundshot.com/wt-2/, black on white.");
+    wui.splash = 0;
     for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
     for (k = 0; k < 30; k++) frame();
     shot("System", "first_screen", "Power on: the first UI screen", "What the UI opens on after power-on.");

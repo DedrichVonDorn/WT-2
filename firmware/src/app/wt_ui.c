@@ -27,7 +27,7 @@
 #define KEYVEL(i) 100
 #endif
 
-/* WT2 on the FM-1: one button per place (EDIT opens OSC A, SEL+EDIT opens OSC B, a SEL tap still opens OSC A, HOME FILTER,
+/* WT2 on the FM-1: one button per place (EDIT steps OSC A..A TUNE then OSC B..B TUNE, SEL+EDIT opens OSC B, SEL is only a shift, HOME FILTER,
  * LFO and a fast double tap for MOD, ENV, ARP, FX, SEQ, GLOBAL, SAVE). SEL is not a modulation mode. */
 #define WT_W2 (WT_NODRUMS && !WT_P37)
 #if WT_W2
@@ -230,6 +230,7 @@ static struct {
     char pname[14];                             /* the loaded patch's name */
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
+    uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 2 s */
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -974,6 +975,7 @@ static void mixer_init(void);
 static void wui_init(void)
 {
     int p, i;
+    wui.splash = (uint8_t)WT_W2; wui.splash_t = 0;
     for (p = 0; p < NPAGE; p++)
         for (i = 0; i < 4; i++) pid[p][i] = PAGES[p].p[i] ? (int16_t)ui_find(PAGES[p].p[i]) : (int16_t)-1;
     for (i = 0; i < NMODMAP; i++) {
@@ -1342,6 +1344,17 @@ static void osc_header(char *b)                 /* "OSC B  2/8": the page name, 
     fmt_int(b + i, pos < 1 ? 1 : pos);
     n = (int)str_len(b); b[n++] = '/'; b[n] = 0;
     fmt_int(b + n, OSC_RING_N);
+}
+/* EDIT's ring on WT2: OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE, then back to OSC A */
+static const char *const EDIT_RING[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE"};
+static void edit_step(void)
+{
+    int i, n = (int)(sizeof EDIT_RING / sizeof EDIT_RING[0]), at = -1, pg;
+    for (i = 0; i < n; i++) if (title_page(EDIT_RING[i]) == wui.page) { at = i; break; }
+    for (i = 1; i <= n; i++) {
+        pg = title_page(EDIT_RING[at < 0 ? i - 1 : (at + i) % n]);
+        if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; return; }
+    }
 }
 static void cycle_kind(int kind)               /* this kind's pages, in page order: the first one if we are not already on it */
 {
@@ -1819,6 +1832,12 @@ static void p37_wheels(void)
 static void wui_input(void)
 {
     uint32_t k = plat_keys(), diff = k ^ wui.keys, i, b = plat_buttons(), edge = b & ~wui.bprev, rel = wui.bprev & ~b;
+    if (wui.splash) {                           /* the landing screen: any new button or key ends it (and is used up), or about 2 s */
+        if (!wui.splash_t) wui.splash_t = fm1_ms ? fm1_ms : 1;
+        if (edge || (k & ~wui.keys) || fm1_ms - wui.splash_t > 2000u) { wui.splash = 0; wui.dirty = 1; }
+        wui.bprev = b; wui.keys = k;
+        return;
+    }
     int32_t d;
 #if WT_NODRUMS
     int steps = on_steps_page(), stepkeys = steps && !wui.rec, dpg = on_dsteps();
@@ -1890,7 +1909,7 @@ static void wui_input(void)
         }
     wui.keys = k;
 #if WT_W2
-    /* On a sequence page, SEL is the shift for Octave: previous / next pattern. SEL alone still opens OSC A, on release.
+    /* On a sequence page, SEL is the shift for Octave: previous / next pattern. SEL alone does nothing.
      * Octave by itself is unchanged (the step grid, a held step's note, or the keyboard octave). */
     if ((edge & (1u << B_SEL)) && PAGES[wui.page].btn == B_SEQ) {
         wui.seq_arm = 1; wui.seq_used = 0;
@@ -1964,9 +1983,9 @@ static void wui_input(void)
         if ((WT_W2 || i != (uint32_t)B_SEL) && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
 #if WT_W2
             if (i == (uint32_t)B_SEL) continue;                              /* page change is on release, below */
-            if (i == (uint32_t)B_EDIT) {                                     /* EDIT opens OSC A; SEL held + EDIT opens OSC B */
-                if (wui.sel_down) { wui.sel_used = 1; cycle_kind(K_OSC_B); }
-                else cycle_kind(K_OSC_A);
+            if (i == (uint32_t)B_EDIT) {                                     /* EDIT steps the A then B pages; SEL held + EDIT opens OSC B */
+                if (wui.sel_down) { int pg = title_page("OSC B"); wui.sel_used = 1; if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; } }
+                else edit_step();
                 if (nav_index(B_EDIT) >= 0) { wui.navbtn = B_EDIT; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
                 continue;
             }
@@ -1991,8 +2010,7 @@ static void wui_input(void)
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
 #if WT_W2
-        if (wui.seq_arm) {                      /* a tap on a sequence page still opens OSC A; Octave used the hold, so it does not */
-            if (!wui.seq_used) wui_button(B_SEL);
+        if (wui.seq_arm) {                      /* SEL is only a shift: a tap does nothing */
             wui.seq_arm = 0; wui.seq_used = 0;
         }
 #endif
@@ -2001,8 +2019,7 @@ static void wui_input(void)
         else if (!wui.sel_used && fm1_ms - wui.sel_t0 < 600u) wui.sel_latched = 1;
 #endif
 #if WT_W2
-        else {                                  /* a tap (no EDIT, no knob, no shortcut key) still opens oscillator A */
-            if (!wui.sel_used && !wui.nav_used) cycle_kind(K_OSC_A);
+        else {                                  /* SEL is only a shift: releasing it never changes the page */
             wui.sel_down = 0;
         }
 #else
@@ -2781,6 +2798,19 @@ static void wui_draw(void)
     int band;
     wui.anim = 0;
     for (band = 0; band < 4; band++) {
+        if (wui.splash) {                       /* the landing screen: black on white */
+            static const char *const L4 = "thatsoundshot.com/wt-2/";
+            const felucca_font_t *f4 = text_w(&FONT_S, L4) <= 232 ? &FONT_S : &FONT_XS;
+            cv_begin(240, 60, C_WHITE);
+            cv_oy = -band * 60;
+            cv_text(120 - text_w(&FONT_M, "WT-2") / 2, 66, &FONT_M, "WT-2", 0);
+            cv_text(120 - text_w(&FONT_S, "Firmware for FM-1") / 2, 104, &FONT_S, "Firmware for FM-1", 0);
+            cv_text(120 - text_w(&FONT_S, "Manual & Editor At") / 2, 136, &FONT_S, "Manual & Editor At", 0);
+            cv_text(120 - text_w(f4, L4) / 2, 156, f4, L4, 0);
+            cv_oy = 0;
+            cv_blit(0, (uint32_t)band * 60u);
+            continue;
+        }
         cv_begin(240, 60, C_BG);
         cv_oy = -band * 60;
         wui_content();

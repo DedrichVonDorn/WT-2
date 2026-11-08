@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Sel is only a shift; Edit steps both oscillators; landing screen (rc4)
+- **Sel:** only a shift now. A tap on its own never changes the page, on any page (sequence pages included). Its combinations still work: Sel + Edit, Sel + Octave Left/Right (previous/next pattern on a sequence page), Sel + Algorithm (patch), and hold Sel + a white key (jump to an OSC A page).
+- **Edit:** each press steps OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE, then back to OSC A. From any other page the first press opens OSC A.
+- **Sel + Edit:** always jumps to OSC B, the start of the B pages. Edit then carries on with B WARP.
+- **Landing screen:** at power-on WT-2 shows, black on white: "WT-2" (M), "Firmware for FM-1", "Manual & Editor At", "thatsoundshot.com/wt-2/" (S). It stays about 2 s, or until any button or key is pressed; that first press only dismisses it.
+- **Build:** `out/wt2j-rc4.fwsc`, identity FM-1_922 (the same as rc1-rc3). The editor was not rebuilt; rc3's editor still matches (206 params, nothing stored changed).
+
 ### Release candidate 3 (cursor/wt2j-rc3)
 - **What it is:** rc2 (Clip threshold) plus the knob arcs and oscillator navigation, the reverb low cut, Reset effects, Sel + Octave pattern change, and the filter routing notes below. Built 2026-11-07 as `out/wt2j-rc3.fwsc` (identity FM-1_922, the same as rc1 and rc2, so M-UPGRADE may refuse it over rc2 until it is renamed with `tools/rename_pkg.py`) and `out/wt2j-rc3-editor.html`. Not flashed or tested on the FM-1.
 - **Parameters:** still 206. Intentional change: the WT-2 slot that was FDR7 (the eighth fader assignment, unused on the FM-1) is now RV_LCUT. Its stored word 8203 is Off, so older patches sound the same; a patch with the low cut turned up reads as a different fader assignment on older firmware. Defaults render bit-identically (golden, device core and wasm checks pass).

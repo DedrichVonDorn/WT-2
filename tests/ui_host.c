@@ -306,6 +306,15 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
+#if WT_W2
+    {   /* the landing screen: shown at power-on; the first button press only dismisses it */
+        int pg0 = wui.page;
+        CHECK(wui.splash, "no landing screen at power-on");
+        frame(); CHECK(wui.splash, "landing screen gone after one frame");
+        press(B_HOME);
+        CHECK(!wui.splash && wui.page == pg0, "a press did not just dismiss the landing screen (page %s)", PAGES[wui.page].title);
+    }
+#endif
 #if WT_NODRUMS
     CHECK(!strcmp(WT_PRODUCT, "WT-2"), "splash name %s", WT_PRODUCT);
 #else
@@ -318,9 +327,9 @@ int main(int argc, char **argv)
 #endif
 
 #if WT_NODRUMS
-    {   /* WT2 on the FM-1: one button per place, SEL is a page button (no mode) */
+    {   /* WT2 on the FM-1: one button per place; SEL is only a shift (a tap changes nothing) */
         static const struct { int b; const char *t, *t2; } W[] = {
-            {B_SEL, "OSC A", "A WARP"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
+            {B_SEL, "SAVE", "SAVE"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
             {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
             {B_GLO, "PERFORM", "VOICE"} };
         for (p = 0; p < 9; p++) {
@@ -339,9 +348,16 @@ int main(int argc, char **argv)
             CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SEL+EDIT opens %s", PAGES[wui.page].title);
             sim_buttons |= 1u << B_EDIT; frame();
             sim_buttons &= ~(1u << B_EDIT); frame();
-            CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "SEL+EDIT again opens %s", PAGES[wui.page].title);
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SEL+EDIT again opens %s", PAGES[wui.page].title);
             sim_buttons &= ~(1u << B_SEL); frame();
-            CHECK(!wui.sel_down && !strcmp(PAGES[wui.page].title, "B WARP"), "releasing SEL left %s", PAGES[wui.page].title);
+            CHECK(!wui.sel_down && !strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL left %s", PAGES[wui.page].title);
+            press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "EDIT from OSC B opens %s", PAGES[wui.page].title);
+            {   /* EDIT's ring: A pages, then B pages, then back to OSC A */
+                static const char *const R[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "OSC A"};
+                int r;
+                wui.page = (int8_t)page_named("FILTER");
+                for (r = 0; r < 9; r++) { press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, R[r]), "EDIT press %d opens %s", r + 1, PAGES[wui.page].title); }
+            }
             wui.page = (int8_t)page_named("OSC A"); patch = wui.patch;
             sim_buttons |= 1u << B_SEL; frame();
             turn(EN_ALGO, 1);
@@ -468,7 +484,7 @@ int main(int argc, char **argv)
                 snap("w2_fx_reset_done");
                 wui.toast_t = 0;
             }
-            {   /* Sel + Octave on a sequence page changes pattern. Octave alone still pages the grid. A Sel tap still opens OSC A. */
+            {   /* Sel + Octave on a sequence page changes pattern. Octave alone still pages the grid. A Sel tap does nothing. */
                 int cur;
                 wui.page = (int8_t)page_named("STEPS"); wui.held = -1; wui.sp = 0; wui.seq_arm = 0; wui.seq_used = 0;
                 synth.seq.cur = 3; synth.seq.next = 255; synth.seq.run = 0; cur_pat()->len = 64;
@@ -486,7 +502,7 @@ int main(int argc, char **argv)
                 sim_buttons &= ~(1u << B_SEL); frame();
                 CHECK(!strcmp(PAGES[wui.page].title, "STEPS") && synth.seq.cur == cur, "releasing Sel after Octave left the page (%s)", PAGES[wui.page].title);
                 wui.toast_t = 0; wui.seq_arm = 0;
-                press(B_SEL); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "Sel tap from STEPS opens %s", PAGES[wui.page].title);
+                press(B_SEL); CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "Sel tap from STEPS opened %s", PAGES[wui.page].title);
                 synth.seq.cur = 0; wui.sp = 0;
             }
         }

@@ -2962,7 +2962,7 @@ static void modal_panel(uint16_t fill, uint16_t ink)
     cv_rect(8, 32, 224, 194, fill);
     cv_rect(10, 34, 220, 1, ink); cv_rect(10, 223, 220, 1, ink);
     cv_rect(10, 34, 1, 190, ink); cv_rect(229, 34, 1, 190, ink);
-    cv_rect(0, 226, 240, 14, fill);           /* opaque footer: never black text over a dark page */
+    cv_rect(0, 225, 240, 15, fill);           /* opaque footer: never black text over a dark page */
 }
 static void modal_text(int y, const felucca_font_t *font, const char *t, uint16_t ink)
 { cv_text(120 - text_w(font, t) / 2, y, font, t, ink); }
@@ -2990,7 +2990,7 @@ static void wui_popup(void)
         fmt_int(nb, note / 12 - 1); modal_knob(178, 110, "K2 OCTAVE", nb, note / 12, 10, C_BLACK);
         fmt_int(nb, ((st->flags >> 4) & 15) + 1); modal_knob(62, 180, "K3 LENGTH", nb, ((st->flags >> 4) & 15), 15, C_BLACK);
         fmt_int(nb, st->vel); modal_knob(178, 180, "K4 VELOCITY", nb, st->vel, 127, C_BLACK);
-        modal_text(228, &FONT_XS, "SEQ: CLOSE   OCT: PAGE", C_BLACK);
+        modal_text(225, &FONT_XS, "SEQ: CLOSE   OCT: PAGE", C_BLACK);
     }
     if (wui.popup == 2) {
         static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -3004,7 +3004,7 @@ static void wui_popup(void)
         cv_text(156, 108, &FONT_XS, "ROOT", C_BLACK);
         cv_text(176 - text_w(&FONT_M, ROOT[root]) / 2, 132, &FONT_M, ROOT[root], C_BLACK);
         modal_text(188, &FONT_XS, "NOTES KEPT - RANGE +/-24", C_BLACK);
-        modal_text(228, &FONT_XS, "SEQ: CLOSE", C_BLACK);
+        modal_text(225, &FONT_XS, "SEQ: CLOSE", C_BLACK);
     }
     if (wui.popup == 1) {
         uint16_t green = RGB(64, 255, 96);
@@ -3017,7 +3017,7 @@ static void wui_popup(void)
         modal_knob(62, 180, "K3 COUNT-IN", wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin, 1, green);
         cv_text(112, 172, &FONT_XS, "REC FROM STOP:", green);
         cv_text(112, 188, &FONT_XS, "4 BEATS FIRST", green);
-        modal_text(228, &FONT_XS, "SEQ: CLOSE", green);
+        modal_text(225, &FONT_XS, "SEQ: CLOSE", green);
     }
 }
 #endif

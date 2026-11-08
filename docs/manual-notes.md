@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Release candidate 6 (2026-11-07 CT, cursor/wt2j-rc3)
+- **Features:** metronome (`36d602d`), non-destructive transpose (`c76af4e`), step entry (`5822c91`); control/render refinements in `ba2e387`, `4b55efe`, `f5153b7`. Details and key conflicts are recorded below, not marked as added to the published manual.
+- **Build:** `out/wt2j-rc6.fwsc`, 609680 bytes, identity **FM-1_922** (unchanged; M-UPGRADE may reject it over another FM-1_922 build). SHA-256 `d9658a3d4b1fd3badac2589a6566323eceb8c51c4e5be287608bee5604005a04`. No flashing or device validation; no editor delivered or published.
+- **Validation:** `tests/run_tests.sh` passes: core 292, drums 333, LFO 1152, WT-2 chord/FX 66, metronome audio 141958, transpose 4, UI 255 / P37 39 / WT-2 600 checks, all zero failures; native/device golden renders and both WASM suites pass. Existing warnings: unused `byp_mix` and a chord-test counter.
+- **Build limits:** app image 392468 bytes; data+BSS 67016/98304 bytes; pool 334808/344064 bytes. Register-access and soft-double checks pass. C click uses bounded integer products and a cached beat period; no sample assets or stolen synth voices.
+- **Screens:** `tools/screens` renders seven new rc6 screens at 4x (960x960). On the box: `/workspace/wt2-shots/rc6/132_rc6_metronome_off.png` through `138_rc6_step17_editor.png`. Full local render set and build/test logs are in `_scratch/wt2/rc6/`.
+
 ### Step entry mode (rc6)
 - Sel + Rec toggles explicit STEP ENTRY on/off and opens the step grid. It is separate from ordinary Rec/live recording. No transport start/stop on this chord; it cancels a pending count-in/record arm. Plain Rec (with the editor closed) exits step mode and retains normal recording behavior.
 - White keys 1..16 toggle the current page's steps immediately. LEDs stay on after release for enabled notes, and off for disabled steps, including during playback. Turning a step off keeps its note/settings ready to turn back on. Empty steps use the last note snapped to the current scale.

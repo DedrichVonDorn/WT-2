@@ -4,6 +4,14 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Step entry mode (rc6)
+- Sel + Rec toggles explicit STEP ENTRY on/off and opens the step grid. It is separate from ordinary Rec/live recording. No transport start/stop on this chord; it cancels a pending count-in/record arm. Plain Rec (with the editor closed) exits step mode and retains normal recording behavior.
+- White keys 1..16 toggle the current page's steps immediately. LEDs stay on after release for enabled notes, and off for disabled steps, including during playback. Turning a step off keeps its note/settings ready to turn back on. Empty steps use the last note snapped to the current scale.
+- There are 11 black keys for 16 white keys: black 1..8 edit steps 1..8 of the current page, or 9..16 in the second bank. **Black 9 switches banks**; the editor displays KEYS 1-8 / KEYS 9-16. Tapping a white key also selects its bank. **Black 10/11 edit previous/next step** (bounds do not wrap). Keys are numbered left to right.
+- Black-key edit pop-up: solid white panel over the dimmed page. K1 cycles the current scale's note letters within the octave (scale OFF = all 12 letters), K2 octave, K3 duration 1..16 sequencer steps, K4 velocity 1..127. Duration uses the existing step flags' high nibble; the existing gate sets the final step's fractional duration. Editing an off step does not silently turn it on. Existing extra chord notes remain untouched. The monophonic editor edits its first note.
+- Octave Left/Right pages through the current pattern's 16-step pages (up to 64); inside the editor it selects the new page's first step. Set length on PATTERN first to access longer patterns. Sel + Octave still queues previous/next pattern. Seq closes the editor but leaves step mode active; Sel + Rec exits it. While step mode is active, the keyboard edits steps even if browsing another page; Sel-held page shortcuts retain their priority.
+- Key audit: Sel+Rec was previously plain Rec, so the chord is now consumed before recording/navigation. Black keys used to select patterns on STEPS; only in explicit STEP ENTRY they edit notes instead. Normal STEPS, normal Rec and other Sel combos are preserved. No new synth params, patch words or SysEx fields; SAVE > PATTERNS persists notes/length/velocity in the existing pattern format.
+
 ### Sequence transpose (rc6)
 - Sel + Play/Stop opens a solid white transpose panel over a dimmed page, without starting/stopping or panicking playback. K1 changes the entire current pattern in exact semitones, -24..+24. The panel shows the resulting root letter (global scale root + offset, C when unset); Seq closes it.
 - Non-destructive: uses the existing pattern `trans` byte (24 = zero), as PATTERN 2 already did. It affects all notes/chords on playback, not live keyboard pitch. SAVE > PATTERNS persists it in the unchanged pattern format. No new params or SysEx fields.

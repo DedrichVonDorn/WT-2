@@ -589,6 +589,72 @@ int main(int argc, char **argv)
         CHECK(wui.popup == 2 && synth.seq.run, "shift Play while playing stopped transport");
         press(B_SEQ); wt_seq_play(&synth, 0); wui.play_t = 0;
     }
+    {   /* rc6 step entry is explicit, not REC's live-note input, and works while playing. */
+        wt_pat_t saved = *cur_pat(); int oldpat = synth.seq.cur, i, j;
+        wt_seq_play(&synth, 0); wui.rec = 0; wui.step_mode = 0; wui.sp = 0; wui.popup = 0;
+        wt_seq_clear(cur_pat()); cur_pat()->len = 64;
+        ui_p[P_SCALE] = 1; ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_SCALE, 1); wq_put(WC_PARAM, P_ROOT, 0); drain();
+        sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
+        CHECK(wui.step_mode && !wui.rec && on_steps_page(), "Sel+Rec did not enter step mode");
+        /* Every one of 64 steps, including all four pages: on stays lit after release; off is off. */
+        for (j = 0; j < 4; j++) {
+            CHECK(wui.sp == j, "step page %d not reached (%d)", j, wui.sp);
+            for (i = 0; i < 16; i++) {
+                int key = slot_key[i], at = j * 16 + i;
+                sim_keys = 1u << key; frame(); sim_keys = 0; frame();
+                CHECK((cur_pat()->step[at].flags & SF_ON) && (last_keys & (1u << key)), "step %d not on/lit", at+1);
+                sim_keys = 1u << key; frame(); sim_keys = 0; frame();
+                CHECK(!(cur_pat()->step[at].flags & SF_ON) && !(last_keys & (1u << key)), "step %d not off/dark", at+1);
+            }
+            if (j < 3) press(B_OCTUP);
+        }
+        press(B_OCTUP); CHECK(wui.sp == 3, "page overflow");
+        for (j = 0; j < 3; j++) press(B_OCTDN);
+        /* White step 12 chooses the second black-key bank. Direct black keys then address 9..16. */
+        sim_keys = 1u << slot_key[11]; frame(); sim_keys = 0; frame();
+        CHECK(wui.step_half == 1, "white step did not select matching bank");
+        sim_keys = 1u << bslot_key[3]; frame(); sim_keys = 0; frame();
+        CHECK(wui.popup == 3 && wui.step_edit == 11, "black4 bank2 did not open step12");
+        cur_pat()->step[11].note[0] = 60; cur_pat()->step[11].vel = 100;
+        turn(EN_K1, 1); CHECK(cur_pat()->step[11].note[0] == 62, "scale-letter knob did not cycle C -> D");
+        turn(EN_K1, -1); CHECK(cur_pat()->step[11].note[0] == 60, "scale-letter knob did not cycle D -> C");
+        turn(EN_K1, -1); CHECK(cur_pat()->step[11].note[0] == 71, "letter B did not wrap inside octave");
+        turn(EN_K1, 1); turn(EN_K2, 1); CHECK(cur_pat()->step[11].note[0] == 72, "octave knob did not raise C4 to C5");
+        turn(EN_K3, 3); turn(EN_K4, -20);
+        CHECK(step_len(11) == 4 && cur_pat()->step[11].vel == 80, "length/velocity editor");
+        snap("rc6_step12_note_editor");
+        CHECK(fb[36*240+20] == C_WHITE, "step editor not solid white");
+        sim_keys = 1u << bslot_key[8]; frame(); sim_keys = 0; frame();
+        CHECK(wui.step_half == 0, "black9 did not switch bank");
+        sim_keys = 1u << bslot_key[0]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 0, "black1 bank1 not step1");
+        sim_keys = 1u << bslot_key[10]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 1, "black11 not next step");
+        sim_keys = 1u << bslot_key[9]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 0, "black10 not previous step");
+        /* All knobs clamp, never implicitly enable a disabled step. */
+        turn(EN_K3, 100); turn(EN_K4, -1000);
+        CHECK(step_len(0) == 16 && cur_pat()->step[0].vel == 1 && !(cur_pat()->step[0].flags & SF_ON), "editor clamps/enabled a step");
+        turn(EN_K3, -100); turn(EN_K4, 1000);
+        CHECK(step_len(0) == 1 && cur_pat()->step[0].vel == 127, "editor lower/upper clamp");
+        press(B_OCTUP); CHECK(wui.sp == 1 && wui.step_edit == 16, "modal octave paging");
+        press(B_SEQ); CHECK(!wui.popup && wui.step_mode, "closing editor exited step mode");
+        snap("rc6_step_entry_page2");
+        /* Lit while the playhead crosses, not just while a key is down. */
+        wui.sp = 0; wui.play_t = 0; press(B_PLAY);
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK((last_keys & (1u << slot_key[0])) && synth.seq.run, "enabled step LED not steady during playback");
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK(!(last_keys & (1u << slot_key[0])), "disabled step LED stays on while playing");
+        wt_seq_play(&synth, 0);
+        CHECK(pat_save() == 0, "step edits pattern save failed");
+        wt_seq_clear(cur_pat()); CHECK(pat_load() > 0 && cur_pat()->step[11].note[0] == 72 && step_len(11) == 4 && cur_pat()->step[11].vel == 80, "step edit persistence changed format");
+        sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
+        CHECK(!wui.step_mode && !wui.rec && !wui.popup, "Sel+Rec did not toggle off");
+        /* Shift+Octave still changes patterns while step mode is active. */
+        sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
+        sim_buttons = 1u << B_SEL; frame(); press(B_OCTUP); sim_buttons = 0; frame();
+        CHECK(synth.seq.cur == (oldpat+1)%WT_NPAT && wui.sp == 0, "step mode broke Sel+Octave pattern next");
+        wui.step_mode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved;
+        ui_p[P_SCALE] = 0; wq_put(WC_PARAM, P_SCALE, 0); drain(); wui.toast_t = 0;
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

@@ -231,6 +231,8 @@ static struct {
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
     uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 4 s */
+    uint8_t step_mode, step_half;
+    int8_t step_edit;
     uint8_t popup;                             /* 1 metronome, 2 transpose, 3 step editor */
     uint8_t metro_on, metro_volume, metro_countin;
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
@@ -1023,7 +1025,7 @@ static void wui_init(void)
     wui_sync();
     str_cpy(wui.pname, wt_patch_names[0], 13);
     wui_set_sname(wt_patch_names[0]);
-    wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.last_note = 48; wui.rpk = -1;
+    wui.patch = 0; wui.page = 0; wui.oct = 0; wui.dirty = 1; wui.mod_src = S_LFO1; wui.held = -1; wui.dheld = -1; wui.step_edit = 0; wui.last_note = 48; wui.rpk = -1;
 #if WT_P37
     wui.fpend = 15; wui.ft_id = -1; wui.pheld = -1; wui.pl_pad = -1;             /* the faders do nothing until they meet their parameter's value */
 #endif
@@ -1246,6 +1248,31 @@ static void mixer_knob(int k, int32_t d);
 static void wui_knob(int k, int32_t d)
 {
 #if WT_W2
+    if (wui.popup == 3 && wui.step_edit >= 0) {
+        wt_step_t *st = &cur_pat()->step[wui.step_edit % WT_NSTEP];
+        int n = st->note[0] ? st->note[0] : wui.last_note, v, dir = d > 0 ? 1 : -1;
+        if (k == 0) {                       /* cycle scale letters inside this octave */
+            int pc = n % 12, oct = n / 12, count = d > 0 ? d : -d;
+            if (count > 128) count = 128;
+            while (count--) {
+                int guard = 12;
+                do { pc = (pc + dir + 12) % 12; }
+                while (--guard && wt_scale_snap(ui_p[P_SCALE], ui_p[P_ROOT], 60 + pc) != 60 + pc);
+            }
+            n = oct * 12 + pc;
+            st->note[0] = (uint8_t)(n < 1 ? 1 : n > 127 ? 127 : n);
+            wui.last_note = st->note[0];
+        } else if (k == 1) {
+            n += (int)d * 12;
+            if (n >= 1 && n <= 127) { st->note[0] = (uint8_t)n; wui.last_note = st->note[0]; }
+        } else if (k == 2) {
+            v = ((st->flags >> 4) & 15) + 1 + d; v = v < 1 ? 1 : v > 16 ? 16 : v;
+            st->flags = (uint8_t)((st->flags & 15) | ((v - 1) << 4));
+        } else {
+            v = st->vel + d; st->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
+        }
+        wui.dirty = 1; return;
+    }
     if (wui.popup == 2) {
         if (k == 0) {
             int v = (int)cur_pat()->trans + d;
@@ -1870,6 +1897,43 @@ static void p37_wheels(void)
 }
 #endif
 
+#if WT_W2
+static void entry_select(int step)
+{
+    if (step < 0 || step >= cur_pat()->len || step >= WT_NSTEP) return;
+    wui.step_edit = (int8_t)step; wui.sp = (uint8_t)(step / 16);
+    wui.step_half = (uint8_t)((step % 16) / 8);
+    wui.popup = 3; wui.navbtn = -1; wui.dirty = 1;
+}
+static void entry_keys(uint32_t k, uint32_t diff)
+{
+    int i;
+    for (i = 0; i < NKEYS; i++) if ((diff >> i) & 1u) {
+        if (!((k >> i) & 1u)) {          /* a key played before entering mode must still release */
+            if (wui.keynote[i]) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
+            continue;
+        }
+        if (white_slot[i] >= 0) {
+            int at = wui.sp * 16 + white_slot[i]; wt_step_t *st;
+            if (at >= cur_pat()->len || at >= WT_NSTEP) continue;
+            st = &cur_pat()->step[at];
+            if (!st->note[0]) { st->note[0] = (uint8_t)ui_snap(wui.last_note); st->vel = 100; st->gate = 60; st->prob = 100; }
+            st->flags ^= SF_ON;
+            wui.step_edit = (int8_t)at; wui.step_half = (uint8_t)(white_slot[i] / 8);
+            wui.dirty = 1;
+        } else if (black_slot[i] >= 0) {
+            int bs = black_slot[i];
+            if (bs < 8) entry_select(wui.sp * 16 + wui.step_half * 8 + bs);
+            else if (bs == 8) { wui.step_half ^= 1; wui.dirty = 1; }
+            else {
+                int at = wui.step_edit >= 0 ? wui.step_edit : wui.sp * 16;
+                entry_select(at + (bs == 9 ? -1 : 1));
+            }
+        }
+    }
+}
+#endif
+
 static void wui_input(void)
 {
     uint32_t k = plat_keys(), diff = k ^ wui.keys, i, b = plat_buttons(), edge = b & ~wui.bprev, rel = wui.bprev & ~b;
@@ -1881,6 +1945,36 @@ static void wui_input(void)
     }
     int32_t d;
 #if WT_W2
+    if ((b & (1u << B_SEL)) && (edge & (1u << B_REC))) {
+        int j;
+        rec_finish_pending(fm1_ms);
+        if (synth.metro.counting) wq_put(WC_PLAY, 0, 0);
+        wui.step_mode ^= 1; wui.rec = 0; wui.held = -1; wui.rpk = -1;
+        for (j = 0; j < NKEYS; j++) {
+            if (wui.keynote[j]) wq_put(WC_OFF, wui.keynote[j], 0);
+            wui.keynote[j] = 0; wui.recst[j] = 0;
+        }
+        wui.popup = 0; wui.page = (int8_t)title_page("STEPS");
+        wui.navbtn = -1; wui.sel_used = 1; wui.toast_t = 0; wui.dirty = 1;
+        edge &= ~((1u << B_REC) | (1u << B_SEL));
+    }
+    if (wui.step_mode && (!wui.popup || wui.popup == 3)) {
+        if (edge & ((1u << B_OCTUP) | (1u << B_OCTDN))) {
+            int dir = edge & (1u << B_OCTUP) ? 1 : -1;
+            if (b & (1u << B_SEL)) {
+                int base = synth.seq.run && synth.seq.next != 255 ? synth.seq.next : synth.seq.cur;
+                wq_put(WC_QUEUE, (uint8_t)((base + dir + WT_NPAT) % WT_NPAT), 0);
+                wui.sp = 0; wui.popup = 0; wui.step_edit = 0;
+            } else {
+                int sp = wui.sp + dir, maxp = (cur_pat()->len - 1) / 16;
+                wui.sp = (uint8_t)(sp < 0 ? 0 : sp > maxp ? maxp : sp);
+                if (wui.popup == 3) entry_select(wui.sp * 16);
+            }
+            wui.dirty = 1;
+            edge &= ~((1u << B_OCTUP) | (1u << B_OCTDN));
+        }
+        if (!(b & (1u << B_SEL))) { entry_keys(k, diff); diff = 0; }
+    }
     if ((b & (1u << B_SEL)) && (edge & (1u << B_SEQ))) {
         wui.popup = wui.popup == 1 ? 0 : 1;
         wui.navbtn = -1; wui.sel_used = 1; wui.toast_t = 0; wui.dirty = 1;
@@ -1898,7 +1992,7 @@ static void wui_input(void)
         (void)plat_enc(EN_SELECT); (void)plat_enc(EN_ALGO); (void)plat_enc(EN_PRESET);
         for (j = 0; j < NKEYS; j++) if (!((k >> j) & 1u) && wui.keynote[j]) { wq_put(WC_OFF, wui.keynote[j], 0); wui.keynote[j] = 0; }
         wui.keys = k; wui.bprev = b; wui.sel_down = (b >> B_SEL) & 1u; wui.navbtn = -1;
-        wui_vsync(); return;
+        goto ui_leds;
     }
 #endif
 #if WT_NODRUMS
@@ -2018,6 +2112,7 @@ static void wui_input(void)
     if ((edge & (1u << B_OCTUP)) && wui.oct < 3 && !steps && !dpg) { wui.oct++; wui.dirty = 1; }
     if ((edge & (1u << B_OCTDN)) && wui.oct > -3 && !steps && !dpg) { wui.oct--; wui.dirty = 1; }
     if (edge & (1u << B_PLAY)) {                /* PLAY toggles the transport; a second press within half a second is the panic: everything stops and every voice is cut */
+        if (synth.metro.counting) wui.rec = 0;
         if (wui.play_t && fm1_ms - wui.play_t < 450u) {
             wq_put(WC_PANIC, 0, 0); wui.play_t = 0;
             { int kk; for (kk = 0; kk < NKEYS; kk++) { wui.keynote[kk] = 0; wui.recst[kk] = 0; } wui.rpk = -1; wui.held = -1; wui.dheld = -1; }
@@ -2029,6 +2124,7 @@ static void wui_input(void)
 #endif
     }
     if (edge & (1u << B_REC)) {
+        wui.step_mode = 0;
         rec_finish_pending(fm1_ms); wui.rec = (uint8_t)!wui.rec; wui.rec_pos = 0; wui.dirty = 1;
 #if WT_W2
         if (wui.rec && wui.metro_countin && !synth.seq.run) wq_put(WC_COUNT, 0, 0);
@@ -2205,6 +2301,9 @@ static void wui_input(void)
         if (any && on_dsteps()) wui.dirty = 1;
     }
 #endif
+#if WT_W2
+ui_leds:
+#endif
     wui_vsync();
     {   uint32_t lit = PAGES[wui.page].btn >= 0 ? 1u << PAGES[wui.page].btn : 0u;   /* the page's button is lit, and the keys held */
         if (wui.sel_down || wui.bprev & (1u << B_SEL)) lit |= 1u << B_SEL;
@@ -2217,10 +2316,10 @@ static void wui_input(void)
 #else
         if (synth.seq.run || drums.run) lit |= 1u << B_PLAY;
 #endif
-        if (wui.rec) lit |= 1u << B_REC;
+        if (wui.rec || wui.step_mode) lit |= 1u << B_REC;
         if (ui_p[P_ARP_ON] && !WT_W2) lit |= 1u << B_ARP;
         {   uint32_t kl = k, kd = 0;                   /* the keys' lights: on the grid pages a key is lit when its step has a note */
-            if (on_steps_page() && !wui.rec) {
+            if ((on_steps_page() || wui.step_mode) && !wui.rec) {
                 const wt_pat_t *q = cur_pat();
                 int pos = synth.seq.run ? synth.seq.pos : -1, j;
                 kl = 0;
@@ -2228,12 +2327,12 @@ static void wui_input(void)
                     int si = wui.sp * 16 + j;
                     const wt_step_t *st = &q->step[si % WT_NSTEP];
                     int on = si < q->len && (st->flags & SF_ON) && st->note[0], tie = si < q->len && step_covered(si);
-                    if (si == pos) kd |= 1u << slot_key[j];             /* the step playing dips to dim (or shows dim if it is empty) */
+                    if (si == pos && !wui.step_mode) kd |= 1u << slot_key[j];             /* the step playing dips to dim (or shows dim if it is empty) */
                     else if (on) kl |= 1u << slot_key[j];
                     else if (tie) kd |= 1u << slot_key[j];              /* a note ringing over this step: dim */
                 }
                 if (wui.held >= 0 && wui.held / 16 == wui.sp) kl |= 1u << slot_key[wui.held % 16];
-                if ((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) < 11) kd |= 1u << bslot_key[(synth.seq.next != 255 ? synth.seq.next : synth.seq.cur)];
+                if (!wui.step_mode && (synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) < 11) kd |= 1u << bslot_key[(synth.seq.next != 255 ? synth.seq.next : synth.seq.cur)];
 #if !WT_NODRUMS
             } else if (on_dsteps()) {
                 const wt_dpat_t *q = dpat();
@@ -2248,7 +2347,7 @@ static void wui_input(void)
                 kd |= 1u << bslot_key[wui.dtrack % 11];
 #endif
             }
-            if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {       /* a page button held: the keys that jump to its pages light */
+            if (!wui.step_mode && wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {       /* a page button held: the keys that jump to its pages light */
                 int ni = nav_index(wui.navbtn), j;
                 kl = 0; kd = 0;
                 for (j = 0; j < nav_count(ni); j++) kl |= 1u << slot_key[j];
@@ -2402,6 +2501,7 @@ static void wui_lfoed(void)
 static void note_name(char *b, int n)
 {
     static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    n = n < 0 ? 0 : n > 127 ? 127 : n;
     str_cpy(b, NN[n % 12], 4);
     fmt_int(b + str_len(b), n / 12 - 1);
 }
@@ -2453,6 +2553,13 @@ static void wui_steps(void)
         cv_text(6, 194, &FONT_XS, "PRESS A KEY: THAT PITCH", C_HI);
         cv_text(6, 208, &FONT_XS, "K1 PITCH  K2 VEL  K3 GATE  K4 LENGTH", C_GRAY);
         cv_text(6, 222, &FONT_XS, "ENV ACCENT   LFO SLIDE   SAVE CLEAR", C_GRAY);
+    } else if (wui.step_mode) {
+        fmt_int(b, wui.sp + 1);
+        cv_text(6, 176, &FONT_S, "STEP ENTRY", C_HI);
+        cv_text(146, 176, &FONT_XS, "PAGE", C_GRAY); cv_text(184, 176, &FONT_XS, b, C_HI);
+        cv_text(6, 196, &FONT_XS, "WHITE: ON/OFF   BLACK 1-8: EDIT", C_GRAY);
+        cv_text(6, 210, &FONT_XS, wui.step_half ? "BLACK 9: BANK 9-16   10/11: PREV/NEXT" : "BLACK 9: BANK 1-8    10/11: PREV/NEXT", C_GRAY);
+        cv_text(6, 226, &FONT_XS, "OCT: PAGE   SEL+REC: EXIT", C_GRAY);
     } else if (wui.rec) {
         cv_text(6, 176, &FONT_S, "REC", RGB(255, 80, 70));
         cv_text(46, 176, &FONT_S, synth.seq.run ? "LIVE: KEYS WRITE THE NEAREST STEP" : "KEYS WRITE STEP BY STEP", C_HI);
@@ -2864,6 +2971,21 @@ static void wui_popup(void)
 {
     char nb[16];
     if (!wui.popup) return;
+    if (wui.popup == 3 && wui.step_edit >= 0) {
+        static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        const wt_step_t *st = &cur_pat()->step[wui.step_edit % WT_NSTEP];
+        int note = st->note[0] ? st->note[0] : wui.last_note;
+        modal_panel(C_WHITE, C_BLACK);
+        str_cpy(nb, "STEP ", 16); fmt_int(nb + 5, wui.step_edit + 1);
+        modal_text(40, &FONT_M, nb, C_BLACK);
+        cv_text(20, 68, &FONT_XS, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], C_BLACK);
+        cv_text(146, 68, &FONT_XS, wui.step_half ? "KEYS 9-16" : "KEYS 1-8", C_BLACK);
+        modal_knob(62, 110, "K1 NOTE", NN[note % 12], note % 12, 11, C_BLACK);
+        fmt_int(nb, note / 12 - 1); modal_knob(178, 110, "K2 OCTAVE", nb, note / 12, 10, C_BLACK);
+        fmt_int(nb, ((st->flags >> 4) & 15) + 1); modal_knob(62, 180, "K3 LENGTH", nb, ((st->flags >> 4) & 15), 15, C_BLACK);
+        fmt_int(nb, st->vel); modal_knob(178, 180, "K4 VELOCITY", nb, st->vel, 127, C_BLACK);
+        modal_text(228, &FONT_XS, "SEQ: CLOSE   OCT: PAGE", C_BLACK);
+    }
     if (wui.popup == 2) {
         static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         int trans = (int)cur_pat()->trans - 24;

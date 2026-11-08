@@ -4,6 +4,12 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Landing startup without a black frame; 3.5 s hold (rc7)
+- Normal WT-2 startup had two firmware-controlled sources of black: `lcd_init()` enabled the PA2 backlight before panel reset/setup, cleared GRAM black and enabled the display; later `fm1_main()` cleared the screen black again immediately before the first UI frame. The vendor boot ROM was not responsible for those code paths.
+- WT-2 now keeps PA2/backlight off during LCD initialization, primes panel memory white, draws all four landing bands while the display is hidden, waits for DMA, sends DISPON, allows about one refresh, then enables the backlight. The later black clear is skipped only for WT-2. WT-1 / SMK-37 behavior and safe-mode/crash/error displays are unchanged. Any transient before this application gains control cannot be ruled out without device testing; no boot ROM or updater changes.
+- The landing hold is now 3500 ms after the synth/UI is ready (previously about 4000 ms), still skippable by any new key/button without acting on that press.
+- Firmware-only rc7; no flash or on-device verification. Params, patches, setup and SysEx are unchanged.
+
 ### Release candidate 6 (2026-11-07 CT, cursor/wt2j-rc3)
 - **Features:** metronome (`36d602d`), non-destructive transpose (`c76af4e`), step entry (`5822c91`); control/render refinements in `ba2e387`, `4b55efe`, `f5153b7`. Details and key conflicts are recorded below, not marked as added to the published manual.
 - **Build:** `out/wt2j-rc6.fwsc`, 609680 bytes, identity **FM-1_922** (unchanged; M-UPGRADE may reject it over another FM-1_922 build). SHA-256 `d9658a3d4b1fd3badac2589a6566323eceb8c51c4e5be287608bee5604005a04`. No flashing or device validation; no editor delivered or published.

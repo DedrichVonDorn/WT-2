@@ -35,6 +35,12 @@ cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefine
 ./build/metronome_test
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/transpose_test tests/transpose_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/transpose_test
+# rc7: real LCD driver with traced SPI/backlight HAL, plus actual startup variant ordering.
+for NODRUMS in 0 1; do
+  cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -DWT_NODRUMS=$NODRUMS -Ifirmware/src -o build/lcd_boot_test_$NODRUMS tests/lcd_boot_test.c
+  ./build/lcd_boot_test_$NODRUMS
+done
+python3 tests/boot_order_test.py
 # the device's screens and controls on the Mac, under the memory and undefined-behaviour checkers (needs build/gen/felucca_font.h: run ./build-fw.sh once)
 if [ -f build/gen/felucca_font.h ]; then
   mkdir -p build/ui

@@ -275,7 +275,8 @@ static void fm1_main(void)
     lcd_init();
     palette_set(5);
 #if WT_NODRUMS && !WT_P37
-    boot_landing();                                 /* WT-2: the white landing screen from the start (the UI keeps it up after) */
+    boot_landing();                                 /* WT-2: render all four white bands while the display is still hidden */
+    lcd_boot_present();                             /* finish DMA, enable display, then backlight */
 #else
     draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
     draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
@@ -344,7 +345,9 @@ static void fm1_main(void)
         panel_setup();                              /* OCT- + OCT+ held at power-on */
     STAGE("4 INTERRUPTS ON");
     fm1_delay_ms(300);
+#if !(WT_NODRUMS && !WT_P37)
     lcd_fill(0, 0, 240, 240, C_BLACK);
+#endif                                              /* WT-2 keeps the already-drawn landing frame; never insert a black frame */
     STAGE("5 FIRST SCREEN");
     wui_frame();
     STAGE("6 ENTERING THE LOOP");

@@ -230,7 +230,7 @@ static struct {
     char pname[14];                             /* the loaded patch's name */
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
-    uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 4 s */
+    uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 3.5 s */
     uint8_t step_mode, step_half;
     int8_t step_edit;
     uint8_t popup;                             /* 1 metronome, 2 transpose, 3 step editor */
@@ -1938,9 +1938,9 @@ static void entry_keys(uint32_t k, uint32_t diff)
 static void wui_input(void)
 {
     uint32_t k = plat_keys(), diff = k ^ wui.keys, i, b = plat_buttons(), edge = b & ~wui.bprev, rel = wui.bprev & ~b;
-    if (wui.splash) {                           /* the landing screen: any new button or key ends it (and is used up), or about 4 s */
+    if (wui.splash) {                           /* the landing screen: any new button or key ends it (and is used up), or about 3.5 s */
         if (!wui.splash_t) wui.splash_t = fm1_ms ? fm1_ms : 1;
-        if (edge || (k & ~wui.keys) || fm1_ms - wui.splash_t > 4000u) { wui.splash = 0; wui.dirty = 1; }
+        if (edge || (k & ~wui.keys) || fm1_ms - wui.splash_t >= 3500u) { wui.splash = 0; wui.dirty = 1; }
         wui.bprev = b; wui.keys = k;
         return;
     }

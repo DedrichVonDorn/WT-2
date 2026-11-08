@@ -315,6 +315,17 @@ int main(int argc, char **argv)
         frame(); CHECK(wui.splash, "landing screen gone after one frame");
         press(B_HOME);
         CHECK(!wui.splash && wui.page == pg0, "a press did not just dismiss the landing screen (page %s)", PAGES[wui.page].title);
+        wui.splash = 1; wui.splash_t = fm1_ms;
+        fm1_ms = wui.splash_t + 3499u;
+        wui_input(); CHECK(wui.splash, "landing expired before 3.5 seconds");
+        fm1_ms = wui.splash_t + 3500u;
+        wui_input(); CHECK(!wui.splash && wui.page == pg0, "landing did not expire at 3.5 seconds");
+        wui.splash = 1; wui.splash_t = 0;
+        boot_landing();
+        CHECK(fb[0] == C_WHITE && fb[239 * 240 + 239] == C_WHITE, "boot landing corners are not white");
+        snap("rc7_landing");
+        CHECK(wui.splash, "landing dismissed during its first draw");
+        press(B_HOME);
     }
 #endif
 #if WT_NODRUMS

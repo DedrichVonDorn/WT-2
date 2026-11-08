@@ -73,7 +73,13 @@ static const wpage_t PAGES[] = {
     {"A TABLE", BT_OSCA, K_OSC_A, {"A_TABLE", "A_TABLE2", "A_MORPH", "A_PHASE"}, {"TABLE", "MORPH TO", "MORPH", "PHASE"}},
     {"A TUNE", BT_OSCA, K_OSC_A, {"A_OCT", "A_SEMI", "A_FINE", "A_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
     {"FILTER", BT_FILT, K_DIALS, {"F_TYPE", "F_CUTOFF", "F_RESO", "F_DRIVE"}, {"TYPE", "CUTOFF", "RESONANCE", "DRIVE"}},
+#if WT_W2
+    {"F1 SETUP", BT_FILT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
+    {"FILTER 2", BT_FILT, K_DIALS, {"VP_F2_TYPE", "VP_F2_CUTOFF", "VP_F2_RESO", "VP_F2_DRIVE"}, {"MODE", "CUTOFF", "RESONANCE", "DRIVE"}},
+    {"F2 SETUP", BT_FILT, K_DIALS, {"VP_F2_KEYTRK", "VP_F2_MIX", "VP_F2_ENV", "VP_F2_F1OUT"}, {"KEY TRACK", "MIX", "ENV 2 AMT", "F1 OUTPUT"}},
+#else
     {"FILTER 2", BT_FILT, K_DIALS, {"F_KEYTRK", "F_MIX", 0, 0}, {"KEY TRACK", "MIX", 0, 0}},
+#endif
     {"FLT ROUTE", BT_FILT, K_DIALS, {"A_FLT", "B_FLT", "SUB_FLT", "NOI_FLT"}, {"OSC A", "OSC B", "SUB", "NOISE"}},
     {"OSC B", BT_OSCB, K_OSC_B, {"B_ON", "B_WTPOS", "B_UNI", "B_LEVEL"}, {"OSC B", "WT POS", "UNISON", "LEVEL"}},
     {"B WARP", BT_OSCB, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
@@ -197,11 +203,11 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 /* the characters a saved sound's name is typed from (SAVE page: one knob picks the place, one the letter) */
 static const char NCHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 #define NNCH ((int)sizeof NCHARS - 1)
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_END };
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_F2_TYPE, VP_F2_CUTOFF, VP_F2_RESO, VP_F2_DRIVE, VP_F2_KEYTRK, VP_F2_MIX, VP_F2_ENV, VP_F2_F1OUT, VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST"};
-static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST", "VP_F2_TYPE", "VP_F2_CUTOFF", "VP_F2_RESO", "VP_F2_DRIVE", "VP_F2_KEYTRK", "VP_F2_MIX", "VP_F2_ENV", "VP_F2_F1OUT"};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1000, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3};
 static int pmin(int id) { return id < P_COUNT ? wt_param_kmin(id) : VP_MIN[id - P_COUNT]; }   /* bypassable: the knob's range, not the stored negative one */
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -334,7 +340,18 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
 #if WT_NODRUMS
     if (id == P_RV_SPACE) return wt_fx_space_names[v < 0 || v >= FX_RV_NSPACES ? 0 : v];
 #endif
-    if (id == P_OSC(0, O_FLT) || id == P_OSC(1, O_FLT) || id == P_SUB_FLT || id == P_NOI_FLT) return v ? "FLT ON" : "FLT OFF";
+    if (id == P_OSC(0, O_FLT) || id == P_OSC(1, O_FLT) || id == P_SUB_FLT || id == P_NOI_FLT) {
+#if WT_W2
+        static const char *const route[4] = {"DIRECT", "F1", "F2", "F1 + F2"};
+        return route[v & 3];
+#else
+        return v ? "FLT ON" : "FLT OFF";
+#endif
+    }
+#if WT_W2
+    if (id == VP_F2_TYPE) return E_FILT[v < 0 ? 0 : v > 6 ? 6 : v];
+    if (id == VP_F2_F1OUT) { static const char *const dest[4] = {"OUT", "F2", "OUT + F2", "NEITHER"}; return dest[v & 3]; }
+#endif
 #if !WT_NODRUMS
     if (id == P_DR_DIST) return wt_fx_dist_names[v & 7];
 #endif
@@ -398,13 +415,20 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     if (id == P_CH_MIX || id == P_CH_DEPTH) { fmt_pct(b, v / 10); return; }
     if (id == P_CH_RATE) { int hz10 = 1 + v * 39 / 1000; fmt_int(b, hz10 / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + hz10 % 10); b[n++] = 'H'; b[n++] = 'z'; b[n] = 0; } return; }
 #endif
-    if (id == P_F_CUTOFF && ui_p[P_F_TYPE] == 6) {                        /* a vowel filter: the cutoff is where it is between A E I O U */
+    if ((id == P_F_CUTOFF && ui_p[P_F_TYPE] == 6)
+#if WT_W2
+        || (id == VP_F2_CUTOFF && ui_p[VP_F2_TYPE] == 6)
+#endif
+       ) {                        /* a vowel filter: the cutoff is where it is between A E I O U */
         int pos = v * 1024 / 1350, sg = pos >> 8, n;
         if (sg > 3) sg = 3;
         b[0] = "AEIOU"[sg]; b[1] = '>'; b[2] = "AEIOU"[sg + 1]; b[3] = ' ';
         fmt_int(b + 4, (pos - sg * 256) * 100 / 256); n = (int)str_len(b); b[n++] = '%'; b[n] = 0;
         return;
     }
+#if WT_W2
+    if (id >= VP_F2_CUTOFF && id <= VP_F2_ENV) { fmt_pct(b, v / 10); return; }
+#endif
     if (id == P_EQ_LOW || id == P_EQ_MID || id == P_EQ_HIGH) {           /* dB with one decimal */
         int a = v < 0 ? -v : v, n = 0;
         if (v < 0) b[n++] = '-'; else if (v > 0) b[n++] = '+';
@@ -521,6 +545,13 @@ static void wui_vsync(void)
         int sl = src_slot(MSRC[i], 0);
         v[14 + i] = sl >= 0 ? ui_p[P_MX(sl, 1)] : 0;
         v[18 + i] = sl >= 0 ? ui_p[P_MX(sl, 2)] : 0;
+    }
+    for (i = VP_F2_TYPE; i <= VP_F2_F1OUT; i++) {
+#if WT_W2
+        v[i - P_COUNT] = (int16_t)wt_f2_get(ui_p, i - VP_F2_TYPE);
+#else
+        v[i - P_COUNT] = 0;
+#endif
     }
     for (i = 0; i < NVP; i++)
         if (fm1_ms - vp_t[i] > 250u && ui_p[P_COUNT + i] != v[i]) { ui_p[P_COUNT + i] = v[i]; wui.dirty = 1; }
@@ -1102,6 +1133,18 @@ static void fx_reset_init(void)
 static void wui_vset(int id, int v)
 {
     wt_pat_t *q = cur_pat();
+#if WT_W2
+    if (id >= VP_F2_TYPE && id <= VP_F2_F1OUT) {
+        int16_t before[7]; int i;
+        for (i = 0; i < 7; i++) before[i] = ui_p[P_F2_CFG + i];
+        wt_f2_edit(ui_p, id - VP_F2_TYPE, v);
+        /* Data first, activation/tag last: audio can never see an enabled F2 with stale fader bytes. */
+        for (i = 1; i < 7; i++) if (before[i] != ui_p[P_F2_CFG + i])
+            wq_put(WC_PARAM, (uint8_t)(P_F2_CFG + i), ui_p[P_F2_CFG + i]);
+        if (before[0] != ui_p[P_F2_CFG]) wq_put(WC_PARAM, P_F2_CFG, ui_p[P_F2_CFG]);
+        return;
+    }
+#endif
     switch (id) {
     case VP_LEN: q->len = (uint8_t)v; if (wui.sp * 16 >= v) wui.sp = (uint8_t)((v - 1) / 16); break;
     case VP_RATE: q->rate = (uint8_t)v; break;
@@ -1347,7 +1390,7 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #if WT_W2
     {B_SEL, "OSC", {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", 0}},
     {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", 0, 0, 0, 0}},
-    {B_HOME, "FILTER", {"FILTER", "FILTER 2", "SUB", "SUB 2", "NOISE", "NOISE 2", 0, 0}},
+    {B_HOME, "FILTER", {"FILTER", "F1 SETUP", "SUB", "SUB 2", "NOISE", "NOISE 2", "FILTER 2", "F2 SETUP", "FLT ROUTE"}},
     {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
 #else
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},

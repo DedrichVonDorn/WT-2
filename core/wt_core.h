@@ -172,6 +172,23 @@ _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 #if WT_NODRUMS
 #define P_RV_LCUT P_FDR7           /* reverb low cut: high-pass on the wet return. WT_RV_LCUT_OFF (the old FDR7 word) is flat. */
 #endif
+#if WT_NODRUMS
+/* FM-1 has no faders: seven spare words, IDs 196..202; RV_LCUT (203) is untouched.
+ * CFG is tagged (0x6e00 | mode | F1 destination<<3); untagged old patches mean F2 OFF / F1 OUT.
+ * Remaining words are cutoff, resonance, drive, keytrack, mix, ENV2 depth. No patch/SysEx growth. */
+#define P_F2_CFG P_FDR0
+#define WT_F2_TAG 0x6e00u
+#define WT_F2_MASK 0xffe0u
+enum { F2_TYPE, F2_CUTOFF, F2_RESO, F2_DRIVE, F2_KEYTRK, F2_MIX, F2_ENV, F2_F1OUT, F2_NFIELD };
+int wt_f2_get(const int16_t *p, int field);
+void wt_f2_edit(int16_t *p, int field, int value);  /* edits a parameter buffer, not a live synth */
+typedef struct {
+    int32_t fs[2][2][2];
+    int type;
+    int32_t a1, a2, a3, k, b1, b2, b3, kb, mix, drive;
+} wt_filter2_t;
+#endif
+
 extern const char *const wt_clip_names[WT_CLIP_NTYPES];
 int32_t wt_clip_curve(const int16_t *p, int32_t x);   /* the Clipper's transfer for a patch's params: x in samples (32768 = full scale), with the final clamp */
 
@@ -248,6 +265,8 @@ typedef struct {
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
     int32_t velgain;
 #if WT_NODRUMS
+    wt_filter2_t f2;
+    uint8_t f1out;                            /* bit 0 to Out, bit 1 to F2 */
     int16_t amp_atk, amp_dec, amp_rel;   /* amp envelope times after modulation (the patch value when nothing is routed) */
     int16_t gd[6];                       /* global destinations from this voice: LFO rates, chorus, sends, master */
 #endif

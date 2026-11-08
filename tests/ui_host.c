@@ -342,7 +342,7 @@ int main(int argc, char **argv)
 #if WT_NODRUMS
     {   /* WT2 on the FM-1: one button per place; SEL is only a shift (a tap changes nothing) */
         static const struct { int b; const char *t, *t2; } W[] = {
-            {B_SEL, "SAVE", "SAVE"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
+            {B_SEL, "SAVE", "SAVE"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "F1 SETUP"}, {B_LFO, "LFO 1", "MOD 1"},
             {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
             {B_GLO, "PERFORM", "VOICE"} };
         for (p = 0; p < 9; p++) {
@@ -413,7 +413,7 @@ int main(int argc, char **argv)
             turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "SELECT wraps to %s", PAGES[wui.page].title);
             turn(EN_SELECT, -1); CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "SELECT back to %s", PAGES[wui.page].title);
             wui.page = (int8_t)page_named("FILTER");
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "FILTER 2"), "SELECT off an oscillator page opens %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "F1 SETUP"), "SELECT off an oscillator page opens %s", PAGES[wui.page].title);
         }
         {   /* LFO: a press opens the LFO pages; a fast second press the MOD pages, then single presses step them, another double tap goes back */
             wui.page = (int8_t)page_named("SAVE");
@@ -469,7 +469,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 66, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch */
+            CHECK(NPAGE == 68, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -488,6 +488,30 @@ int main(int argc, char **argv)
             wui.toast_t = 0;
             wui.page = (int8_t)ai; snap("w2_about");
         }
+        {   /* rc8: F2 virtual dials fit inside the original 206-word patch, with safe tag-last activation. */
+            int f2 = page_named("FILTER 2"), setup = page_named("F2 SETUP"), route = page_named("FLT ROUTE");
+            int16_t params[P_COUNT]; char b[16];
+            wt_patch_values("init", params);
+            for (int i = 0; i < P_COUNT; i++) ui_p[i] = params[i];
+            wui_vsync();
+            CHECK(P_COUNT == 206 && NID < 256, "patch/virtual parameter bounds");
+            CHECK(f2 >= 0 && setup >= 0 && route >= 0 && pid[f2][0] == VP_F2_TYPE && pid[setup][3] == VP_F2_F1OUT, "F2 pages and controls");
+            CHECK(ui_p[VP_F2_TYPE] == 0 && ui_p[VP_F2_CUTOFF] == 1000 && ui_p[VP_F2_F1OUT] == 0, "old patches default to F2 bypass/F1 out");
+            wui.page = (int8_t)f2; wui.popup = 0; wui.sel_down = 0;
+            cq_n = 0; wui_knob(0, 1);
+            CHECK(ui_p[VP_F2_TYPE] == 1 && wt_f2_get(ui_p, F2_TYPE) == 1, "K1 enables independent F2");
+            CHECK(wt_f2_get(ui_p, F2_CUTOFF) == 1000 && wt_f2_get(ui_p, F2_MIX) == 1000, "first edit initialises stale fader words");
+            CHECK(cq_n > 0 && cq[cq_n - 1].a == P_F2_CFG, "configuration queued last"); frame();
+            turn(EN_K2, -1); turn(EN_K3, 1); turn(EN_K4, 1);
+            CHECK(wt_f2_get(ui_p, F2_CUTOFF) == 987 && wt_f2_get(ui_p, F2_RESO) == 210 && wt_f2_get(ui_p, F2_DRIVE) == 10, "F2 cutoff/resonance/drive knobs");
+            wui.page = (int8_t)setup; turn(EN_K1, 1); turn(EN_K2, -1); turn(EN_K3, -1); turn(EN_K4, 1);
+            CHECK(wt_f2_get(ui_p, F2_KEYTRK) == 10 && wt_f2_get(ui_p, F2_MIX) == 990 && wt_f2_get(ui_p, F2_ENV) == -20 && wt_f2_get(ui_p, F2_F1OUT) == 1, "F2 keytrack/mix/envelope/F1 destination knobs");
+            CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 2), "F2") && !strcmp(wui_enum(P_SUB_FLT, 3), "F1 + F2") && !strcmp(wui_enum(VP_F2_F1OUT, 2), "OUT + F2"), "four-way routing labels");
+            ui_p[VP_F2_TYPE] = 6; wui_value(b, VP_F2_CUTOFF, 0); CHECK(!strcmp(b, "A>E 0%"), "F2 vowel cutoff %s", b);
+            ui_p[VP_F2_TYPE] = 1; wui_value(b, VP_F2_CUTOFF, 1000); CHECK(!strcmp(b, "100%"), "F2 normal cutoff %s", b);
+            CHECK(nav_count(nav_index(B_HOME)) == 9, "all filter and routing pages reachable from HOME");
+            wui_sync();
+        }
         {   /* reverb SPACE on REVERB 2, and the per-source filter switches on FLT ROUTE */
             char b[16];
             int rv = page_named("REVERB 2"), fr = page_named("FLT ROUTE");
@@ -495,7 +519,7 @@ int main(int argc, char **argv)
             CHECK(!strcmp(wui_enum(P_RV_SPACE, 0), "CLASSIC") && !strcmp(wui_enum(P_RV_SPACE, 1), "BATHROOM") && !strcmp(wui_enum(P_RV_SPACE, 10), "CATHEDRAL"), "space names");
             CHECK(!strcmp(wui_enum(P_RV_SPACE, 127), "CLASSIC"), "out-of-range space reads CLASSIC");
             CHECK(fr >= 0 && PAGES[fr].btn == BT_FILT && !strcmp(PAGES[fr].p[2], "SUB_FLT"), "flt route page");
-            CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 1), "FLT ON") && !strcmp(wui_enum(P_NOI_FLT, 0), "FLT OFF"), "flt labels");
+            CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 1), "F1") && !strcmp(wui_enum(P_NOI_FLT, 0), "DIRECT"), "flt labels");
             wui_value(b, P_RV_SPACE, 7); CHECK(!strcmp(b, "HALL"), "space value %s", b);
             ui_p[P_RV_SPACE] = 10; wui.page = (int8_t)rv; snap("w2_reverb2");
             ui_p[P_SUB_FLT] = 0; wui.page = (int8_t)fr; snap("w2_fltroute");

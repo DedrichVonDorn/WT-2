@@ -63,7 +63,7 @@ static void params_init(void)
         for (f = 0; f < O_SIZE; f++) {
             mkname(nm, osc_pre[o], -1, of[f]);
 #if WT_NODRUMS
-            pd(P_OSC(o, f), nm, omin[f], f == O_WARPMODE ? 6 : omax[f], f == O_ON ? (o == 0) : odef[f]);
+            pd(P_OSC(o, f), nm, omin[f], f == O_WARPMODE ? 6 : f == O_FLT ? 3 : omax[f], f == O_ON ? (o == 0) : odef[f]);
 #else
             pd(P_OSC(o, f), nm, omin[f], omax[f], f == O_ON ? (o == 0) : odef[f]);
 #endif
@@ -75,6 +75,9 @@ static void params_init(void)
     pd(P_NOI_ON, "NOI_ON", 0, 1, 0); pd(P_NOI_TYPE, "NOI_TYPE", 0, 4, 0); pd(P_NOI_STEREO, "NOI_STEREO", 0, 1000, 0);
     pd(P_NOI_FILTER, "NOI_FILTER", -1000, 1000, 0); pd(P_NOI_LEVEL, "NOI_LEVEL", 0, 1000, 200);
     pd(P_NOI_PAN, "NOI_PAN", -1000, 1000, 0); pd(P_NOI_FLT, "NOI_FLT", 0, 1, 1);
+#if WT_NODRUMS
+    pd(P_SUB_FLT, "SUB_FLT", 0, 3, 1); pd(P_NOI_FLT, "NOI_FLT", 0, 3, 1);
+#endif
     pd(P_NOI_SMP, "NOI_SMP", 0, WT_NSAMPLES, 0); pd(P_NOI_SMP_LEVEL, "NOI_SMP_LEVEL", 0, 1000, 500);
     pd(P_NOI_SMP_PITCH, "NOI_SMP_PITCH", -24, 24, 0); pd(P_NOI_SMP_FINE, "NOI_SMP_FINE", -100, 100, 0);
     pd(P_NOI_SMP_KEY, "NOI_SMP_KEY", 0, 1, 0); pd(P_NOI_SMP_START, "NOI_SMP_START", 0, 1000, 0);
@@ -285,6 +288,35 @@ static inline uint32_t warp_phase(uint32_t p, int mode, int32_t amt)
     }
 }
 
+#if WT_NODRUMS
+static const int16_t F2_DEFAULT[F2_NFIELD] = {0, 1000, 200, 0, 0, 1000, 0, 0};
+static const int16_t F2_MIN[F2_NFIELD] = {0, 0, 0, 0, 0, 0, -1000, 0};
+static const int16_t F2_MAX[F2_NFIELD] = {6, 1350, 1000, 1000, 1000, 1000, 1000, 3};
+int wt_f2_get(const int16_t *p, int field)
+{
+    uint16_t cfg = (uint16_t)p[P_F2_CFG];
+    if (field < 0 || field >= F2_NFIELD) return 0;
+    if ((cfg & WT_F2_MASK) != WT_F2_TAG || (cfg & 7) > 6) return F2_DEFAULT[field];
+    if (field == F2_TYPE) return cfg & 7;
+    if (field == F2_F1OUT) return (cfg >> 3) & 3;
+    return clampi(p[P_F2_CFG + field], F2_MIN[field], F2_MAX[field]);
+}
+void wt_f2_edit(int16_t *p, int field, int value)
+{
+    uint16_t cfg = (uint16_t)p[P_F2_CFG];
+    if (field < 0 || field >= F2_NFIELD) return;
+    if ((cfg & WT_F2_MASK) != WT_F2_TAG || (cfg & 7) > 6) {
+        for (int i = 1; i <= F2_ENV; i++) p[P_F2_CFG + i] = F2_DEFAULT[i];
+        cfg = WT_F2_TAG;
+    }
+    value = clampi(value, F2_MIN[field], F2_MAX[field]);
+    if (field == F2_TYPE) cfg = (uint16_t)((cfg & ~7u) | (uint16_t)value);
+    else if (field == F2_F1OUT) cfg = (uint16_t)((cfg & ~24u) | ((uint16_t)value << 3));
+    else p[P_F2_CFG + field] = (int16_t)value;
+    p[P_F2_CFG] = (int16_t)cfg;
+}
+#endif
+
 /* ---------------------------------------------------------------- filter */
 static inline int32_t svf(const wt_voice_t *v, int32_t *st, int32_t x, int type)
 {
@@ -330,6 +362,75 @@ static inline int32_t softclip(int32_t x)           /* x - x^3 / 6.75, input cla
     t = (int32_t)(((int64_t)t * x) >> 15);
     return x - (int32_t)(((int64_t)t * 4854) >> 15);
 }
+
+#if WT_NODRUMS
+static inline int32_t svf2(const wt_filter2_t *f, int32_t *st, int32_t x, int type, int second)
+{
+    int32_t a1 = second ? f->b1 : f->a1, a2 = second ? f->b2 : f->a2, a3 = second ? f->b3 : f->a3;
+    int32_t k = second ? f->kb : f->k;
+    int64_t v3 = (int64_t)x - st[1];
+    int32_t v1 = (int32_t)(((int64_t)a1 * st[0] + (int64_t)a2 * v3) >> 24);
+    int32_t v2 = st[1] + (int32_t)(((int64_t)a2 * st[0] + (int64_t)a3 * v3) >> 24);
+    int32_t kv1 = (int32_t)(((int64_t)k * v1) >> 24);
+    st[0] = clampi(2 * v1 - st[0], -3000000, 3000000);
+    st[1] = clampi(2 * v2 - st[1], -3000000, 3000000);
+    if (type == 3) return x - kv1 - v2;
+    if (type == 4) return kv1;
+    if (type == 5) return x - kv1;
+    return v2;
+}
+static int32_t wt2_vc_q15(int n);
+static void filter2_prep(wt_synth_t *s, wt_voice_t *v)
+{
+    wt_filter2_t *f = &v->f2;
+    int type = wt_f2_get(s->p, F2_TYPE), dest = wt_f2_get(s->p, F2_F1OUT);
+    v->f1out = (uint8_t)(dest == 0 ? 1 : dest == 1 ? 2 : dest == 2 ? 3 : 0);
+    if (f->type != type) memset(f->fs, 0, sizeof f->fs);
+    f->type = type;
+    if (!type) return;                       /* legacy/default path: no second filter coefficients or samples */
+    int32_t cut = wt_f2_get(s->p, F2_CUTOFF);
+    int32_t env = wt_f2_get(s->p, F2_ENV);
+    int32_t res = wt_f2_get(s->p, F2_RESO);
+    env = (int32_t)(((int64_t)(v->env[1].lvl >> 15) * env) >> 15);  /* envelope storage is Q30, matrix input Q15 */
+    cut += env * 600 / 1000;
+    f->mix = wt_f2_get(s->p, F2_MIX) * 32768 / 1000;
+    int32_t drive = wt_f2_get(s->p, F2_DRIVE);
+    if (s->nact > 1) drive = (int32_t)(((int64_t)drive * wt2_vc_q15(s->nact)) >> 15);
+    f->drive = 256 + drive * 1792 / 1000;
+    if (type == 6) {
+        int32_t pos = clampi(cut, 0, 1350) * 1024 / 1350, sg = pos >> 8, fr = pos & 255;
+        int64_t k = 16777216 - (int64_t)res * 14000;
+        if (sg >= 4) { sg = 3; fr = 256; }
+        int f1 = VOW_F1[sg] + (VOW_F1[sg + 1] - VOW_F1[sg]) * fr / 256;
+        int f2 = VOW_F2[sg] + (VOW_F2[sg + 1] - VOW_F2[sg]) * fr / 256;
+        set_coef(wt_g_tbl[f1], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
+        set_coef(wt_g_tbl[f2], k, &f->b1, &f->b2, &f->b3); f->kb = (int32_t)k;
+    } else {
+        cut += (v->pitch / 256 - 60) * 10 * wt_f2_get(s->p, F2_KEYTRK) / 1000;
+        int64_t k = 33554432 - (int64_t)res * 32884;
+        set_coef(wt_g_tbl[clampi(cut, 0, 1350)], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
+    }
+}
+static inline int32_t filter2_sample(wt_filter2_t *f, int32_t x, int channel)
+{
+    int32_t y;
+    if (!f->type) return x;
+    if (f->drive > 256) x = softclip((int32_t)(((int64_t)x * f->drive) >> 8));
+    if (f->type == 6) y = (svf2(f, f->fs[0][channel], x, 4, 0) + (svf2(f, f->fs[1][channel], x, 4, 1) * 3 >> 2)) * 3;
+    else {
+        y = svf2(f, f->fs[0][channel], x, f->type <= 2 ? 1 : f->type, 0);
+        if (f->type == 2) y = svf2(f, f->fs[1][channel], y, 1, 0);
+    }
+    return x + (int32_t)(((int64_t)(y - x) * f->mix) >> 15);
+}
+static inline void route2(int route, int32_t L, int32_t R, int32_t *FL, int32_t *FR,
+                          int32_t *L2, int32_t *R2, int32_t *DL, int32_t *DR)
+{
+    if (route & 1) { *FL += L; *FR += R; }
+    if (route & 2) { *L2 += L; *R2 += R; }
+    if (!(route & 3)) { *DL += L; *DR += R; }
+}
+#endif
 
 /* ---------------------------------------------------------------- sub oscillator (analytic, anti-aliased) */
 #define SUBAMP 29490
@@ -1336,6 +1437,9 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             v->fdrive = 256 + d * 1792 / 1000;
         }
     }
+#if WT_NODRUMS
+    filter2_prep(s, v);
+#endif
 }
 
 static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *accR)
@@ -1352,6 +1456,9 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
         amp = env_tick(&v->env[0], ep);
 #else
         int32_t amp = env_tick(&v->env[0], s->p + P_ENV(0, 0));
+#endif
+#if WT_NODRUMS
+        int32_t L2 = 0, R2 = 0;
 #endif
         int32_t FL = 0, FR = 0, DL = 0, DR = 0, sig;       /* filtered and direct buses */
         env_tick(&v->env[1], s->p + P_ENV(1, 0));
@@ -1382,7 +1489,11 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 oR += (y * v->o[o].wr[u]) >> 15;
             }
             v->last[o] = (raw * v->o[o].rawnorm) >> 15;
+#if WT_NODRUMS
+            route2(v->o[o].flt, oL, oR, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
             if (v->o[o].flt) { FL += oL; FR += oR; } else { DL += oL; DR += oR; }
+#endif
         }
         if (v->sub_wl | v->sub_wr) {
             int32_t y;
@@ -1391,8 +1502,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 y = rd(v->subp, v->subsh, v->phsub, cubic) - rd(v->subp, v->subsh, v->phsub - v->subthr, cubic);
                 y = (int32_t)(((int64_t)y * v->subsc) >> 15);
             } else y = sub_sample(v->phsub, v->subw);
+            #if WT_NODRUMS
+            route2(v->subflt, (y * v->sub_wl) >> 15, (y * v->sub_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
             if (v->subflt) { FL += (y * v->sub_wl) >> 15; FR += (y * v->sub_wr) >> 15; }
             else { DL += (y * v->sub_wl) >> 15; DR += (y * v->sub_wr) >> 15; }
+#endif
         }
         if (v->noi_wl | v->noi_wr) {
             int32_t nl = noise_color(s, v, 0, v->ntype), nr = nl;
@@ -1402,8 +1517,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 v->nz_lp[1] += (int32_t)(((int64_t)(nr - v->nz_lp[1]) * v->nfa) >> 15);
                 if (v->nfilt < 0) { nl = v->nz_lp[0]; nr = v->nz_lp[1]; } else { nl -= v->nz_lp[0]; nr -= v->nz_lp[1]; }
             }
+            #if WT_NODRUMS
+            route2(v->noiflt, (nl * v->noi_wl) >> 15, (nr * v->noi_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
             if (v->noiflt) { FL += (nl * v->noi_wl) >> 15; FR += (nr * v->noi_wr) >> 15; }
             else { DL += (nl * v->noi_wl) >> 15; DR += (nr * v->noi_wr) >> 15; }
+#endif
         }
         if (v->smp_wl | v->smp_wr) {
             if (v->sdone) { v->smp_wl = v->smp_wr = 0; }
@@ -1414,8 +1533,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 if ((v->spos >> 16) >= (uint32_t)v->sn) {
                     if (s->p[P_NOI_SMP_LOOP]) v->spos -= (uint32_t)v->sn << 16; else v->sdone = 1;
                 }
-                if (v->noiflt) { FL += (y * v->smp_wl) >> 15; FR += (y * v->smp_wr) >> 15; }
+                #if WT_NODRUMS
+            route2(v->noiflt, (y * v->smp_wl) >> 15, (y * v->smp_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
+            if (v->noiflt) { FL += (y * v->smp_wl) >> 15; FR += (y * v->smp_wr) >> 15; }
                 else { DL += (y * v->smp_wl) >> 15; DR += (y * v->smp_wr) >> 15; }
+#endif
             }
         }
         if (v->ftype) {
@@ -1435,6 +1558,11 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
             FL += (int32_t)(((int64_t)(fl - FL) * v->fmix) >> 15);
             FR += (int32_t)(((int64_t)(fr - FR) * v->fmix) >> 15);
         }
+#if WT_NODRUMS
+        if (v->f1out & 2) { L2 += FL; R2 += FR; }
+        if (!(v->f1out & 1)) FL = FR = 0;
+        FL += filter2_sample(&v->f2, L2, 0); FR += filter2_sample(&v->f2, R2, 1);
+#endif
         sig = (int32_t)(((int64_t)(FL + DL) * amp) >> 15); sig = (int32_t)(((int64_t)sig * v->velgain) >> 15);
 #if WT_NODRUMS
         if (s->nact > 1) sig = softclip(sig);                    /* a chord: tame each voice before the sum */
@@ -1450,6 +1578,9 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
     if (v->env[0].st == ES_IDLE || (v->env[0].st == ES_SUS && v->env[0].lvl == 0)) {
         v->active = 0; v->gate = 0;
         memset(v->fs, 0, sizeof v->fs);
+#if WT_NODRUMS
+        memset(v->f2.fs, 0, sizeof v->f2.fs);
+#endif
         v->last[0] = v->last[1] = 0;
     }
 }

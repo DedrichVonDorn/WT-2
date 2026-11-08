@@ -164,7 +164,7 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
-    shot("System", "landing", "Power on: the landing screen (about 2 s, or until any button or key)", "WT-2 / Firmware for FM-1 / Manual & Editor At / thatsoundshot.com/wt-2/, black on white.");
+    shot("System", "landing", "Power on: the landing screen (about 3.5 s after ready, or until any button or key)", "WT-2 / Firmware for FM-1 / Manual & Editor At / thatsoundshot.com/wt-2/, black on white.");
     wui.splash = 0;
     for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
     for (k = 0; k < 30; k++) frame();
@@ -347,11 +347,11 @@ int main(int argc, char **argv)
     turn(EN_K1, 1); turn(EN_K3, 1);
     shot("rc6", "rc6_metronome_on", "Sel + Seq; K1 right, K3 right", "Metronome on, volume 60, one-bar count-in enabled.");
     press(B_SEQ); press(B_REC);
-    shot("rc6", "rc6_count_in", "Enable count-in then press Rec while stopped", "White count-in panel: four beats before playback/recording begins. Rec or Play cancels.");
+    shot("rc6", "rc6_count_in", "Enable count-in then press Rec while stopped", "Green/black count-in panel: four beats before playback/recording begins. Rec or Play cancels.");
     press(B_REC); wui.metro_countin = 0; wt_metro_set(&synth, 2, 0);
     ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_ROOT, 0); drain();
     sim_buttons = (1u << B_SEL) | (1u << B_PLAY); frame(); sim_buttons = 0; frame(); turn(EN_K1, 3);
-    shot("rc6", "rc6_transpose_d_sharp", "Sel + Play/Stop; K1 +3", "Non-destructive +3 semitone transpose, root D# from C. Solid white modal over a dimmed page.");
+    shot("rc6", "rc6_transpose_d_sharp", "Sel + Play/Stop; K1 +3", "Non-destructive +3 semitone transpose, root D# from C. Solid green/black modal over a dimmed page.");
     press(B_SEQ); cur_pat()->trans = 24;
     wt_seq_clear(cur_pat()); cur_pat()->len = 64; wui.sp = 0; wui.rec = 0;
     ui_p[P_SCALE] = 1; ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_SCALE, 1); wq_put(WC_PARAM, P_ROOT, 0); drain();
@@ -360,10 +360,65 @@ int main(int argc, char **argv)
     shot("rc6", "rc6_step_entry", "Sel + Rec, then white keys 1,4,7,10,13,16", "White keys toggle steps with persistent LEDs; Octave pages in groups of 16. Black 9 toggles direct-edit bank.");
     sim_keys = 1u << bslot_key[3]; frame(); sim_keys = 0; frame();
     cur_pat()->step[11].note[0] = 60; turn(EN_K3, 3); turn(EN_K4, -20);
-    shot("rc6", "rc6_step12_editor", "Step mode, select bank 9-16 with black 9; black 4", "Step 12: K1 scale letter, K2 octave, K3 length in steps, K4 velocity. Solid white panel, no transparency.");
+    shot("rc6", "rc6_step12_editor", "Step mode, select bank 9-16 with black 9; black 4", "Step 12: K1 scale letter, K2 octave, K3 length in steps, K4 velocity. Solid green/black panel, no transparency.");
     press(B_OCTUP);
     shot("rc6", "rc6_step17_editor", "Inside note editor: Octave Right", "Next 16-step page, editor selects its first step (17). Black 10/11 edit previous/next step.");
     press(B_SEQ); wui.step_mode = 0;
+
+    /* rc8: changed terminal overlays, new F2 pages, and modifier focus states. */
+    clear_ui_state(); wui.popup = 0; wui.step_mode = 0; wt_seq_play(&synth, 0);
+    wui_load_patch(0); drain();
+    wt_f2_edit(synth.p, F2_TYPE, 2); wt_f2_edit(synth.p, F2_CUTOFF, 800);
+    wt_f2_edit(synth.p, F2_RESO, 360); wt_f2_edit(synth.p, F2_DRIVE, 140);
+    wt_f2_edit(synth.p, F2_KEYTRK, 500); wt_f2_edit(synth.p, F2_MIX, 750);
+    wt_f2_edit(synth.p, F2_ENV, 400); wt_f2_edit(synth.p, F2_F1OUT, 2); wui_sync();
+    wui.page = (int8_t)page_named("FILTER 2");
+    shot("rc8", "rc8_filter2_lp24", "HOME hold + white 7", "Independent F2 LP24 mode, cutoff, resonance and drive.");
+    wt_f2_edit(synth.p, F2_TYPE, 6); wui_sync();
+    shot("rc8", "rc8_filter2_vowel", "FILTER 2: K1 VOWEL", "F2 vowel morph matches F1's five formants.");
+    wt_f2_edit(synth.p, F2_TYPE, 2); wui_sync(); wui.page = (int8_t)page_named("F2 SETUP");
+    shot("rc8", "rc8_f2_setup", "HOME hold + white 8", "Key tracking, mix, signed ENV2 amount, F1 output to OUT + F2.");
+    wui.page = (int8_t)page_named("F1 SETUP");
+    shot("rc8", "rc8_f1_setup", "HOME hold + white 2", "Original second F1 page, renamed to avoid confusion with the new filter.");
+    ui_p[P_OSC(0, O_FLT)] = 0; ui_p[P_OSC(1, O_FLT)] = 1; ui_p[P_SUB_FLT] = 2; ui_p[P_NOI_FLT] = 3;
+    wui.page = (int8_t)page_named("FLT ROUTE");
+    shot("rc8", "rc8_filter_routes", "HOME hold + white 9", "The four source destinations: DIRECT, F1, F2 and F1 + F2.");
+    { static const int buttons[] = {B_SEL,B_EDIT,B_HOME,B_ARP,B_FX,B_ENV,B_LFO,B_SEQ,B_GLO};
+      for (i = 0; i < 9; i++) {
+        clear_ui_state(); sim_buttons = 1u << buttons[i]; frame();
+        int ni = nav_index(buttons[i]); wui.page = (int8_t)title_page(NAV[ni].t[buttons[i] == B_HOME ? 7 : 0]);
+        for (k = 0; k < 16; k++) frame();
+        snprintf(nm, sizeof nm, "rc8_list_%s", BTN_NAME[buttons[i]]);
+        shot("rc8", nm, "Hold page button; SELECT scrolls", "Opaque green/black list; selected row green with black text; old shortcut keys retained.");
+      }
+    }
+    clear_ui_state(); wui.page = (int8_t)page_named("FX RESET"); ui_toast("EFFECTS", "RESET");
+    shot("rc8", "rc8_effects_reset", "FX RESET, turn RESET past halfway", "Existing EFFECTS RESET toast, same layout in terminal green/black.");
+    clear_ui_state(); wui.page = (int8_t)page_named("STEPS"); ui_toast("PATTERN", "2");
+    shot("rc8", "rc8_pattern_popup", "Sel + Octave Right", "Existing pattern toast, opaque terminal palette.");
+    clear_ui_state(); wui.page = (int8_t)page_named("SAVE"); wui.armed = 0; press(B_SAVE);
+    shot("rc8", "rc8_save_confirm", "SAVE page, press SAVE once", "Original inline PRESS SAVE AGAIN confirmation now green on black, not a new dialog layout.");
+    clear_ui_state(); wui.armed = 0; wui.metro_on = 1; wui.metro_volume = 60; wui.metro_countin = 1;
+    wt_metro_set(&synth, 0, 1); wt_metro_set(&synth, 2, 1); wui.page = (int8_t)page_named("FILTER"); wui.popup = 1;
+    shot("rc8", "rc8_metronome_reference", "Sel + Seq", "Unchanged exact reference green and black for every popup.");
+    press(B_SEQ); press(B_REC);
+    shot("rc8", "rc8_count_in", "Metronome count-in enabled, Rec from stopped", "Count-in panel now opaque green/black.");
+    press(B_REC); wt_metro_set(&synth, 2, 0); wui.metro_countin = 0;
+    cur_pat()->trans = 27; wui.popup = 2;
+    shot("rc8", "rc8_transpose", "Sel + Play/Stop", "Same transpose popup and keys in terminal green/black; +3/root D#.");
+    press(B_SEQ); cur_pat()->trans = 24; wt_seq_clear(cur_pat()); cur_pat()->len = 64;
+    wui.step_mode = 1; wui.rec = 0; wui.page = (int8_t)page_named("STEPS");
+    cur_pat()->step[0].flags |= SF_ON; cur_pat()->step[0].note[0] = 60; cur_pat()->step[0].vel = 100;
+    wui.sp = 3; wui.step_edit = 63;
+    sim_keys = (1u << bslot_key[0]) | (1u << slot_key[0]); frame(); sim_keys = 0; frame();
+    shot("rc8", "rc8_fsharp_jump", "Step mode: F# held + white 1", "Back to step 1/page 1, selected without toggling or editor.");
+    wui.sp = 1;
+    sim_keys = (1u << bslot_key[1]) | (1u << slot_key[11]); frame(); sim_keys = 0; frame();
+    shot("rc8", "rc8_gsharp_select", "Step mode page 2: G# held + white 12", "Step 28 selected but still off; no editor.");
+    entry_select(0);
+    shot("rc8", "rc8_step_editor_on", "Step mode: quick F# tap (bank 1)", "K1 note, K2 octave, K3 length, K4 velocity; boxed green ON; no KEYS label.");
+    cur_pat()->step[0].flags &= (uint8_t)~SF_ON;
+    shot("rc8", "rc8_step_editor_off", "Edit a disabled step", "OFF indicator without an ON box; editing keeps the step disabled.");
 
     fclose(meta);
     printf("%d screens, %d pages in this build (NPAGE)\n", nshot, NPAGE);

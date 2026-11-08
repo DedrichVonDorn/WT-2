@@ -13,7 +13,7 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Page knob on oscillator pages:** Select (the page knob, not Algorithm) steps OSC A, OSC B, A WARP, A TABLE, A TUNE, B WARP, B TABLE, B TUNE, then back to OSC A. The header reads the page name, two spaces, and the place in that list, for example `OSC B  2/8`. There are eight oscillator pages, so the example's "2/4" is 2/8. Off those pages, Select still walks every page in order. Algorithm is unchanged.
 - **Not changed:** 206 parameters, the patch format, SysEx, and the wasm.
 - **Branch:** `cursor/wt2-knob-arc-osc-nav-8bdc`, off `cursor/wt2j-screen-shots`. Not flashed.
-- **Landed:** 2026-11-07.
+- **Landed:** b28cef9, 2026-11-07.
 
 ### Distortion: Clip threshold (WT-2)
 - **What:** A Threshold knob on the synth Distortion card (SYNTH FX 2 page on the device, CLIP THRESH). It sets where the Clip mode starts to clip, from −24.0 to 0.0 dB in 0.5 dB steps, the same scale as the master clipper's threshold. Lower settings clip earlier and lower the output peak. The knob only affects the Clip mode, and it is dimmed for the other modes.

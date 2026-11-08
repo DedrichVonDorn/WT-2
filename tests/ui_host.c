@@ -655,6 +655,18 @@ int main(int argc, char **argv)
         wui.step_mode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved;
         ui_p[P_SCALE] = 0; wq_put(WC_PARAM, P_SCALE, 0); drain(); wui.toast_t = 0;
     }
+    {   /* Modal release cannot leave the old sequence-page Sel modifier armed. */
+        wui.step_mode = 0; wui.rec = 0; wui.popup = 0; wui.page = (int8_t)page_named("STEPS"); wui.sp = 0;
+        cur_pat()->len = 64;
+        int pat = synth.seq.cur;
+        sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
+        CHECK(wui.popup == 1 && !wui.seq_arm, "metronome left sequence shift armed");
+        CHECK(fb[230*240+4] == C_BLACK, "green modal footer not opaque");
+        press(B_SEQ); press(B_OCTUP);
+        CHECK(wui.sp == 1 && synth.seq.cur == pat, "unshifted Octave changed pattern after modal");
+        sim_buttons = (1u << B_SEL) | (1u << B_EDIT); frame(); sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "Sel+Edit from a sequence page no longer jumps B");
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

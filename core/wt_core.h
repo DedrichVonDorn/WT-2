@@ -402,7 +402,7 @@ typedef struct {
         uint8_t on, volume, countin, counting, beat, first;
         uint16_t left, phase, period;
         int32_t amp;
-        uint32_t acc_q8;
+        uint32_t acc_q8, beat_q8, tempo;
     } metro;
     wt_arp_t arp;
 #if !WT_NODRUMS

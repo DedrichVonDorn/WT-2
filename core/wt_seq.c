@@ -350,8 +350,10 @@ int32_t wt_metro_sample(wt_synth_t *s)
     if (!s->metro.left) return 0;
     tri = (int32_t)s->metro.phase * 4 * 1024 / s->metro.period;
     tri = tri < 2048 ? tri - 1024 : 3072 - tri;
-    out = (int32_t)((int64_t)tri * s->metro.amp * s->metro.left * s->metro.volume / (1024LL * 1323 * 100));
-    s->metro.phase = (uint16_t)((s->metro.phase + 1) % s->metro.period);
+    out = tri * s->metro.amp / 1024;
+    out = out * s->metro.left / 1323;
+    out = out * s->metro.volume / 100;     /* bounded 32-bit products, no per-sample 64-bit division */
+    if (++s->metro.phase >= s->metro.period) s->metro.phase = 0;
     s->metro.left--;
     return out;
 }
@@ -362,8 +364,14 @@ void wt_seq_count_in(wt_synth_t *s)
 }
 static int metro_block(wt_synth_t *s)
 {
-    uint32_t beat = (uint32_t)(((uint64_t)2646000u << 12) / wt_bpm_x16(s));
+    uint32_t beat, tempo;
     if (!s->seq.run && !s->metro.counting) return 0;
+    tempo = wt_bpm_x16(s);
+    if (tempo != s->metro.tempo) {
+        s->metro.tempo = tempo;
+        s->metro.beat_q8 = (uint32_t)(((uint64_t)2646000u << 12) / tempo);
+    }
+    beat = s->metro.beat_q8;
     if (s->p[P_CLK_SRC] && !s->blk_inc[s->cur_blk & 15]) return s->metro.counting;
     if (s->metro.first) {
         s->metro.first = 0;

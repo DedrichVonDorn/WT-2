@@ -1991,7 +1991,11 @@ static void wui_input(void)
         for (j = 0; j < 4; j++) { d = plat_enc(EN_K1 + j); if (d) wui_knob(j, d); }
         (void)plat_enc(EN_SELECT); (void)plat_enc(EN_ALGO); (void)plat_enc(EN_PRESET);
         for (j = 0; j < NKEYS; j++) if (!((k >> j) & 1u) && wui.keynote[j]) { wq_put(WC_OFF, wui.keynote[j], 0); wui.keynote[j] = 0; }
+        for (j = 0; j < NKEYS; j++) if ((diff & ~k) & (1u << j)) {
+            if (wui.recst[j] || wui.rpk == j) rec_release(j);
+        }
         wui.keys = k; wui.bprev = b; wui.sel_down = (b >> B_SEL) & 1u; wui.navbtn = -1;
+        wui.seq_arm = 0; wui.seq_used = 0;     /* a modal consumes Sel release too: never leave shift armed */
         goto ui_leds;
     }
 #endif
@@ -2148,7 +2152,7 @@ static void wui_input(void)
 #if WT_W2
             if (i == (uint32_t)B_SEL) continue;                              /* page change is on release, below */
             if (i == (uint32_t)B_EDIT) {                                     /* EDIT steps the A then B pages; SEL held + EDIT opens OSC B */
-                if (wui.sel_down) { int pg = title_page("OSC B"); wui.sel_used = 1; if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; } }
+                if (b & (1u << B_SEL)) { int pg = title_page("OSC B"); wui.sel_used = 1; if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; } }
                 else edit_step();
                 if (nav_index(B_EDIT) >= 0) { wui.navbtn = B_EDIT; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
                 continue;
@@ -2957,12 +2961,13 @@ static void modal_panel(uint16_t fill, uint16_t ink)
     cv_rect(8, 32, 224, 194, fill);
     cv_rect(10, 34, 220, 1, ink); cv_rect(10, 223, 220, 1, ink);
     cv_rect(10, 34, 1, 190, ink); cv_rect(229, 34, 1, 190, ink);
+    cv_rect(0, 226, 240, 14, fill);           /* opaque footer: never black text over a dark page */
 }
 static void modal_text(int y, const felucca_font_t *font, const char *t, uint16_t ink)
 { cv_text(120 - text_w(font, t) / 2, y, font, t, ink); }
 static void modal_knob(int x, int y, const char *label, const char *value, int v, int max, uint16_t ink)
 {
-    arc(x, y, 23, 225, 495, 2, RGB(96, 96, 96));
+    arc(x, y, 23, 225, 495, 2, ink == C_BLACK ? RGB(96, 96, 96) : RGB(0, 80, 16));
     arc(x, y, 23, 225, 225 + (max ? v * 270 / max : 0), 3, ink);
     cv_text(x - text_w(&FONT_XS, value) / 2, y - 6, &FONT_XS, value, ink);
     cv_text(x - text_w(&FONT_XS, label) / 2, y + 28, &FONT_XS, label, ink);
@@ -3008,7 +3013,7 @@ static void wui_popup(void)
         modal_knob(62, 116, "K1 ON/OFF", wui.metro_on ? "ON" : "OFF", wui.metro_on, 1, green);
         fmt_int(nb, wui.metro_volume);
         modal_knob(178, 116, "K2 VOLUME", nb, wui.metro_volume, 100, green);
-        modal_knob(62, 184, "K3 COUNT-IN", wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin, 1, green);
+        modal_knob(62, 180, "K3 COUNT-IN", wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin, 1, green);
         cv_text(112, 172, &FONT_XS, "REC FROM STOP:", green);
         cv_text(112, 188, &FONT_XS, "4 BEATS FIRST", green);
         modal_text(228, &FONT_XS, "SEQ: CLOSE", green);

@@ -339,6 +339,32 @@ int main(int argc, char **argv)
     draw_text_box(0, 222, 240, &FONT_S, "UPDATE MODE IN 3...", C_HI, 1);
     rec("System", "update_mode_countdown", "Hold OCT- + OCT+ for 2 s while running", "Counts down 3, 2, 1; at 5 s the device enters UBOOT (update mode). Let go to cancel.");
 
+    /* rc6: reach each new modal through real hardware-button scripts. */
+    clear_ui_state(); wui.popup = 0; wui.step_mode = 0; wui.metro_on = 0; wui.metro_volume = 60; wui.metro_countin = 0;
+    wt_seq_play(&synth, 0); wui.page = (int8_t)page_named("FILTER");
+    sim_buttons = (1u << B_SEL) | (1u << B_SEQ); frame(); sim_buttons = 0; frame();
+    shot("rc6", "rc6_metronome_off", "Sel + Seq", "Solid black terminal panel with green text/box; K1 on/off, K2 volume, K3 count-in; Seq closes.");
+    turn(EN_K1, 1); turn(EN_K3, 1);
+    shot("rc6", "rc6_metronome_on", "Sel + Seq; K1 right, K3 right", "Metronome on, volume 60, one-bar count-in enabled.");
+    press(B_SEQ); press(B_REC);
+    shot("rc6", "rc6_count_in", "Enable count-in then press Rec while stopped", "White count-in panel: four beats before playback/recording begins. Rec or Play cancels.");
+    press(B_REC); wui.metro_countin = 0; wt_metro_set(&synth, 2, 0);
+    ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_ROOT, 0); drain();
+    sim_buttons = (1u << B_SEL) | (1u << B_PLAY); frame(); sim_buttons = 0; frame(); turn(EN_K1, 3);
+    shot("rc6", "rc6_transpose_d_sharp", "Sel + Play/Stop; K1 +3", "Non-destructive +3 semitone transpose, root D# from C. Solid white modal over a dimmed page.");
+    press(B_SEQ); cur_pat()->trans = 24;
+    wt_seq_clear(cur_pat()); cur_pat()->len = 64; wui.sp = 0; wui.rec = 0;
+    ui_p[P_SCALE] = 1; ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_SCALE, 1); wq_put(WC_PARAM, P_ROOT, 0); drain();
+    sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
+    for (i = 0; i < 16; i += 3) { sim_keys = 1u << slot_key[i]; frame(); sim_keys = 0; frame(); }
+    shot("rc6", "rc6_step_entry", "Sel + Rec, then white keys 1,4,7,10,13,16", "White keys toggle steps with persistent LEDs; Octave pages in groups of 16. Black 9 toggles direct-edit bank.");
+    sim_keys = 1u << bslot_key[3]; frame(); sim_keys = 0; frame();
+    cur_pat()->step[11].note[0] = 60; turn(EN_K3, 3); turn(EN_K4, -20);
+    shot("rc6", "rc6_step12_editor", "Step mode, select bank 9-16 with black 9; black 4", "Step 12: K1 scale letter, K2 octave, K3 length in steps, K4 velocity. Solid white panel, no transparency.");
+    press(B_OCTUP);
+    shot("rc6", "rc6_step17_editor", "Inside note editor: Octave Right", "Next 16-step page, editor selects its first step (17). Black 10/11 edit previous/next step.");
+    press(B_SEQ); wui.step_mode = 0;
+
     fclose(meta);
     printf("%d screens, %d pages in this build (NPAGE)\n", nshot, NPAGE);
     return 0;

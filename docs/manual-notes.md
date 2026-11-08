@@ -4,6 +4,11 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Release candidate 3 (cursor/wt2j-rc3)
+- **What it is:** rc2 (Clip threshold) plus the knob arcs and oscillator navigation, the reverb low cut, Reset effects, Sel + Octave pattern change, and the filter routing notes below. Built 2026-11-07 as `out/wt2j-rc3.fwsc` (identity FM-1_922, the same as rc1 and rc2, so M-UPGRADE may refuse it over rc2 until it is renamed with `tools/rename_pkg.py`) and `out/wt2j-rc3-editor.html`. Not flashed or tested on the FM-1.
+- **Parameters:** still 206. Intentional change: the WT-2 slot that was FDR7 (the eighth fader assignment, unused on the FM-1) is now RV_LCUT. Its stored word 8203 is Off, so older patches sound the same; a patch with the low cut turned up reads as a different fader assignment on older firmware. Defaults render bit-identically (golden, device core and wasm checks pass).
+- **Screens:** every screen is rendered in `_scratch/wt2/firmware-screens-rc3/` (129 screens, including FX RESET and REVERB 2 with LOW CUT).
+
 ### Knob arcs, Edit / Sel, and the oscillator page knob (WT-2)
 
 - **Thicker dials:** On every screen, the knob track and the value arc are drawn one pixel thicker (the small row goes from 2px to 3px, the large 2×2 dials from 3px to 4px). The blue modulation ring is one pixel thicker as well. The position dot is unchanged.

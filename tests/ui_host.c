@@ -620,6 +620,9 @@ int main(int argc, char **argv)
         turn(EN_K1, -1); CHECK(cur_pat()->step[11].note[0] == 60, "scale-letter knob did not cycle D -> C");
         turn(EN_K1, -1); CHECK(cur_pat()->step[11].note[0] == 71, "letter B did not wrap inside octave");
         turn(EN_K1, 1); turn(EN_K2, 1); CHECK(cur_pat()->step[11].note[0] == 72, "octave knob did not raise C4 to C5");
+        turn(EN_K2, 100); CHECK(cur_pat()->step[11].note[0] == 120, "octave upper clamp");
+        turn(EN_K2, -100); CHECK(cur_pat()->step[11].note[0] == 12, "octave lower clamp preserves pitch class");
+        turn(EN_K2, 5);
         turn(EN_K3, 3); turn(EN_K4, -20);
         CHECK(step_len(11) == 4 && cur_pat()->step[11].vel == 80, "length/velocity editor");
         snap("rc6_step12_note_editor");

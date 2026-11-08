@@ -1263,8 +1263,9 @@ static void wui_knob(int k, int32_t d)
             st->note[0] = (uint8_t)(n < 1 ? 1 : n > 127 ? 127 : n);
             wui.last_note = st->note[0];
         } else if (k == 1) {
-            n += (int)d * 12;
-            if (n >= 1 && n <= 127) { st->note[0] = (uint8_t)n; wui.last_note = st->note[0]; }
+            int pc = n % 12, oct = n / 12 + d, lo = pc == 0 ? 1 : 0, hi = (127 - pc) / 12;
+            oct = oct < lo ? lo : oct > hi ? hi : oct;
+            st->note[0] = (uint8_t)(oct * 12 + pc); wui.last_note = st->note[0];
         } else if (k == 2) {
             v = ((st->flags >> 4) & 15) + 1 + d; v = v < 1 ? 1 : v > 16 ? 16 : v;
             st->flags = (uint8_t)((st->flags & 15) | ((v - 1) << 4));

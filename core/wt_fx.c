@@ -270,6 +270,52 @@ void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len)
 /* ===================================================================== */
 /* Reverb (er99_verb_tick), adds its return into out                      */
 /* ===================================================================== */
+/* WT-2 low cut: Hz of the wet high-pass, or 0 when the stored word is off (the filter is not run). */
+int wt_rv_lcut_hz(int raw)
+{
+    static uint16_t tab[WT_RV_LCUT_SPAN];
+    static int ready;
+    int t;
+    if (!ready) {
+        ready = 1;
+        for (t = 0; t < WT_RV_LCUT_SPAN; t++) {
+            float hz = 20.0f * fm_expf((float)t * (3.91202300543f / 127.0f));   /* 20 Hz * 50^(t/127) -> 1 kHz */
+            int h = (int)(hz + 0.5f);
+            if (t == WT_RV_LCUT_SPAN - 1) h = 1000;
+            if (h < 20) h = 20;
+            if (h > 1000) h = 1000;
+            tab[t] = (uint16_t)h;
+        }
+    }
+    t = raw - (WT_RV_LCUT_OFF + 1);
+    if (t < 0 || t >= WT_RV_LCUT_SPAN) return 0;
+    return tab[t];
+}
+
+void fxbus_set_lcut(fxbus_t *f, int raw)
+{
+    int hz = wt_rv_lcut_hz(raw);
+    if (!hz) { f->rv_lc_on = 0; f->rv_lc_hz = 0.0f; return; }
+    if ((int)f->rv_lc_hz != hz) {
+        d9_biquad_set(&f->rv_lc[0], D9_HP, (float)hz, 0.7071f);
+        d9_biquad_set(&f->rv_lc[1], D9_HP, (float)hz, 0.7071f);
+        if (f->rv_lc_hz == 0.0f) { d9_biquad_reset(&f->rv_lc[0]); d9_biquad_reset(&f->rv_lc[1]); }
+        f->rv_lc_hz = (float)hz;
+    }
+    f->rv_lc_on = 1;
+}
+
+/* the wet high-pass still has a tail after the lines have gone quiet. Off: nothing is added. */
+static void rv_lc_drain(fxbus_t *f, float *out, float *out_r, int n)
+{
+    int i;
+    if (!f->rv_lc_on) return;
+    for (i = 0; i < n; ++i) {
+        out[i] += d9_biquad_tick(&f->rv_lc[0], 0.0f);
+        if (out_r) out_r[i] += d9_biquad_tick(&f->rv_lc[1], 0.0f);
+    }
+}
+
 /* WT-2 spaces (modified from er99_verb_tick): the same lines, the space's taps, feedback, pre-delay, diffusion and width */
 static void fx_reverb_space(fxbus_t *f, const float *in, float *out, float *out_r, int n)
 {
@@ -277,8 +323,10 @@ static void fx_reverb_space(fxbus_t *f, const float *in, float *out, float *out_
         int any = 0;
         for (int i = 0; i < n; ++i)
             any |= in[i] != 0.0f;
-        if (!any)
+        if (!any) {
+            rv_lc_drain(f, out, out_r, n);
             return;
+        }
     }
     float damp = 0.75f - f->rv_tone * 0.55f + f->rv_damp;
     if (damp < 0.0f) damp = 0.0f;
@@ -359,9 +407,16 @@ static void fx_reverb_space(fxbus_t *f, const float *in, float *out, float *out_
             ar1[p] = yr + bo * apg;
             yr = bo - yr * apg;
             apr1 = p + 1 >= fx_alr[1] ? 0 : p + 1;
-            out[i] += y * wl + yr * wr_;             /* mid / side: the space's width */
-            out_r[i] += yr * wl + y * wr_;
-        } else
+            if (f->rv_lc_on) {                        /* high-pass on the wet return; off, the two adds below are unchanged */
+                out[i] += d9_biquad_tick(&f->rv_lc[0], y * wl + yr * wr_);
+                out_r[i] += d9_biquad_tick(&f->rv_lc[1], yr * wl + y * wr_);
+            } else {
+                out[i] += y * wl + yr * wr_;         /* mid / side: the space's width */
+                out_r[i] += yr * wl + y * wr_;
+            }
+        } else if (f->rv_lc_on)
+            out[i] += d9_biquad_tick(&f->rv_lc[0], y * lvl);
+        else
             out[i] += y * lvl;
         quiet = (wr == 0 && in[i] == 0.0f) ? quiet + 1 : 0;
     }
@@ -378,8 +433,10 @@ static void fx_reverb(fxbus_t *f, const float *in, float *out, float *out_r, int
         int any = 0;
         for (int i = 0; i < n; ++i)
             any |= in[i] != 0.0f;
-        if (!any)
-            return;                         /* silent in, silent lines: 0 out */
+        if (!any) {
+            rv_lc_drain(f, out, out_r, n);  /* silent in, silent lines: 0 out (the low cut may still be ringing) */
+            return;
+        }
     }
     const float damp = 0.75f - f->rv_tone * 0.55f;
     const float fb = f->rv_decay;
@@ -426,7 +483,8 @@ static void fx_reverb(fxbus_t *f, const float *in, float *out, float *out_r, int
             y = bo - y * 0.5f;
             f->apos[1] = p + 1 >= fx_al[1] ? 0 : p + 1;
         }
-        out[i] += y * lvl;
+        if (f->rv_lc_on) out[i] += d9_biquad_tick(&f->rv_lc[0], y * lvl);
+        else out[i] += y * lvl;
         if (out_r) {                        /* the right: the combs, alternate signs, its own allpasses */
             float yr = acc_r * 0.25f;
             int32_t p = f->aposr[0];
@@ -439,7 +497,8 @@ static void fx_reverb(fxbus_t *f, const float *in, float *out, float *out_r, int
             ar1[p] = yr + bo * 0.5f;
             yr = bo - yr * 0.5f;
             f->aposr[1] = p + 1 >= fx_alr[1] ? 0 : p + 1;
-            out_r[i] += yr * lvl;
+            if (f->rv_lc_on) out_r[i] += d9_biquad_tick(&f->rv_lc[1], yr * lvl);
+            else out_r[i] += yr * lvl;
         }
         quiet = (wr == 0 && in[i] == 0.0f) ? quiet + 1 : 0;
     }

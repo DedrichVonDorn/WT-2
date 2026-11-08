@@ -139,7 +139,7 @@ enum {
     P_LFO1_KEY, P_LFO2_KEY,                     /* an LFO restarting at a note: 0 free-running, 1 at every note, 2 at the first note of a phrase (none held) */
     P_LFO1_POL, P_LFO2_POL,                     /* an LFO's swing: 0 both ways, 1 positive only (0 .. top), 2 negative only (bottom .. 0); each at full strength */
     P_FDR0,                                     /* the P37's faders, 4 banks x 4: P_FDR0 .. P_FDR0 + 7, two assignments each (a parameter number + 1, 0 = none; low byte, high byte) */
-    P_FDR7 = P_FDR0 + 7,
+    P_FDR7 = P_FDR0 + 7,                        /* WT-2 (FM-1 has no faders): this slot is RV_LCUT. See WT_RV_LCUT_OFF. */
     P_DR_ACCENT,                                /* the LOUD drum accent: -127..127 = relative to the step's velocity, 128..255 = fixed velocity (value - 128) */
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
     P_COUNT
@@ -169,6 +169,9 @@ _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
  * simply 0 dB there. Still 206 parameters. */
 #define P_DIST_THR P_DR_MUTE
 #define WT_DIST_CLIP 2             /* SYN_DIST: the mode the threshold applies to (Off, Diode, Clip, ...) */
+#if WT_NODRUMS
+#define P_RV_LCUT P_FDR7           /* reverb low cut: high-pass on the wet return. WT_RV_LCUT_OFF (the old FDR7 word) is flat. */
+#endif
 extern const char *const wt_clip_names[WT_CLIP_NTYPES];
 int32_t wt_clip_curve(const int16_t *p, int32_t x);   /* the Clipper's transfer for a patch's params: x in samples (32768 = full scale), with the final clamp */
 

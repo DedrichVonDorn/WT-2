@@ -24,7 +24,8 @@
  * Modified for WT-2 (Dedrich): reverb spaces. A SPACE choice (BATHROOM .. CATHEDRAL) re-tunes the same
  * comb and allpass lines: shorter comb taps for small rooms, per-comb feedback set from a decay time,
  * stronger allpass diffusion, a 23 ms pre-delay line and a mid/side width. Space 0 (CLASSIC) is the
- * original X0X / 9W9 reverb, sample for sample. */
+ * original X0X / 9W9 reverb, sample for sample.
+ * A low cut (fxbus_set_lcut) is a high-pass on the wet return only. Off, the return is added exactly as before. */
 #pragma once
 #include <stdint.h>
 #include "fx_dsp.h"
@@ -68,6 +69,10 @@ struct fxbus {
     float rv_apg, rv_width, rv_damp;  /* allpass diffusion, stereo width, damping offset */
     int16_t *rv_pre;                  /* pre-delay line (pool on the device) */
     int32_t rv_pre_d, rv_pre_w, rv_qmax;
+    /* WT-2 low cut: high-pass on the wet return. rv_lc_on == 0: the return is added exactly as before, and these are not ticked. */
+    d9_biquad_t rv_lc[2];
+    int32_t rv_lc_on;
+    float rv_lc_hz;
     /* delay */
     float dl_time_ms, dl_fdbk, dl_tone, dl_level, bpm, wear;
     int32_t dl_div, dl_type;
@@ -102,6 +107,13 @@ extern const char *const wt_fx_space_names[FX_RV_NSPACES];
 /* WT-2: the reverb's space (0 CLASSIC .. 10 CATHEDRAL), re-derives the loop from the space and RvDec / RvTone */
 void fxbus_set_space(fxbus_t *f, int space);
 float fxbus_space_rt60(int space);   /* the space's nominal decay time (s) at the default RvDec, 0 for CLASSIC */
+/* WT-2 reverb low cut. The stored word WT_RV_LCUT_OFF (the old FDR7 fader assignment, in every patch made before this)
+ * is flat: the high-pass is not in the path. One step above that is about 20 Hz, and WT_RV_LCUT_SPAN steps up is 1 kHz,
+ * on the reverb's wet return only. wt_rv_lcut_hz returns 0 when the filter is off. */
+#define WT_RV_LCUT_OFF 8203
+#define WT_RV_LCUT_SPAN 128
+int wt_rv_lcut_hz(int raw);
+void fxbus_set_lcut(fxbus_t *f, int raw);
 extern const char *const wt_fx_dist_names[8], *const wt_fx_div_names[13], *const wt_fx_type_names[2];
 void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len);
 void fxbus_set_bpm(fxbus_t *f, float bpm);

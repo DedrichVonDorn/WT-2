@@ -139,12 +139,15 @@ static const wpage_t PAGES[] = {
     {"TAPE", B_FX, K_DIALS, {"DL_WEAR", "DL_PING", 0, 0}, {"WEAR", "PING-PONG", 0, 0}},
     {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_DECAY", "RV_TONE", "RV_LEVEL"}, {"SYNTH SEND", "DECAY", "TONE", "RETURN"}},
 #if WT_NODRUMS
-    {"REVERB 2", B_FX, K_DIALS, {"RV_SPACE", "RV_HPF", 0, 0}, {"SPACE", "HI-PASS", 0, 0}},
+    {"REVERB 2", B_FX, K_DIALS, {"RV_SPACE", "RV_HPF", "RV_LCUT", 0}, {"SPACE", "HI-PASS", "LOW CUT", 0}},
 #else
     {"REVERB 2", B_FX, K_DIALS, {"RV_HPF", 0, 0, 0}, {"HI-PASS", 0, 0, 0}},
 #endif
     {"EQ", B_FX, K_DIALS, {"EQ_LOW", "EQ_MID", "EQ_HIGH", "EQ_ON"}, {"LOW", "MID", "HIGH", "EQ"}},
     {"EQ 2", B_FX, K_DIALS, {"EQ_LOWF", "EQ_MIDF", "EQ_Q", "EQ_HIGHF"}, {"LOW FREQ", "MID FREQ", "MID Q", "HIGH FREQ"}},
+#if WT_NODRUMS
+    {"FX RESET", B_FX, K_DIALS, {"VP_FXRST", 0, 0, 0}, {"RESET", 0, 0, 0}},
+#endif
     {"ARP", BT_ARP, K_DIALS, {"ARP_ON", "ARP_MODE", "ARP_RATE", "ARP_OCT"}, {"ARP", "MODE", "RATE", "OCTAVES"}},
     {"ARP 2", BT_ARP, K_DIALS, {"ARP_GATE", "ARP_SWING", "ARP_LATCH", 0}, {"GATE", "SWING", "LATCH", 0}},
     {"VOICE", B_GLO, K_DIALS, {"VOICEMODE", "GLIDE", "BEND", "TUNE"}, {"MODE", "GLIDE", "BEND RANGE", "TUNE"}},
@@ -189,11 +192,11 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 /* the characters a saved sound's name is typed from (SAVE page: one knob picks the place, one the letter) */
 static const char NCHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 #define NNCH ((int)sizeof NCHARS - 1)
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_END };
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH"};
-static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST"};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, 20, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8};
 static int pmin(int id) { return id < P_COUNT ? wt_param_kmin(id) : VP_MIN[id - P_COUNT]; }   /* bypassable: the knob's range, not the stored negative one */
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -227,6 +230,7 @@ static struct {
     char pname[14];                             /* the loaded patch's name */
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
+    uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
     uint8_t recst[NKEYS];                       /* REC live: the step a key wrote (+1), and when */
@@ -331,6 +335,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
 #endif
     if (id == P_DR_SEQ || id == P_CORE2) return E_ONOFF[v & 1];
     if (id == VP_CLEAR) return v ? "DONE" : "TURN >";
+    if (id == VP_FXRST) return v ? 0 : "TURN >";   /* 0 at rest; the number climbs until the reset fires */
     if (id >= P_COUNT) return 0;
     if (id == P_OSC(0, O_TABLE) || id == P_OSC(0, O_TABLE2) || id == P_OSC(1, O_TABLE) || id == P_OSC(1, O_TABLE2)) return E_TABLES[v % 3];
     if (id == P_CPUMODE) return E_CPU[v % 3];
@@ -402,6 +407,12 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
         return;
     }
 #if WT_NODRUMS
+    if (id == P_RV_LCUT) {                                               /* high-pass on the reverb's wet signal; the bottom of the knob is flat */
+        int hz = wt_rv_lcut_hz(v), n;
+        if (!hz) { str_cpy(b, "OFF", 15); return; }
+        fmt_int(b, hz); n = (int)str_len(b); b[n++] = 'H'; b[n++] = 'z'; b[n] = 0;
+        return;
+    }
     if (id == P_DIST_THR) {                                              /* the Clip mode's threshold: 0.5 dB steps */
         int a = v < 0 ? -v : v, n = 0;
         if (v < 0) b[n++] = '-';
@@ -493,6 +504,7 @@ static void wui_vsync(void)
         v[32] = wui.rfrom; v[33] = wui.rcnt; v[34] = (int16_t)((wui.opf & 8) ? 1 : 0);
         v[35] = (int16_t)(wui.npos + 1);
         { const char *cp = NCHARS; int k = 0; while (cp[k] && cp[k] != wui.sname[wui.npos]) k++; v[36] = (int16_t)(cp[k] ? k : 0); }
+        v[37] = 0;                                 /* VP_FXRST rests at TURN >; it is not a pattern setting */
     }
     for (i = 0; i < 4; i++) {                       /* where each LFO / envelope goes (the first matrix slot it is the source of) */
         int sl = src_slot(MSRC[i], 0);
@@ -1037,6 +1049,32 @@ static void wui_mod_knob(int id, int32_t d)     /* hold SEL and turn: the select
     wui.dirty = 1;
 }
 
+#if WT_NODRUMS
+/* every effect parameter, back to the init patch. Not a stored parameter: the FX RESET dial calls this. */
+static int fx_effect_param(int id)
+{
+    if (id >= P_FX0 && id <= P_FX_DLSEND) return 1;
+    if (id == P_SYN_DIST || id == P_SYN_DRIVE || id == P_DIST_THR) return 1;
+#if WT_LFOSHAPES
+    if (id == P_CH_MIX || id == P_CH_RATE || id == P_CH_DEPTH || id == P_DR_DIST) return 1;
+#endif
+    if (id >= P_EQ_ON && id <= P_EQ_HIGHF) return 1;
+    if (id == P_CLIP_TYPE || id == P_CLIP_DRIVE || id == P_CLIP_THR || id == P_CLIP_MIX || id == P_CLIP_OUT) return 1;
+    if (id == P_RV_SPACE || id == P_RV_LCUT) return 1;
+    return 0;
+}
+static void fx_reset_init(void)
+{
+    int16_t init[P_COUNT];
+    int id;
+    wt_patch_values(wt_patch_names[0], init);
+    for (id = 0; id < P_COUNT; id++) if (fx_effect_param(id) && ui_p[id] != init[id]) {
+        ui_p[id] = init[id];
+        wq_put(WC_PARAM, (uint8_t)id, init[id]);
+    }
+}
+#endif
+
 /* a pattern setting turned on a dial */
 static void wui_vset(int id, int v)
 {
@@ -1123,6 +1161,11 @@ static void wui_vset(int id, int v)
     case VP_NCH: wui.sname[wui.npos % 11] = NCHARS[v % NNCH]; wui.armed = 0; wui.msg = 0; break;
     case VP_SLOT: wui.slot = (uint8_t)(v - 1); wui.armed = 0; wui.msg = 0; break;
     case VP_WHAT: wui.what = (uint8_t)v; wui.armed = 0; wui.msg = 0; break;
+#if WT_NODRUMS
+    case VP_FXRST:                              /* past halfway, so a nudge does not fire it */
+        if (v >= 5) { fx_reset_init(); ui_p[VP_FXRST] = 0; ui_toast("EFFECTS", "RESET"); }
+        break;
+#endif
     default:                                    /* VP_CLEAR: turned up, the pattern is emptied */
         if (v) { wt_seq_clear(q); wui.clear_msg = 1; wui.clear_t = fm1_ms; }
         break;
@@ -1246,7 +1289,7 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #endif
 #if WT_NODRUMS
 #if WT_LFOSHAPES
-    {B_FX, "FX", {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB", "EQ", 0, 0}},
+    {B_FX, "FX", {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB", "EQ", "FX RESET", 0}},
 #else
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DELAY", "REVERB", "EQ", 0, 0, 0}},
 #endif
@@ -1846,6 +1889,26 @@ static void wui_input(void)
             }
         }
     wui.keys = k;
+#if WT_W2
+    /* On a sequence page, SEL is the shift for Octave: previous / next pattern. SEL alone still opens OSC A, on release.
+     * Octave by itself is unchanged (the step grid, a held step's note, or the keyboard octave). */
+    if ((edge & (1u << B_SEL)) && PAGES[wui.page].btn == B_SEQ) {
+        wui.seq_arm = 1; wui.seq_used = 0;
+        edge &= ~(1u << B_SEL);
+    }
+    if (wui.seq_arm && PAGES[wui.page].btn == B_SEQ && (edge & ((1u << B_OCTUP) | (1u << B_OCTDN)))) {
+        int dir = (edge & (1u << B_OCTUP)) && (edge & (1u << B_OCTDN)) ? 0 : (edge & (1u << B_OCTUP)) ? 1 : -1;
+        if (dir) {
+            int base = (synth.seq.run && synth.seq.next != 255) ? (int)synth.seq.next : (int)synth.seq.cur;
+            int nxt = (base + dir + WT_NPAT) % WT_NPAT;
+            char nb[8];
+            wq_put(WC_QUEUE, (uint8_t)nxt, 0);
+            wui.sp = 0; wui.seq_used = 1;
+            fmt_int(nb, nxt + 1); ui_toast("PATTERN", nb);
+        }
+        edge &= ~((1u << B_OCTUP) | (1u << B_OCTDN));
+    }
+#endif
     if (steps && wui.held >= 0 && !wui.rec) {       /* a step is held: these buttons edit it */
         wt_step_t *st = &cur_pat()->step[wui.held];
         if (edge & (1u << B_ENV)) { st->flags ^= SF_ACCENT; wui.held_used = 1; wui.dirty = 1; }
@@ -1927,6 +1990,12 @@ static void wui_input(void)
         }
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
+#if WT_W2
+        if (wui.seq_arm) {                      /* a tap on a sequence page still opens OSC A; Octave used the hold, so it does not */
+            if (!wui.seq_used) wui_button(B_SEL);
+            wui.seq_arm = 0; wui.seq_used = 0;
+        }
+#endif
         if (wui.sel_ignore) wui.sel_ignore = 0;
 #if !WT_P37 && !WT_W2
         else if (!wui.sel_used && fm1_ms - wui.sel_t0 < 600u) wui.sel_latched = 1;

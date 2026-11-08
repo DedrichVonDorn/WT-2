@@ -321,7 +321,7 @@ int main(int argc, char **argv)
     {   /* WT2 on the FM-1: one button per place, SEL is a page button (no mode) */
         static const struct { int b; const char *t, *t2; } W[] = {
             {B_SEL, "OSC A", "A WARP"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
-            {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "CHORUS"}, {B_SEQ, "STEPS", "PATTERN"},
+            {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
             {B_GLO, "PERFORM", "VOICE"} };
         for (p = 0; p < 9; p++) {
             wui.page = (int8_t)page_named("SAVE");
@@ -409,14 +409,14 @@ int main(int argc, char **argv)
             CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");
             CHECK(co >= 0 && pid[co][0] == wt_param_find("FX_COMP"), "compress FX_COMP knob");
             wui.page = (int8_t)page_named("SAVE"); press(B_FX); press(B_FX); press(B_FX);
-            CHECK(!strcmp(PAGES[wui.page].title, "COMPRESS"), "FX third press is %s", PAGES[wui.page].title);
+            CHECK(!strcmp(PAGES[wui.page].title, "CHORUS"), "FX third press is %s", PAGES[wui.page].title);
             wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO);
             CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL third press is %s", PAGES[wui.page].title);
         }
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 64, "page count %d", NPAGE);   /* 63 + FLT ROUTE */
+            CHECK(NPAGE == 66, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -447,6 +447,48 @@ int main(int argc, char **argv)
             ui_p[P_RV_SPACE] = 10; wui.page = (int8_t)rv; snap("w2_reverb2");
             ui_p[P_SUB_FLT] = 0; wui.page = (int8_t)fr; snap("w2_fltroute");
             ui_p[P_RV_SPACE] = 0; ui_p[P_SUB_FLT] = 1;
+            {   /* LOW CUT on REVERB 2, in Hz, flat at the old FDR7 word */
+                char b[16];
+                int rst;
+                CHECK(pid[rv][2] == P_RV_LCUT && !strcmp(PAGES[rv].l[2], "LOW CUT"), "low cut dial");
+                wui_value(b, P_RV_LCUT, WT_RV_LCUT_OFF); CHECK(!strcmp(b, "OFF"), "low cut off reads %s", b);
+                wui_value(b, P_RV_LCUT, WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN); CHECK(!strcmp(b, "1000Hz"), "low cut top reads %s", b);
+                ui_p[P_RV_LCUT] = (int16_t)(WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN); wui.page = (int8_t)rv; snap("w2_reverb_lowcut");
+                ui_p[P_RV_LCUT] = WT_RV_LCUT_OFF;
+                rst = page_named("FX RESET");
+                CHECK(rst >= 0 && PAGES[rst].btn == B_FX && pid[rst][0] == VP_FXRST, "FX RESET is the last FX page");
+                CHECK(rst == NPAGE - 1 || PAGES[rst + 1].btn != B_FX, "something follows FX RESET in the FX group");
+                wui.page = (int8_t)rst; frame();
+                wui_value(b, VP_FXRST, ui_p[VP_FXRST]); CHECK(!strcmp(b, "TURN >"), "reset dial rests at %s", b);
+                snap("w2_fx_reset");
+                ui_p[P_FX_RVSEND] = 80; ui_p[P_SYN_DIST] = 3; ui_p[VP_FXRST] = 0;
+                turn(EN_K1, 1); CHECK(ui_p[P_FX_RVSEND] == 80 && ui_p[VP_FXRST] == 1, "a nudge does not reset (dial %d)", ui_p[VP_FXRST]);
+                turn(EN_K1, 4); CHECK(ui_p[P_FX_RVSEND] == 0 && ui_p[P_SYN_DIST] == 0 && ui_p[VP_FXRST] == 0, "reset send %d dist %d", ui_p[P_FX_RVSEND], ui_p[P_SYN_DIST]);
+                CHECK(wui.toast_t && !strcmp(wui.toast, "EFFECTS") && !strcmp(wui.toast2, "RESET"), "reset toast %s %s", wui.toast, wui.toast2);
+                snap("w2_fx_reset_done");
+                wui.toast_t = 0;
+            }
+            {   /* Sel + Octave on a sequence page changes pattern. Octave alone still pages the grid. A Sel tap still opens OSC A. */
+                int cur;
+                wui.page = (int8_t)page_named("STEPS"); wui.held = -1; wui.sp = 0; wui.seq_arm = 0; wui.seq_used = 0;
+                synth.seq.cur = 3; synth.seq.next = 255; synth.seq.run = 0; cur_pat()->len = 64;
+                press(B_OCTUP); CHECK(wui.sp == 1 && synth.seq.cur == 3, "octave alone pages the grid (page %d pat %d)", wui.sp, synth.seq.cur);
+                wui.sp = 0;
+                sim_buttons |= 1u << B_SEL; frame();
+                CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "Sel down left the sequence page (%s)", PAGES[wui.page].title);
+                sim_buttons |= 1u << B_OCTUP; frame(); sim_buttons &= ~(1u << B_OCTUP); frame();
+                CHECK(synth.seq.cur == 4 && wui.sp == 0, "Sel + Octave Right -> pattern %d", synth.seq.cur);
+                CHECK(wui.toast_t && !strcmp(wui.toast2, "5"), "pattern toast %s", wui.toast2);
+                snap("w2_pattern_toast");
+                sim_buttons |= 1u << B_OCTDN; frame(); sim_buttons &= ~(1u << B_OCTDN); frame();
+                CHECK(synth.seq.cur == 3, "Sel + Octave Left -> pattern %d", synth.seq.cur);
+                cur = synth.seq.cur;
+                sim_buttons &= ~(1u << B_SEL); frame();
+                CHECK(!strcmp(PAGES[wui.page].title, "STEPS") && synth.seq.cur == cur, "releasing Sel after Octave left the page (%s)", PAGES[wui.page].title);
+                wui.toast_t = 0; wui.seq_arm = 0;
+                press(B_SEL); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "Sel tap from STEPS opens %s", PAGES[wui.page].title);
+                synth.seq.cur = 0; wui.sp = 0;
+            }
         }
         {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
             int mi = page_named("MIDI");

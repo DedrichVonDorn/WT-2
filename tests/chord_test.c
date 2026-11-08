@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* WT-2 only: chord headroom, the gain rider, unison on the top note, and the CPU governor.
  * Also prints host CPU (fraction of realtime) and the synth object size. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -306,6 +307,87 @@ int main(void)
             if (f) { fprintf(f, "0 %u\n-12 %u\n-48 %u\n", h0, dist_hash(WT_DIST_CLIP, -12, &pk1), h2); fclose(f); }
             printf("dist Clip peak 0 dB %d, -6 dB %d, -24 dB %d\n", pk0, pk1, pk2);
         }
+    }
+    {   /* reverb low cut: the default word is the old FDR7 assignment, and those renders match the base branch bit for bit.
+         * A high setting takes the low end out of the tail. The filter is on the wet return, so the dry note is not the thing under test. */
+        static const uint32_t base_h[4] = {619544977u, 3457843260u, 3487576908u, 1515787164u};
+        int16_t p[P_COUNT], buf[256];
+        int k, bad = 0, hz0, hz20, hz1k;
+        CHECK(wt_param_find("RV_LCUT") == P_FDR7 && wt_param_find("FDR7") < 0, "RV_LCUT reuses FDR7");
+        CHECK(wt_param_desc[P_RV_LCUT].def == WT_RV_LCUT_OFF && wt_param_desc[P_RV_LCUT].min == WT_RV_LCUT_OFF && wt_param_desc[P_RV_LCUT].max == WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN, "low cut range");
+        CHECK(wt_rv_lcut_hz(WT_RV_LCUT_OFF) == 0 && wt_rv_lcut_hz(WT_RV_LCUT_OFF + 1) >= 20 && wt_rv_lcut_hz(WT_RV_LCUT_OFF + 1) <= 22, "off and 20 Hz");
+        CHECK(wt_rv_lcut_hz(WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN) == 1000, "top is 1 kHz (%d)", wt_rv_lcut_hz(WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN));
+        hz0 = wt_rv_lcut_hz(WT_RV_LCUT_OFF); hz20 = wt_rv_lcut_hz(WT_RV_LCUT_OFF + 1); hz1k = wt_rv_lcut_hz(WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN);
+        printf("low cut Hz: off %d, first %d, top %d\n", hz0, hz20, hz1k);
+        for (k = 0; k < WT_NPATCHES; k++) { wt_patch_values(wt_patch_names[k], p); if (p[P_RV_LCUT] != WT_RV_LCUT_OFF) bad++; }
+        CHECK(bad == 0, "factory patches load the low cut flat (%d not)", bad);
+        wt_synth_init(&synth); wt_synth_set_param(&synth, P_RV_LCUT, 100); CHECK(synth.p[P_RV_LCUT] == WT_RV_LCUT_OFF, "a stray fader word stays flat (%d)", synth.p[P_RV_LCUT]);
+        wt_synth_set_param(&synth, P_RV_LCUT, 30000); CHECK(synth.p[P_RV_LCUT] == WT_RV_LCUT_OFF, "above the knob stays flat");
+        {
+            wt_table_t t[3]; wt_sample_t g[3], sm[3];
+            const char *names[4] = {"init", "rev0", "rev3", "pad"};
+            int si, send[4] = {0, 110, 110, 0}, spc[4] = {0, 0, 3, 0};
+            FILE *f = fopen("build/lcut_ref.txt", "w");
+            wt_gen_basic_shapes(&t[0]); wt_gen_fold_sine(&t[1]); wt_gen_odd_even(&t[2]); wt_gen_samples(g);
+            for (si = 0; si < 3; si++) sm[si] = g[si];
+            for (si = 0; si < 4; si++) {
+                uint32_t h = 2166136261u; int n, j;
+                wt_synth_init(&synth);
+                for (j = 0; j < 3; j++) { wt_synth_set_table(&synth, j, &t[j]); wt_synth_set_sample(&synth, j, &sm[j]); }
+                wt_patch_values(si == 3 ? "pad" : "init", p);
+                for (j = 0; j < P_COUNT; j++) wt_synth_set_param(&synth, j, p[j]);
+                if (send[si]) wt_synth_set_param(&synth, P_FX_RVSEND, send[si]);
+                if (spc[si]) wt_synth_set_param(&synth, P_RV_SPACE, spc[si]);
+                wt_synth_note_on(&synth, 60, 110);
+                for (n = 0; n < 22050; n += 128) { wt_synth_render(&synth, buf, 128); for (j = 0; j < 256; j++) h = (h ^ (uint16_t)buf[j]) * 16777619u; }
+                wt_synth_note_off(&synth, 60);
+                for (; n < 44100; n += 128) { wt_synth_render(&synth, buf, 128); for (j = 0; j < 256; j++) h = (h ^ (uint16_t)buf[j]) * 16777619u; }
+                CHECK(h == base_h[si], "%s hash %u, base %u", names[si], h, base_h[si]);
+                if (f) fprintf(f, "%s %u\n", names[si], h);
+                printf("low cut default %-5s %u\n", names[si], h);
+            }
+            if (f) fclose(f);
+        }
+        {   /* tail after a short note: energy under ~120 Hz, low cut off against 1 kHz */
+            double e_off = 0, e_cut = 0, a = 1.0 - exp(-2.0 * 3.141592653589793 * 120.0 / 44100.0);
+            int pass, n, j;
+            for (pass = 0; pass < 2; pass++) {
+                double lp = 0, e = 0;
+                base(&synth);
+                wt_synth_set_param(&synth, P_ENV(0, E_DEC), 80); wt_synth_set_param(&synth, P_ENV(0, E_SUS), 0); wt_synth_set_param(&synth, P_ENV(0, E_REL), 40);
+                wt_synth_set_param(&synth, P_FX_RVSEND, 127); wt_synth_set_param(&synth, P_FX0 + FX_RV_LEVEL, 110);
+                wt_synth_set_param(&synth, P_RV_SPACE, 7);
+                if (pass) wt_synth_set_param(&synth, P_RV_LCUT, WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN);
+                wt_synth_note_on(&synth, 48, 120);
+                for (n = 0; n < 8000; n += 128) wt_synth_render(&synth, buf, 128);
+                wt_synth_note_off(&synth, 48);
+                for (n = 0; n < 20000; n += 128) {
+                    wt_synth_render(&synth, buf, 128);
+                    if (n < 4000) continue;                          /* let the dry release finish; then the tail */
+                    for (j = 0; j < 256; j += 2) { double x = 0.5 * (buf[j] + buf[j + 1]); lp += a * (x - lp); e += lp * lp; }
+                }
+                if (pass) e_cut = e; else e_off = e;
+            }
+            printf("reverb tail low energy off %.0f, 1 kHz cut %.0f\n", e_off, e_cut);
+            CHECK(e_off > 1.0e5 && e_cut * 8.0 < e_off, "low cut did not thin the tail (%.0f vs %.0f)", e_cut, e_off);
+        }
+    }
+    {   /* per-source filter routing, the other sources: a closed lowpass, then the source taken off the filter */
+        int on_pk, off_pk, cl, n[1] = {48};
+        base(&synth); wt_synth_set_param(&synth, P_OSC(0, O_LEVEL), 0); wt_synth_set_param(&synth, P_SUB_ON, 1); wt_synth_set_param(&synth, P_SUB_LEVEL, 1000);
+        wt_synth_set_param(&synth, P_F_TYPE, 1); wt_synth_set_param(&synth, P_F_MIX, 1000); wt_synth_set_param(&synth, P_F_CUTOFF, 0);
+        wt_synth_set_param(&synth, P_SUB_FLT, 1); render_notes(&synth, n, 1, 8192, 2048, &on_pk, &cl);
+        base(&synth); wt_synth_set_param(&synth, P_OSC(0, O_LEVEL), 0); wt_synth_set_param(&synth, P_SUB_ON, 1); wt_synth_set_param(&synth, P_SUB_LEVEL, 1000);
+        wt_synth_set_param(&synth, P_F_TYPE, 1); wt_synth_set_param(&synth, P_F_MIX, 1000); wt_synth_set_param(&synth, P_F_CUTOFF, 0);
+        wt_synth_set_param(&synth, P_SUB_FLT, 0); render_notes(&synth, n, 1, 8192, 2048, &off_pk, &cl);
+        CHECK(off_pk > 4 * on_pk && off_pk > 400, "sub bypasses the filter (on %d off %d)", on_pk, off_pk);
+        base(&synth); wt_synth_set_param(&synth, P_OSC(0, O_LEVEL), 0); wt_synth_set_param(&synth, P_NOI_ON, 1); wt_synth_set_param(&synth, P_NOI_LEVEL, 1000);
+        wt_synth_set_param(&synth, P_F_TYPE, 1); wt_synth_set_param(&synth, P_F_MIX, 1000); wt_synth_set_param(&synth, P_F_CUTOFF, 0);
+        wt_synth_set_param(&synth, P_NOI_FLT, 1); render_notes(&synth, n, 1, 8192, 2048, &on_pk, &cl);
+        base(&synth); wt_synth_set_param(&synth, P_OSC(0, O_LEVEL), 0); wt_synth_set_param(&synth, P_NOI_ON, 1); wt_synth_set_param(&synth, P_NOI_LEVEL, 1000);
+        wt_synth_set_param(&synth, P_F_TYPE, 1); wt_synth_set_param(&synth, P_F_MIX, 1000); wt_synth_set_param(&synth, P_F_CUTOFF, 0);
+        wt_synth_set_param(&synth, P_NOI_FLT, 0); render_notes(&synth, n, 1, 8192, 2048, &off_pk, &cl);
+        CHECK(off_pk > 4 * on_pk && off_pk > 400, "noise bypasses the filter (on %d off %d)", on_pk, off_pk);
     }
     printf("chord_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

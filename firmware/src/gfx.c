@@ -41,7 +41,11 @@ static const palette_t PALETTES[] = {
     /* Producer Tools' dark scheme: charcoal body, hairline 3A3A40, muted grey labels, orange and violet accents */
     {"PRODUCER", {RGB(58, 58, 64), RGB(96, 98, 108), RGB(156, 163, 175), RGB(245, 160, 64), RGB(184, 156, 245)}},
 };
-#define C_BG RGB(30, 31, 35)         /* Producer Tools' dark body */
+#if WT_NODRUMS && !WT_P37
+#define C_BG C_BLACK                /* WT-2 page ground: RGB565 0x0000; landing and modal fills are explicit */
+#else
+#define C_BG RGB(30, 31, 35)         /* Producer Tools' dark body (WT-1 / SMK-37 unchanged) */
+#endif
 #define C_CELL RGB(40, 41, 47)       /* an empty step / key */
 #define C_VIOLET RGB(150, 112, 230)
 #define C_VTINT RGB(63, 53, 96)      /* a step with a note */

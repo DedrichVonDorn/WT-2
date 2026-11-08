@@ -60,6 +60,13 @@ if [ -f build/gen/felucca_font.h ]; then
   cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
      -o build/ui_host_w2 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
   ./build/ui_host_w2 build/ui_w2
+  # rc9: exact screen hashes; native PPM only (no 4x renders/contact sheet/editor build).
+  SCREEN_DIR=${WT_TEST_TMPDIR:-build/screen_goldens}
+  mkdir -p "$SCREEN_DIR/raw"
+  cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
+     -o "$SCREEN_DIR/screens_host" tools/screens/screens_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+  "$SCREEN_DIR/screens_host" "$SCREEN_DIR"
+  python3 tests/screen_golden_test.py "$SCREEN_DIR"
 fi
 ./build-host.sh >/dev/null
 if [ "${WT_FIRMWARE_ONLY:-0}" = 1 ]; then

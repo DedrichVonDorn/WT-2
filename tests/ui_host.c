@@ -328,6 +328,25 @@ int main(int argc, char **argv)
         press(B_HOME);
     }
 #endif
+#if WT_W2
+    {   /* rc9: every page uses true black, independent of theme; white landing tested above. */
+        int saved_page = wui.page;
+        CHECK(C_BG == C_BLACK && C_BG == 0x0000, "WT-2 page ground is not RGB565 black");
+        cv_begin(240, 60, C_BG);
+        int black = 1; for (int pixel = 0; pixel < 240 * 60; pixel++) if (cv_px[pixel] != 0) black = 0;
+        CHECK(black, "canvas initial fill not uniformly zero");
+        for (int theme = 0; theme < NPALETTES; theme++) {
+            palette_set(theme);
+            CHECK(C_DIM && C_GRAY && C_AMB && C_HI, "theme %d loses text/highlights against black", theme);
+        }
+        palette_set(5);
+        for (int page = 0; page < NPAGE; page++) {
+            wui.page = (int8_t)page; wui_draw();
+            CHECK(fb[239 * 240 + 239] == C_BLACK, "page %s bottom ground is not black", PAGES[page].title);
+        }
+        wui.page = (int8_t)saved_page; wui.dirty = 1;
+    }
+#endif
 #if WT_NODRUMS
     CHECK(!strcmp(WT_PRODUCT, "WT-2"), "splash name %s", WT_PRODUCT);
 #else

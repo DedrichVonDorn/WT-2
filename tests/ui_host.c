@@ -672,8 +672,9 @@ int main(int argc, char **argv)
         }
         press(B_SAVE); CHECK(wui.armed && fs_saves == 0, "the first SAVE press stored (or did not arm)");
         snap("save_armed");
-        { int nwh = 0, px; for (px = 0; px < 240 * 240; px++) nwh += fb[px] == C_WHITE; CHECK(nwh > 8000, "save confirm is not a white panel (%d)", nwh); }
-        CHECK(fb[0] != C_BG && fb[0] != C_WHITE, "the page behind the save confirm was not dimmed");
+        { int ng = 0, px; for (px = 0; px < 240 * 240; px++) ng += fb[px] == RGB(64, 255, 96); CHECK(ng > 1500, "save confirm has no green border (%d)", ng); }
+        CHECK(fb[32 * 240 + 20] == C_BLACK, "save confirm fill is not black");
+        CHECK(fb[0] != C_BG && fb[0] != C_BLACK, "the page behind the save confirm was not dimmed");
         press(B_SAVE); CHECK(wui.msg == 1 && fs_saves == 1 && !strcmp(uname[2], newname), "not saved: msg %d saves %d name '%s'", wui.msg, fs_saves, uname[2]);
         snap("save_done");
         turn(EN_ALGO, 1);                                            /* next patch: a factory one (slot 3 is the only saved one: from U3 the next is the first factory) */
@@ -1064,8 +1065,9 @@ int main(int argc, char **argv)
         wui.page = (int8_t)page_named("PERFORM");
         sim_buttons |= 1u << B_EDIT; frame(); frame(); for (k = 0; k < 14; k++) frame();       /* hold EDIT: the shortcut list appears */
         snap("quick_jump");
-        { int nwh = 0, px; for (px = 0; px < 240 * 240; px++) nwh += fb[px] == C_WHITE; CHECK(nwh > 8000, "shortcut list is not a white panel (%d)", nwh); }
-        CHECK(fb[0] != C_BG && fb[0] != C_WHITE, "the page behind the shortcut list was not dimmed");
+        { int ng = 0, px; for (px = 0; px < 240 * 240; px++) ng += fb[px] == RGB(64, 255, 96); CHECK(ng > 1500, "shortcut list has no green border (%d)", ng); }
+        CHECK(fb[32 * 240 + 20] == C_BLACK, "shortcut list fill is not black");
+        CHECK(fb[0] != C_BG && fb[0] != C_BLACK, "the page behind the shortcut list was not dimmed");
         { uint32_t want = 0; for (i2 = 0; i2 < 5; i2++) want |= 1u << key_of_slot[i2]; CHECK(last_keys == want, "keys lit while EDIT is held: %08x (want %08x)", last_keys, want); }
         sim_keys = 1u << key_of_slot[2]; frame(); sim_keys = 0; frame();
         CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "EDIT + key 3 opens %s", PAGES[wui.page].title);

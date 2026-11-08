@@ -17,7 +17,7 @@
  *
  * SAVE: the SAVE button opens the SAVE page: K1 picks a user slot (U1..U20), K2 what to store (the patch, the 16 patterns, both, or erase the slot);
  * press SAVE again to do it. ALGORITHM steps through the factory patches and the saved ones. Stored in the flash store (plat_store_*).
- * The armed confirm, and the list that appears while a page button is held, are white pop-ups (pop_panel): the page behind them is dimmed,
+ * The armed confirm, and the list that appears while a page button is held, are green-on-black pop-ups (pop_panel): the page behind them is dimmed,
  * and the keys that already did the job still do it.
  *
  * MODULATION BY HAND: hold SEL, choose the source with ALGORITHM, and turn the knob of the parameter you want it on
@@ -2677,18 +2677,21 @@ static void wui_p37overlay(void)                 /* the fader assignment while F
  * pop-up can call pop_dim, pop_panel, pop_confirm or pop_list: the behaviour of those screens lives with them.
  * The FM-1 panel is RGB565 (lcd.c COLMOD 0x55), so the page behind a pop-up is mixed with grey. A 1-bit panel
  * would checkerboard every other pixel instead (pop_grey returns 0).
- * From the outside of the panel: 2px black margin, 1px black border, 8px padding. The bottom row is the keys
- * that already work while the pop-up is open. */
+ * From the outside of the panel: 2px margin, 1px border, 8px padding. The bottom row is the keys
+ * that already work while the pop-up is open.
+ * Colours are the metronome pop-up on origin/cursor/wt2j-rc3 (commit 36d602d and later): black fill,
+ * green ink RGB(64, 255, 96), and the dim track green RGB(0, 80, 16) for unselected rows. */
 #define POP_PAD 8
-#define POP_FRAME 3                 /* 2px black margin + 1px black border */
+#define POP_FRAME 3                 /* 2px margin + 1px border */
 #define POP_IN (POP_FRAME + POP_PAD)
 #define POP_TOP 27                  /* under the page title, so that line is dimmed and not cut */
-#define POP_FOOT_Y 213              /* S, then 8px pad, then the 3px black edge at the bottom of the screen */
+#define POP_FOOT_Y 213              /* S, then 8px pad, then the 3px edge at the bottom of the screen */
 #define POP_CX POP_IN
 #define POP_CW (240 - 2 * POP_IN)
 #define POP_CY (POP_TOP + POP_IN)
-#define POP_FILL 1                  /* selected choice: black bar, white text. 0 draws a 2px underline instead */
-#define POP_ROW RGB(168, 168, 168)  /* unselected list rows */
+#define POP_FILL 1                  /* selected choice: solid bar, inverted text. 0 draws a 2px underline instead */
+#define POP_GREEN RGB(64, 255, 96)  /* metronome ink */
+#define POP_DIMG RGB(0, 80, 16)     /* metronome dim track: unselected rows */
 
 static int pop_grey(void)
 {
@@ -2715,8 +2718,8 @@ static void pop_dim(void)
  * x,y,w,h are the outer box, including the 2px margin and the 1px border. */
 static void pop_panel(int x, int y, int w, int h)
 {
-    cv_rect(x, y, w, h, C_BLACK);
-    cv_rect(x + POP_FRAME, y + POP_FRAME, w - 2 * POP_FRAME, h - 2 * POP_FRAME, C_WHITE);
+    cv_rect(x, y, w, h, POP_GREEN);
+    cv_rect(x + POP_FRAME, y + POP_FRAME, w - 2 * POP_FRAME, h - 2 * POP_FRAME, C_BLACK);
 }
 static void pop_sheet(void)
 {
@@ -2740,7 +2743,7 @@ static void pop_center(int x, int y, int w, const felucca_font_t *f, const char 
 }
 static void pop_footer(const char *s)
 {
-    pop_center(POP_CX, POP_FOOT_Y, POP_CW, &FONT_S, s, C_BLACK);
+    pop_center(POP_CX, POP_FOOT_Y, POP_CW, &FONT_S, s, POP_GREEN);
 }
 /* key hint in XS, then NO or YES in S. on: the choice that the keys will do. */
 static void pop_choice(int x, int y, int w, const char *key, const char *label, int on)
@@ -2750,14 +2753,14 @@ static void pop_choice(int x, int y, int w, const char *key, const char *label, 
     if (bw > w) bw = w;
     bx = x + (w - bw) / 2;
     tx = bx + (bw - lw) / 2;
-    if (key && key[0]) pop_center(x, y, w, &FONT_XS, key, C_BLACK);
+    if (key && key[0]) pop_center(x, y, w, &FONT_XS, key, POP_GREEN);
     y += (int)FONT_XS.h + 4;
 #if POP_FILL
-    if (on) { cv_rect(bx, y, bw, 24, C_BLACK); cv_text(tx, y + 4, &FONT_S, label, C_WHITE); }
-    else cv_text(tx, y + 4, &FONT_S, label, C_BLACK);
+    if (on) { cv_rect(bx, y, bw, 24, POP_GREEN); cv_text(tx, y + 4, &FONT_S, label, C_BLACK); }
+    else cv_text(tx, y + 4, &FONT_S, label, POP_GREEN);
 #else
-    cv_text(tx, y + 4, &FONT_S, label, C_BLACK);
-    if (on) cv_rect(tx, y + 4 + (int)FONT_S.h, lw, 2, C_BLACK);
+    cv_text(tx, y + 4, &FONT_S, label, POP_GREEN);
+    if (on) cv_rect(tx, y + 4 + (int)FONT_S.h, lw, 2, POP_GREEN);
 #endif
 }
 static int pop_body_h(const char *b)
@@ -2769,9 +2772,9 @@ static void pop_confirm(const char *title, const char *a, const char *b, const c
 {
     int cx = POP_CX, cw = POP_CW, cy = pop_place(pop_body_h(b)), col;
     pop_sheet();
-    pop_center(cx, cy, cw, &FONT_M, title, C_BLACK); cy += (int)FONT_M.h + 8;
-    if (a && a[0]) { pop_center(cx, cy, cw, &FONT_XS, a, C_BLACK); cy += (int)FONT_XS.h; }
-    if (b && b[0]) { cy += 4; pop_center(cx, cy, cw, &FONT_XS, b, C_BLACK); cy += (int)FONT_XS.h; }
+    pop_center(cx, cy, cw, &FONT_M, title, POP_GREEN); cy += (int)FONT_M.h + 8;
+    if (a && a[0]) { pop_center(cx, cy, cw, &FONT_XS, a, POP_GREEN); cy += (int)FONT_XS.h; }
+    if (b && b[0]) { cy += 4; pop_center(cx, cy, cw, &FONT_XS, b, POP_GREEN); cy += (int)FONT_XS.h; }
     cy += 16;
     col = (cw - 16) / 2;
     pop_choice(cx, cy, col, lk, left, sel == 0);
@@ -2807,7 +2810,7 @@ static void pop_save(void)
     pop_confirm(title, a, b, "K1-K4", "SAVE", "NO", "YES", 1, "K1-K4  SAVE");
 }
 /* rows of S. More than nine keeps the selected row in the middle and shows the ones next to it.
- * sel < 0: nothing is the current row, so every row is the grey bar. */
+ * sel < 0: nothing is the current row, so every row is the dim green bar. */
 static void pop_list(const char *const *rows, int n, int sel, const char *foot)
 {
     int cx = POP_CX, cw = POP_CW, cy, vis, start, i, k, block;
@@ -2826,8 +2829,8 @@ static void pop_list(const char *const *rows, int n, int sel, const char *foot)
     for (i = 0; i < vis; i++) {
         int idx = start + i, on = idx == sel;
         if (idx < 0 || idx >= n || !rows[idx]) { cy += (int)FONT_S.h; continue; }
-        cv_rect(cx, cy, cw, (int)FONT_S.h, on ? C_BLACK : POP_ROW);
-        pop_center(cx, cy, cw, &FONT_S, rows[idx], on ? C_WHITE : C_BLACK);
+        cv_rect(cx, cy, cw, (int)FONT_S.h, on ? POP_GREEN : POP_DIMG);
+        pop_center(cx, cy, cw, &FONT_S, rows[idx], on ? C_BLACK : POP_GREEN);
         cy += (int)FONT_S.h;
     }
     cy += 8;
@@ -2835,7 +2838,7 @@ static void pop_list(const char *const *rows, int n, int sel, const char *foot)
     k = (int)str_len(ctr);
     ctr[k++] = ' '; ctr[k++] = '/'; ctr[k++] = ' '; ctr[k] = 0;
     fmt_int(ctr + k, n);
-    pop_center(cx, cy, cw, &FONT_XS, ctr, C_BLACK);
+    pop_center(cx, cy, cw, &FONT_XS, ctr, POP_GREEN);
     pop_footer(foot);
     wui.anim = 1;
 }
@@ -2861,13 +2864,13 @@ static void pop_faders(void)
     fmt_int(title + k, wui.fbank + 1);
     pop_sheet();
     cy = pop_place((int)FONT_M.h + 8 + 4 * 20);
-    pop_center(cx, cy, cw, &FONT_M, title, C_BLACK);
+    pop_center(cx, cy, cw, &FONT_M, title, POP_GREEN);
     cy += (int)FONT_M.h + 8;
     for (i = 0; i < 4; i++) {
         int id = fdr_get(wui.fbank, i);
         pop_num_name(store[i], 24, i + 1, id >= 0 ? pname(id) : "-");
-        cv_rect(cx, cy + 2, cw, (int)FONT_S.h, POP_ROW);
-        pop_center(cx, cy + 2, cw, &FONT_S, store[i], C_BLACK);
+        cv_rect(cx, cy + 2, cw, (int)FONT_S.h, POP_DIMG);
+        pop_center(cx, cy + 2, cw, &FONT_S, store[i], POP_GREEN);
         cy += 20;
     }
     pop_footer("K5-K8  RELEASE");

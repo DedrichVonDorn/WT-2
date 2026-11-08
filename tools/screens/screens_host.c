@@ -238,7 +238,7 @@ int main(int argc, char **argv)
             sim_buttons = 1u << NB2[k]; frame(); for (i = 0; i < 16; i++) frame();
             snprintf(nm, sizeof nm, "shortcuts_%s", BTN_NAME[NB2[k]]); for (i = 0; nm[i]; i++) if (nm[i] >= 'A' && nm[i] <= 'Z') nm[i] = (char)(nm[i] + 32); else if (nm[i] == '-' || nm[i] == '+') nm[i] = '_';
             snprintf(how, sizeof how, "Hold %s (about 0.2 s)", BTN_NAME[NB2[k]]);
-            shot("Overlays", nm, how, "List picker: white panel, the current page a black bar, other rows grey, n / total under the list. A white key still jumps.");
+            shot("Overlays", nm, how, "List picker: black panel, green border, the current page a green bar with black text, other rows dim green, n / total under the list. A white key still jumps.");
             sim_buttons = 0; frame();
         }
     }

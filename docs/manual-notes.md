@@ -4,6 +4,10 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Green terminal overlays (rc8)
+- All WT-2 modal panels (transpose, note editor, count-in), shortcut lists and toasts (including pattern changes and EFFECTS RESET) now share the metronome's exact black `C_TERM_BG` and `RGB(64,255,96)` green `C_TERM_FG`; dim knob tracks use its existing dark green. Selected list rows invert to green fill / black text. Layout, fonts, keys and the white power-on landing page are unchanged.
+- This branch has the original inline SAVE confirmation, not the separate draft PR #10 confirm-dialog layout. Its existing confirmation notice is now green on black too; no dialog/layout from another branch was imported or merged.
+
 ### Landing startup without a black frame; 3.5 s hold (rc7)
 - Normal WT-2 startup had two firmware-controlled sources of black: `lcd_init()` enabled the PA2 backlight before panel reset/setup, cleared GRAM black and enabled the display; later `fm1_main()` cleared the screen black again immediately before the first UI frame. The vendor boot ROM was not responsible for those code paths.
 - WT-2 now keeps PA2/backlight off during LCD initialization, primes panel memory white, draws all four landing bands while the display is hidden, waits for DMA, sends DISPON, allows about one refresh, then enables the backlight. The later black clear is skipped only for WT-2. WT-1 / SMK-37 behavior and safe-mode/crash/error displays are unchanged. Any transient before this application gains control cannot be ruled out without device testing; no boot ROM or updater changes.

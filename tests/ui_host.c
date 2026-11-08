@@ -591,7 +591,7 @@ int main(int argc, char **argv)
         turn(EN_K1, 3); CHECK(cur_pat()->trans == 27, "transpose not three semitones");
         CHECK(!memcmp(before.step, cur_pat()->step, sizeof before.step), "transpose rewrote notes");
         snap("rc6_transpose_d_sharp");
-        CHECK(fb[40*240+20] == C_WHITE && fb[34*240+20] == C_BLACK, "transpose not opaque white panel");
+        CHECK(fb[40*240+20] == C_TERM_BG && fb[34*240+20] == C_TERM_FG, "transpose not opaque terminal panel");
         turn(EN_K1, 100); CHECK(cur_pat()->trans == 48, "upper transpose clamp");
         turn(EN_K1, -100); CHECK(cur_pat()->trans == 0, "lower transpose clamp");
         turn(EN_K1, 24); press(B_SEQ); CHECK(!wui.popup, "transpose close");
@@ -637,7 +637,7 @@ int main(int argc, char **argv)
         turn(EN_K3, 3); turn(EN_K4, -20);
         CHECK(step_len(11) == 4 && cur_pat()->step[11].vel == 80, "length/velocity editor");
         snap("rc6_step12_note_editor");
-        CHECK(fb[36*240+20] == C_WHITE, "step editor not solid white");
+        CHECK(fb[36*240+20] == C_TERM_BG, "step editor not solid terminal black");
         sim_keys = 1u << bslot_key[8]; frame(); sim_keys = 0; frame();
         CHECK(wui.step_half == 0, "black9 did not switch bank");
         sim_keys = 1u << bslot_key[0]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 0, "black1 bank1 not step1");

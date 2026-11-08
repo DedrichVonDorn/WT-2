@@ -172,6 +172,11 @@ static const wpage_t PAGES[] = {
 };
 #define NPAGE ((int)(sizeof PAGES / sizeof PAGES[0]))
 
+/* One terminal palette for every WT-2 overlay; the landing screen is not an overlay. */
+#define C_TERM_BG C_BLACK
+#define C_TERM_FG RGB(64, 255, 96)
+#define C_TERM_TRACK RGB(0, 80, 16)
+
 /* parameters the matrix can modulate: the destination, and how a matrix unit becomes a parameter unit (num / den) */
 static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP[] = {
     {"A_WTPOS", D_WTPOS, 1, 1}, {"B_WTPOS", D_WTPOS_B, 1, 1}, {"A_WARP", D_WARP, 1, 1}, {"B_WARP", D_WARP_B, 1, 1},
@@ -2888,7 +2893,7 @@ static void wui_content_page(void)
 #endif
             : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
         if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 160, &FONT_XS, nm, C_HI);
-        if (wui.armed) cv_text(6, 176, &FONT_M, "PRESS SAVE AGAIN", C_AMB);
+        if (wui.armed) { if (WT_W2) cv_rect(0, 174, 240, 26, C_TERM_BG); cv_text(6, 176, &FONT_M, "PRESS SAVE AGAIN", WT_W2 ? C_TERM_FG : C_AMB); }
         else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? RGB(255, 80, 70) : C_HI);
         else cv_text(6, 176, &FONT_S, "SAVE TWICE TO CONFIRM", C_DIM);
         if (wui.armed || wui.msg) wui.anim = 1;
@@ -2968,7 +2973,7 @@ static void modal_text(int y, const felucca_font_t *font, const char *t, uint16_
 { cv_text(120 - text_w(font, t) / 2, y, font, t, ink); }
 static void modal_knob(int x, int y, const char *label, const char *value, int v, int max, uint16_t ink)
 {
-    arc(x, y, 23, 225, 495, 2, ink == C_BLACK ? RGB(96, 96, 96) : RGB(0, 80, 16));
+    arc(x, y, 23, 225, 495, 2, C_TERM_TRACK);
     arc(x, y, 23, 225, 225 + (max ? v * 270 / max : 0), 3, ink);
     cv_text(x - text_w(&FONT_XS, value) / 2, y - 6, &FONT_XS, value, ink);
     cv_text(x - text_w(&FONT_XS, label) / 2, y + 28, &FONT_XS, label, ink);
@@ -2981,34 +2986,34 @@ static void wui_popup(void)
         static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         const wt_step_t *st = &cur_pat()->step[wui.step_edit % WT_NSTEP];
         int note = st->note[0] ? st->note[0] : wui.last_note;
-        modal_panel(C_WHITE, C_BLACK);
+        modal_panel(C_TERM_BG, C_TERM_FG);
         str_cpy(nb, "STEP ", 16); fmt_int(nb + 5, wui.step_edit + 1);
-        modal_text(40, &FONT_M, nb, C_BLACK);
-        cv_text(20, 68, &FONT_XS, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], C_BLACK);
-        cv_text(146, 68, &FONT_XS, wui.step_half ? "KEYS 9-16" : "KEYS 1-8", C_BLACK);
-        modal_knob(62, 110, "K1 NOTE", NN[note % 12], note % 12, 11, C_BLACK);
-        fmt_int(nb, note / 12 - 1); modal_knob(178, 110, "K2 OCTAVE", nb, note / 12, 10, C_BLACK);
-        fmt_int(nb, ((st->flags >> 4) & 15) + 1); modal_knob(62, 180, "K3 LENGTH", nb, ((st->flags >> 4) & 15), 15, C_BLACK);
-        fmt_int(nb, st->vel); modal_knob(178, 180, "K4 VELOCITY", nb, st->vel, 127, C_BLACK);
-        modal_text(225, &FONT_XS, "SEQ: CLOSE   OCT: PAGE", C_BLACK);
+        modal_text(40, &FONT_M, nb, C_TERM_FG);
+        cv_text(20, 68, &FONT_XS, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], C_TERM_FG);
+        cv_text(146, 68, &FONT_XS, wui.step_half ? "KEYS 9-16" : "KEYS 1-8", C_TERM_FG);
+        modal_knob(62, 110, "K1 NOTE", NN[note % 12], note % 12, 11, C_TERM_FG);
+        fmt_int(nb, note / 12 - 1); modal_knob(178, 110, "K2 OCTAVE", nb, note / 12, 10, C_TERM_FG);
+        fmt_int(nb, ((st->flags >> 4) & 15) + 1); modal_knob(62, 180, "K3 LENGTH", nb, ((st->flags >> 4) & 15), 15, C_TERM_FG);
+        fmt_int(nb, st->vel); modal_knob(178, 180, "K4 VELOCITY", nb, st->vel, 127, C_TERM_FG);
+        modal_text(225, &FONT_XS, "SEQ: CLOSE   OCT: PAGE", C_TERM_FG);
     }
     if (wui.popup == 2) {
         static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         int trans = (int)cur_pat()->trans - 24;
         int root = (ui_p[P_ROOT] + trans + 24) % 12;
-        modal_panel(C_WHITE, C_BLACK);
-        modal_text(48, &FONT_M, "TRANSPOSE", C_BLACK);
-        modal_text(80, &FONT_XS, "WHOLE PATTERN / HALF STEPS", C_BLACK);
+        modal_panel(C_TERM_BG, C_TERM_FG);
+        modal_text(48, &FONT_M, "TRANSPOSE", C_TERM_FG);
+        modal_text(80, &FONT_XS, "WHOLE PATTERN / HALF STEPS", C_TERM_FG);
         fmt_int(nb, trans);
-        modal_knob(64, 136, "K1 SEMITONES", nb, trans + 24, 48, C_BLACK);
-        cv_text(156, 108, &FONT_XS, "ROOT", C_BLACK);
-        cv_text(176 - text_w(&FONT_M, ROOT[root]) / 2, 132, &FONT_M, ROOT[root], C_BLACK);
-        modal_text(188, &FONT_XS, "NOTES KEPT - RANGE +/-24", C_BLACK);
-        modal_text(225, &FONT_XS, "SEQ: CLOSE", C_BLACK);
+        modal_knob(64, 136, "K1 SEMITONES", nb, trans + 24, 48, C_TERM_FG);
+        cv_text(156, 108, &FONT_XS, "ROOT", C_TERM_FG);
+        cv_text(176 - text_w(&FONT_M, ROOT[root]) / 2, 132, &FONT_M, ROOT[root], C_TERM_FG);
+        modal_text(188, &FONT_XS, "NOTES KEPT - RANGE +/-24", C_TERM_FG);
+        modal_text(225, &FONT_XS, "SEQ: CLOSE", C_TERM_FG);
     }
     if (wui.popup == 1) {
-        uint16_t green = RGB(64, 255, 96);
-        modal_panel(C_BLACK, green);
+        uint16_t green = C_TERM_FG;
+        modal_panel(C_TERM_BG, green);
         modal_text(44, &FONT_M, "METRONOME", green);
         modal_text(72, &FONT_XS, "4/4  -  ACCENT ON BEAT 1", green);
         modal_knob(62, 116, "K1 ON/OFF", wui.metro_on ? "ON" : "OFF", wui.metro_on, 1, green);
@@ -3031,29 +3036,29 @@ static void wui_content(void)
     if (!wui.popup && wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
         int ni = nav_index(wui.navbtn), n = nav_count(ni), j, top = nav_top(ni), vis = n < NAV_ROWS ? n : NAV_ROWS, sl = nav_sel(ni);
         char nb[8];
-        cv_rect(8, 38, 224, 24 + vis * 20, RGB(10, 10, 16)); cv_rect(8, 38, 224, 2, C_HI); cv_rect(8, 60 + vis * 20, 224, 2, C_HI);
-        cv_text(14, 44, &FONT_XS, NAV[ni].name, C_HI); cv_text(60, 44, &FONT_XS, "PRESS A WHITE KEY:", C_GRAY);
+        cv_rect(8, 38, 224, 24 + vis * 20, (WT_W2 ? C_TERM_BG : RGB(10, 10, 16))); cv_rect(8, 38, 224, 2, (WT_W2 ? C_TERM_FG : C_HI)); cv_rect(8, 60 + vis * 20, 224, 2, (WT_W2 ? C_TERM_FG : C_HI));
+        cv_text(14, 44, &FONT_XS, NAV[ni].name, (WT_W2 ? C_TERM_FG : C_HI)); cv_text(60, 44, &FONT_XS, "PRESS A WHITE KEY:", (WT_W2 ? C_TERM_FG : C_GRAY));
         if (n > NAV_ROWS) {                     /* a long list: where the cursor is, and which way there is more */
             int k;
             fmt_int(nb, sl < 0 ? top + 1 : sl + 1); k = (int)str_len(nb); nb[k++] = '/'; nb[k] = 0; fmt_int(nb + k, n);
-            cv_text(226 - text_w(&FONT_XS, nb), 44, &FONT_XS, nb, C_GRAY);
-            if (top > 0) cv_rect(118, 60, 4, 2, C_AMB);
-            if (top + vis < n) cv_rect(118, 58 + vis * 20, 4, 2, C_AMB);
+            cv_text(226 - text_w(&FONT_XS, nb), 44, &FONT_XS, nb, (WT_W2 ? C_TERM_FG : C_GRAY));
+            if (top > 0) cv_rect(118, 60, 4, 2, (WT_W2 ? C_TERM_FG : C_AMB));
+            if (top + vis < n) cv_rect(118, 58 + vis * 20, 4, 2, (WT_W2 ? C_TERM_FG : C_AMB));
         }
         for (j = top; j < top + vis; j++) {
             int y = 62 + (j - top) * 20;
             fmt_int(nb, j + 1);
-            if (j == sl) cv_rect(10, y - 2, 220, 20, RGB(40, 40, 52));
-            cv_text(16, y, &FONT_S, nb, C_AMB);
-            cv_text(40, y, &FONT_S, NAV[ni].t[j], j == sl ? C_HI : C_WHITE);
+            if (j == sl) cv_rect(10, y - 2, 220, 20, (WT_W2 ? C_TERM_FG : RGB(40, 40, 52)));
+            cv_text(16, y, &FONT_S, nb, WT_W2 ? (j == sl ? C_TERM_BG : C_TERM_FG) : C_AMB);
+            cv_text(40, y, &FONT_S, NAV[ni].t[j], WT_W2 ? (j == sl ? C_TERM_BG : C_TERM_FG) : (j == sl ? C_HI : C_WHITE));
         }
         wui.anim = 1;
     }
     if (wui.toast_t) {                          /* the table PRESETS just chose, over the picture */
         const char *tn = wui.toast2;
-        cv_rect(10, 84, 220, 66, RGB(10, 10, 16)); cv_rect(10, 84, 220, 2, C_HI); cv_rect(10, 148, 220, 2, C_HI);
-        cv_text(120 - text_w(&FONT_S, wui.toast) / 2, 92, &FONT_S, wui.toast, C_GRAY);
-        cv_text(120 - text_w(&FONT_M, tn) / 2, 112, &FONT_M, tn, C_HI);
+        cv_rect(10, 84, 220, 66, (WT_W2 ? C_TERM_BG : RGB(10, 10, 16))); cv_rect(10, 84, 220, 2, (WT_W2 ? C_TERM_FG : C_HI)); cv_rect(10, 148, 220, 2, (WT_W2 ? C_TERM_FG : C_HI));
+        cv_text(120 - text_w(&FONT_S, wui.toast) / 2, 92, &FONT_S, wui.toast, (WT_W2 ? C_TERM_FG : C_GRAY));
+        cv_text(120 - text_w(&FONT_M, tn) / 2, 112, &FONT_M, tn, (WT_W2 ? C_TERM_FG : C_HI));
         wui.anim = 1;
     }
 }
@@ -3086,10 +3091,10 @@ static void wui_draw(void)
 #if WT_W2
         wui_popup();
         if (synth.metro.counting && !wui.popup) {
-            char cb[8]; modal_panel(C_WHITE, C_BLACK);
-            modal_text(72, &FONT_M, "COUNT IN", C_BLACK);
-            fmt_int(cb, synth.metro.beat + 1); modal_text(116, &FONT_M, cb, C_BLACK);
-            modal_text(180, &FONT_XS, "REC / PLAY: CANCEL", C_BLACK);
+            char cb[8]; modal_panel(C_TERM_BG, C_TERM_FG);
+            modal_text(72, &FONT_M, "COUNT IN", C_TERM_FG);
+            fmt_int(cb, synth.metro.beat + 1); modal_text(116, &FONT_M, cb, C_TERM_FG);
+            modal_text(180, &FONT_XS, "REC / PLAY: CANCEL", C_TERM_FG);
             wui.anim = 1;
         }
 #endif

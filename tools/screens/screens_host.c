@@ -48,6 +48,16 @@ static void page_how(int pg, char *out, size_t n)
 {
     const wpage_t *p = &PAGES[pg];
     int i, k = 0, ni, slot = -1, j;
+#if WT_W2
+    if (p->kind == K_OSC_A || p->kind == K_OSC_B) {
+        int at = osc_ring_at(pg);
+        if (p->kind == K_OSC_A)
+            snprintf(out, n, "Press EDIT, or tap SEL. Press again for the next A page (hold EDIT and a white key still jumps to a B page). SELECT on an oscillator page steps the oscillator ring, %d/%d", at + 1, OSC_RING_N);
+        else
+            snprintf(out, n, "Hold SEL and press EDIT. Press that chord again for the next B page. SELECT on an oscillator page steps the oscillator ring, %d/%d", at + 1, OSC_RING_N);
+        return;
+    }
+#endif
     if (p->btn < 0) { snprintf(out, n, "SELECT knob to page %d of %d", pg + 1, NPAGE); return; }
     for (i = 0; i <= pg; i++) if (PAGES[i].btn == p->btn && (p->btn != B_LFO || is_mod_page(i) == is_mod_page(pg))) k++;
     ni = nav_index(p->btn);

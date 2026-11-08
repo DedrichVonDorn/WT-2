@@ -4,6 +4,17 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Knob arcs, Edit / Sel, and the oscillator page knob (WT-2)
+
+- **Thicker dials:** On every screen, the knob track and the value arc are drawn one pixel thicker (the small row goes from 2px to 3px, the large 2×2 dials from 3px to 4px). The blue modulation ring is one pixel thicker as well. The position dot is unchanged.
+- **Type inside the knobs:** It stays on the bitmaps already in use. The faces are fixed sizes: XS is 12px (line height 15), S and B are both 15px (line height 16; B is the bold cut of the same size), M is 23px (line height 24), and L is 31px digits only. The four knobs on an oscillator page sit on 60px centres, radius 21. The longest label there is "FM FROM A" / "PD FROM A" (52px in XS, 62px in S) and the longest value that still belongs on that row is "FOLD-SINE" / "BASIC SHP" (49–52px in XS, 62–64px in S). S crosses the next knob and, on the right-hand knob, the edge of the screen. M is about 95–100px and does not fit. L cannot draw letters. So the largest size that stays on one line on that row is XS, which is what those knobs already use. The large dials keep stepping up to S or B when the words fit ("SYNC TO TEMPO" is 96px in S and the cell allows 110). One size for every screen would have to be XS, which would shrink those dials.
+- **Edit:** A press opens Oscillator A (OSC A, then A WARP, A TABLE, A TUNE, then back). This used to be Sel's ring. Edit's hold-and-white-key shortcuts are still the B pages, so those jumps are not lost.
+- **Sel:** A tap still opens Oscillator A, so the old Sel button is not removed. The page changes when you let go, which lets Sel act as shift. Hold Sel and press Edit to open Oscillator B (then B WARP, B TABLE, B TUNE). Hold Sel and the first white keys still jump to the A pages. Sel does not bring back the old modulation-assign mode: Algorithm still loads a patch, including while Sel is held.
+- **Page knob on oscillator pages:** Select (the page knob, not Algorithm) steps OSC A, OSC B, A WARP, A TABLE, A TUNE, B WARP, B TABLE, B TUNE, then back to OSC A. The header reads the page name, two spaces, and the place in that list, for example `OSC B  2/8`. There are eight oscillator pages, so the example's "2/4" is 2/8. Off those pages, Select still walks every page in order. Algorithm is unchanged.
+- **Not changed:** 206 parameters, the patch format, SysEx, and the wasm.
+- **Branch:** `cursor/wt2-knob-arc-osc-nav-8bdc`, off `cursor/wt2j-screen-shots`. Not flashed.
+- **Landed:** 2026-11-07.
+
 ### Distortion: Clip threshold (WT-2)
 - **What:** A Threshold knob on the synth Distortion card (SYNTH FX 2 page on the device, CLIP THRESH). It sets where the Clip mode starts to clip, from −24.0 to 0.0 dB in 0.5 dB steps, the same scale as the master clipper's threshold. Lower settings clip earlier and lower the output peak. The knob only affects the Clip mode, and it is dimmed for the other modes.
 - **Default:** 0.0 dB. That is exactly the old Clip sound, bit for bit, so existing patches are unchanged.

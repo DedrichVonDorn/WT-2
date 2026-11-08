@@ -40,9 +40,9 @@ md = [f'# WT-2 firmware screens ({n})', '',
       'rendered by the firmware\'s own drawing code (`firmware/src/app/wt_ui.c` and `firmware/src/gfx.c`) on the Mac, not mockups.', '',
       '- `native/`: 240x240 exact pixels  \n- `x4/`: 960x960, nearest-neighbour  \n- `framed/`: 4x in a screen bezel  \n- `contact-sheet.png`, `index.html`', '',
       'Regenerate: `tools/screens/build.sh <outdir>` in the repo.', '',
-      'Buttons: FX, SEL (OSC A), ENV, LFO (double tap: MOD), EDIT (OSC B), GLO, HOME (FILTER), SAVE, ARP, SEQ, PLAY, REC, OCT-/OCT+. '
-      'Knobs: SELECT (all pages in order), ALGORITHM (patch), PRESETS (wavetable), K1-K4 (the four dials on screen, left-right then top-bottom). '
-      'Every page header: page title, patch name top-right, page number n/65, scale (amber, when on) and CPU %.', '',
+      'Buttons: FX, SEL (shift; a tap still opens OSC A), ENV, LFO (double tap: MOD), EDIT (OSC A; hold SEL and press EDIT for OSC B), GLO, HOME (FILTER), SAVE, ARP, SEQ, PLAY, REC, OCT-/OCT+. '
+      'Knobs: SELECT (all pages in order; on an oscillator page, OSC A, OSC B, then the other oscillator pages), ALGORITHM (patch), PRESETS (wavetable), K1-K4 (the four dials on screen, left-right then top-bottom). '
+      'Every page header: page title, patch name top-right, page number n/65 (on oscillator pages the title carries the ring position, for example OSC B  2/8), scale (amber, when on) and CPU %.', '',
       'System screens (power-on, safe mode, crash, calibration, update) are drawn by `main_wt.c`, `panel.c` and `wt1.c`, which need the chip; '
       'the renderer replays their exact `draw_text_box` / `lcd_fill` calls through the same `gfx.c`. Hex values on crash screens are examples.', '']
 for g, rs in groups:

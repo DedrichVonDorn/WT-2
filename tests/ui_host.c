@@ -320,7 +320,7 @@ int main(int argc, char **argv)
 #if WT_NODRUMS
     {   /* WT2 on the FM-1: one button per place, SEL is a page button (no mode) */
         static const struct { int b; const char *t, *t2; } W[] = {
-            {B_SEL, "OSC A", "A WARP"}, {B_EDIT, "OSC B", "B WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
+            {B_SEL, "OSC A", "A WARP"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
             {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "CHORUS"}, {B_SEQ, "STEPS", "PATTERN"},
             {B_GLO, "PERFORM", "VOICE"} };
         for (p = 0; p < 9; p++) {
@@ -329,6 +329,39 @@ int main(int argc, char **argv)
             press(W[p].b); CHECK(!strcmp(PAGES[wui.page].title, W[p].t2), "W2 button %d again opens %s", W[p].b, PAGES[wui.page].title);
         }
         CHECK(!wui.sel_down && !wui.sel_latched, "SEL started a mode");
+        {   /* SEL is shift: held + EDIT opens OSC B and steps the B pages. ALGORITHM still loads patches. */
+            int patch;
+            wui.page = (int8_t)page_named("SAVE");
+            sim_buttons |= 1u << B_SEL; frame();
+            CHECK(wui.sel_down && !wui.sel_latched && !strcmp(PAGES[wui.page].title, "SAVE"), "SEL held changed the page (%s)", PAGES[wui.page].title);
+            sim_buttons |= 1u << B_EDIT; frame();
+            sim_buttons &= ~(1u << B_EDIT); frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SEL+EDIT opens %s", PAGES[wui.page].title);
+            sim_buttons |= 1u << B_EDIT; frame();
+            sim_buttons &= ~(1u << B_EDIT); frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "SEL+EDIT again opens %s", PAGES[wui.page].title);
+            sim_buttons &= ~(1u << B_SEL); frame();
+            CHECK(!wui.sel_down && !strcmp(PAGES[wui.page].title, "B WARP"), "releasing SEL left %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("OSC A"); patch = wui.patch;
+            sim_buttons |= 1u << B_SEL; frame();
+            turn(EN_ALGO, 1);
+            CHECK(wui.patch != patch && !strcmp(PAGES[wui.page].title, "OSC A"), "SEL+ALGORITHM changed the page or not the patch");
+            sim_buttons &= ~(1u << B_SEL); frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "releasing SEL after a knob left %s", PAGES[wui.page].title);
+            /* SELECT on an oscillator page: A, B, then the other oscillator pages, then wrap */
+            wui.page = (int8_t)page_named("OSC A");
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SELECT from OSC A opens %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "A WARP"), "SELECT then %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "A TABLE"), "SELECT then %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "A TUNE"), "SELECT then %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "SELECT then %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "B TABLE"), "SELECT then %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "SELECT then %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "SELECT wraps to %s", PAGES[wui.page].title);
+            turn(EN_SELECT, -1); CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "SELECT back to %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("FILTER");
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "FILTER 2"), "SELECT off an oscillator page opens %s", PAGES[wui.page].title);
+        }
         {   /* LFO: a press opens the LFO pages; a fast second press the MOD pages, then single presses step them, another double tap goes back */
             wui.page = (int8_t)page_named("SAVE");
             press(B_LFO); CHECK(!strcmp(PAGES[wui.page].title, "LFO 1"), "LFO opens %s", PAGES[wui.page].title);

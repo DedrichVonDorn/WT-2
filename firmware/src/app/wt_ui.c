@@ -4,6 +4,9 @@
  * (synth, wtab), the command queue (wq_put, WC_*, wpatch, wpatch_pending), plat.h, and gfx.c's drawing calls.
  *
  * Pages: a button opens its first page and flips to the next one when pressed again; SELECT steps through all of them.
+ * On WT-2, an oscillator page's SELECT instead steps OSC A, OSC B, then the other oscillator pages, and the header
+ * shows that position (OSC B is 2/8). EDIT opens oscillator A; SEL held with EDIT opens oscillator B. A tap of SEL
+ * still opens oscillator A. ALGORITHM still loads patches.
  * Each page shows up to four dials (K1..K4), big and readable. A dial's amber arc is the value; a blue ring outside it
  * shows how far modulation can move it, and a bright blue marker follows the modulated value live (as in Serum).
  *
@@ -24,7 +27,8 @@
 #define KEYVEL(i) 100
 #endif
 
-/* WT2 on the FM-1: one button per place (SEL OSC A, EDIT OSC B, HOME FILTER, LFO and a fast double tap for MOD, ENV, ARP, FX, SEQ, GLOBAL, SAVE); SEL is no longer a mode */
+/* WT2 on the FM-1: one button per place (EDIT opens OSC A, SEL+EDIT opens OSC B, a SEL tap still opens OSC A, HOME FILTER,
+ * LFO and a fast double tap for MOD, ENV, ARP, FX, SEQ, GLOBAL, SAVE). SEL is not a modulation mode. */
 #define WT_W2 (WT_NODRUMS && !WT_P37)
 #if WT_W2
 #define BT_OSCA B_SEL
@@ -1194,13 +1198,18 @@ static void wui_knob(int k, int32_t d)
 #if !WT_NODRUMS
     if (PAGES[wui.page].kind == K_DSTEPS) { dsteps_knob(k, d); return; }
 #endif
+#if WT_W2
+    if (wui.sel_down) wui.sel_used = 1;         /* SEL is shift: a knob turn is not a tap, so releasing it must not also change page */
+#endif
     if (id < 0) return;
     if (id == VP_LDBL || id == VP_LHALF || id == VP_RGO) {      /* the pattern edit dials act on every turn (clockwise; HALVE: either way, picking the half to keep) */
         if (id == VP_LHALF) wui_vset(id, d > 0 ? 1 : -1); else if (d > 0) wui_vset(id, 1);
         wui.dirty = 1;
         return;
     }
+#if !WT_W2                                          /* WT-2: SEL is shift, not the modulation mode (that would steal the knobs) */
     if (wui.sel_down && (dest_of[id] || !on_mod_page())) { wui.sel_used = 1; wui_mod_knob(id, d); return; }
+#endif
     span = pmax(id) - pmin(id);
     step = span >= 200 ? span / 100 : 1;
     if (d > 1 || d < -1) d *= 2;
@@ -1271,6 +1280,38 @@ static int title_page(const char *t)
     return -1;
 }
 static int page_or(const char *t) { int p = title_page(t); return p < 0 ? wui.page : p; }      /* a page this build may not have: stay where we are */
+#if WT_W2
+/* oscillator pages, in the order SELECT uses while one of them is showing: A, then B, then the rest in page order */
+static const char *const OSC_RING[] = {"OSC A", "OSC B", "A WARP", "A TABLE", "A TUNE", "B WARP", "B TABLE", "B TUNE"};
+#define OSC_RING_N ((int)(sizeof OSC_RING / sizeof OSC_RING[0]))
+static int osc_ring_at(int pg)
+{
+    int i;
+    for (i = 0; i < OSC_RING_N; i++) if (title_page(OSC_RING[i]) == pg) return i;
+    return -1;
+}
+static void osc_header(char *b)                 /* "OSC B  2/8": the page name, two spaces, its place in the ring */
+{
+    int i = 0, n, pos = osc_ring_at(wui.page) + 1;
+    const char *t = PAGES[wui.page].title;
+    while (t[i] && i < 14) { b[i] = t[i]; i++; }
+    b[i++] = ' '; b[i++] = ' '; b[i] = 0;
+    fmt_int(b + i, pos < 1 ? 1 : pos);
+    n = (int)str_len(b); b[n++] = '/'; b[n] = 0;
+    fmt_int(b + n, OSC_RING_N);
+}
+static void cycle_kind(int kind)               /* this kind's pages, in page order: the first one if we are not already on it */
+{
+    int i, first = -1, next = -1;
+    for (i = 0; i < NPAGE; i++) if (PAGES[i].kind == kind) {
+        if (first < 0) first = i;
+        if (next < 0 && PAGES[wui.page].kind == kind && i > wui.page) next = i;
+    }
+    if (first < 0) return;
+    wui.page = (int8_t)(PAGES[wui.page].kind == kind ? (next >= 0 ? next : first) : first);
+    wui.dirty = 1;
+}
+#endif
 static void nav_jump(int slot)
 {
     int ni = nav_index(wui.navbtn), pg;
@@ -1848,11 +1889,25 @@ static void wui_input(void)
         if (wui.sel_latched) { wui.sel_latched = 0; wui.sel_down = 0; wui.sel_ignore = 1; }       /* a press while the mode stays on: it ends */
 #if !WT_P37 && !WT_W2                           /* (on the P37 KNOB BANK is only a shift: no mode, no page) */
         else { wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms; }
+#elif WT_W2                                     /* SEL is shift. The page change waits for release, so SEL+EDIT can open OSC B */
+        else {
+            wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms ? fm1_ms : 1;
+            if (nav_index(B_SEL) >= 0) { wui.navbtn = B_SEL; wui.nav_t = wui.sel_t0; wui.nav_used = 0; }
+        }
 #endif
         wui.dirty = 1;
     }
     for (i = 0; i < (uint32_t)B_OCTDN; i++)
         if ((WT_W2 || i != (uint32_t)B_SEL) && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
+#if WT_W2
+            if (i == (uint32_t)B_SEL) continue;                              /* page change is on release, below */
+            if (i == (uint32_t)B_EDIT) {                                     /* EDIT opens OSC A; SEL held + EDIT opens OSC B */
+                if (wui.sel_down) { wui.sel_used = 1; cycle_kind(K_OSC_B); }
+                else cycle_kind(K_OSC_A);
+                if (nav_index(B_EDIT) >= 0) { wui.navbtn = B_EDIT; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
+                continue;
+            }
+#endif
             if ((steps || (dpg && wui.dheld >= 0)) && (i == (uint32_t)B_ENV || i == (uint32_t)B_LFO || i == (uint32_t)B_ARP || i == (uint32_t)B_SAVE)) continue;   /* modifiers here, not pages */
             if (i == (uint32_t)B_SAVE && PAGES[wui.page].btn == B_SAVE) { wui_save_press(); continue; }
 #if WT_W2
@@ -1876,7 +1931,14 @@ static void wui_input(void)
 #if !WT_P37 && !WT_W2
         else if (!wui.sel_used && fm1_ms - wui.sel_t0 < 600u) wui.sel_latched = 1;
 #endif
+#if WT_W2
+        else {                                  /* a tap (no EDIT, no knob, no shortcut key) still opens oscillator A */
+            if (!wui.sel_used && !wui.nav_used) cycle_kind(K_OSC_A);
+            wui.sel_down = 0;
+        }
+#else
         else wui.sel_down = 0;
+#endif
         wui.dirty = 1;
     }
     wui.bprev = b;
@@ -1918,25 +1980,50 @@ static void wui_input(void)
 #endif
     for (i = 0; i < 4u; i++) {
         d = plat_enc(EN_K1 + (int)i);
-        if (d) { if (steps && wui.held >= 0 && !wui.rec) step_knob((int)i, d); else wui_knob((int)i, d); }
+        if (d) {
+#if WT_W2
+            if (wui.sel_down) wui.sel_used = 1;
+#endif
+            if (steps && wui.held >= 0 && !wui.rec) step_knob((int)i, d); else wui_knob((int)i, d);
+        }
     }
     d = plat_enc(EN_SELECT);
 #if WT_P37
     if (d && (b & (1u << B_SEL))) { param_bump(P_MASTER, d); d = 0; }      /* KNOB BANK is the shift: with it, K1 is the master volume */
 #endif
-    if (d) { wui.page = (int8_t)(((int)wui.page + (d > 0 ? 1 : NPAGE - 1)) % NPAGE); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
+    if (d) {
+#if WT_W2
+        if (wui.sel_down) wui.sel_used = 1;
+        if (osc_ring_at(wui.page) >= 0) {       /* on an oscillator page, SELECT steps A, B, then the other oscillator pages */
+            int at = osc_ring_at(wui.page);
+            at = (at + (d > 0 ? 1 : OSC_RING_N - 1)) % OSC_RING_N;
+            wui.page = (int8_t)title_page(OSC_RING[at]);
+        } else
+#endif
+        wui.page = (int8_t)(((int)wui.page + (d > 0 ? 1 : NPAGE - 1)) % NPAGE);
+        wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+    }
     d = plat_enc(EN_ALGO);
     if (d) {
+#if !WT_W2
         if (wui.sel_down) {                     /* with SEL held, ALGORITHM chooses the modulation source */
             int s = wui.mod_src + (d > 0 ? 1 : -1);
             wui.sel_used = 1;
             wui.mod_src = (int8_t)(s < 1 ? S_COUNT - 1 : s >= S_COUNT ? 1 : s);
             wui.dirty = 1;
-        } else wui_step_patch(d > 0 ? 1 : -1);
+        } else
+#endif
+#if WT_W2
+        if (wui.sel_down) wui.sel_used = 1;
+#endif
+        wui_step_patch(d > 0 ? 1 : -1);
     }
     d = plat_enc(EN_PRESET);
     if (d) {                                    /* PRESETS: the wavetable of the oscillator whose page this is (OSC B pages: B, anything else: A) */
         int o = PAGES[wui.page].kind == K_OSC_B ? 1 : 0, id = P_OSC(o, O_TABLE), v = (ui_p[id] + (d > 0 ? 1 : 2)) % 3;
+#if WT_W2
+        if (wui.sel_down) wui.sel_used = 1;
+#endif
         ui_p[id] = (int16_t)v;
         wq_put(WC_PARAM, (uint8_t)id, (int16_t)v);
         str_cpy(wui.toast, o ? "OSC B TABLE" : "OSC A TABLE", 23); str_cpy(wui.toast2, E_TABLES[v], 23);
@@ -2039,7 +2126,7 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     char b[16] = {0};
     int32_t span = pmax(id) - pmin(id), mn = pmin(id), v = ui_p[id], f, f0, lo = -1, hi = -1, now = -1;
     int dest = dest_of[id], i;
-    int shown = v, modmode = wui.sel_down;
+    int shown = v, modmode = wui.sel_down && !WT_W2;   /* WT-2 holds SEL as shift; it does not redraw the dial as a modulation amount */
     const char *e = wui_enum(id, v);
     if (span <= 0) span = 1;
     if (dest) {
@@ -2065,11 +2152,13 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     }
     f = (v - mn) * 1000 / span;
     f0 = mn < 0 ? 500 : 0;                      /* a bipolar value's arc starts at 12 o'clock */
-    arc(cx, cy, r, -135, 135, r > 25 ? 3 : 2, C_LINE);
-    if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), r > 25 ? 3 : 2, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), r > 25 ? 3 : 2, C_AMB);
+    {   int32_t track = r > 25 ? 4 : 3;         /* the track and the value arc, one pixel thicker than the old 3 / 2 */
+        arc(cx, cy, r, -135, 135, track, C_LINE);
+        if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), track, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), track, C_AMB);
+    }
     arc_dot(cx, cy, r, frac_deg(f), r > 25 ? 7 : 5, C_HI);
     if (lo >= 0 || hi >= 0) {
-        arc(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(lo), frac_deg(hi), 2, modmode ? C_MODB : C_MODD);
+        arc(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(lo), frac_deg(hi), 3, modmode ? C_MODB : C_MODD);
         if (now >= 0 && !modmode) arc_dot(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(now), r > 25 ? 7 : 5, RGB(170, 215, 255));
     }
     if (!(modmode && dest)) wui_value(b, id, shown);
@@ -2226,8 +2315,8 @@ static void wui_steps(void)
 static void wui_dial_raw(const char *label, const char *val, int f, int bipolar, int32_t cx, int32_t cy, int32_t r, uint16_t col)
 {
     int f0 = bipolar ? 500 : 0;
-    arc(cx, cy, r, -135, 135, 3, C_LINE);
-    if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), 3, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), 3, C_AMB);
+    arc(cx, cy, r, -135, 135, 4, C_LINE);       /* track and value arc, one pixel thicker */
+    if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), 4, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), 4, C_AMB);
     arc_dot(cx, cy, r, frac_deg(f), 7, C_HI);
     {   int32_t mw = r * 3 / 2;
         const felucca_font_t *ft = text_w(&FONT_B, val) <= mw ? &FONT_B : text_w(&FONT_S, val) <= mw ? &FONT_S : &FONT_XS;
@@ -2408,15 +2497,25 @@ static void wui_content_page(void)
     char b[16] = {0};
     const wpage_t *pg = &PAGES[wui.page];
     int i;
-    if (wui.sel_down) {                         /* modulation by hand: the source is on show */
+    if (wui.sel_down && !WT_W2) {               /* modulation by hand: the source is on show (WT-2 uses SEL as shift, so this stays off) */
         cv_text(6, 3, &FONT_M, "MOD", C_MODB);
         cv_text(66, 3, &FONT_M, wt_src_names[wui.mod_src], C_HI);
         cv_text(6, 26, &FONT_XS, wui.sel_latched ? "TURN ANY KNOB  SEL ENDS" : "TURN ANY KNOB WHILE HOLDING SEL", C_GRAY);
     } else {
+#if WT_W2
+        if (osc_ring_at(wui.page) >= 0) { char ht[20]; osc_header(ht); cv_text(6, 3, &FONT_M, ht, C_HI); }
+        else
+#endif
         cv_text(6, 3, &FONT_M, pg->title, C_HI);
         cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
+#if WT_W2
+        if (osc_ring_at(wui.page) < 0) {        /* oscillator pages carry their own n/8 in the title */
+#endif
         fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE);
         cv_text(6, 26, &FONT_XS, b, C_DIM);
+#if WT_W2
+        }
+#endif
         if (ui_p[P_SCALE]) { str_cpy(b, E_ROOT[ui_p[P_ROOT] % 12], 3); { int ln = (int)str_len(b); b[ln++] = ' '; str_cpy(b + ln, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], 14 - ln); } cv_text(60, 26, &FONT_XS, b, C_AMB); }
         fmt_pct(b, (int32_t)plat_cpu_pct());
         cv_text(176, 26, &FONT_XS, ui_p[P_CPUMODE] == 2 ? "SAVE" : synth.lane_budget < WT_NVOICES * 2 * WT_MAXUNI ? "LIMIT" : "", C_AMB);

@@ -12,6 +12,7 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **P37:** The fader-bank list, while FADER BANK is held, uses the same sheet. The four assignments and the knobs are unchanged.
 - **Not changed:** 206 parameters, the patch format, SysEx, and the wasm. The pattern-number pop-up and the effects-reset pop-up are on another branch; they can call the same drawing.
 - **Branch:** `cursor/wt2-popup-style-169d`, off `cursor/wt2-knob-arc-osc-nav-8bdc`. Not flashed.
+- **Landed:** 3b9c6f2, 2026-11-07.
 
 ### Knob arcs, Edit / Sel, and the oscillator page knob (WT-2)
 

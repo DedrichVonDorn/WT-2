@@ -230,7 +230,7 @@ static struct {
     char pname[14];                             /* the loaded patch's name */
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
-    uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 2 s */
+    uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 4 s */
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -1282,7 +1282,7 @@ static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
 /* hold a page button and press a white key: jump straight to one of its pages (the keys light, the screen lists them) */
 static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = {
 #if WT_W2
-    {B_SEL, "OSC A", {"OSC A", "A WARP", "A TABLE", "A TUNE", 0, 0, 0, 0}},
+    {B_SEL, "OSC", {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", 0}},
     {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", 0, 0, 0, 0}},
     {B_HOME, "FILTER", {"FILTER", "FILTER 2", "SUB", "SUB 2", "NOISE", "NOISE 2", 0, 0}},
     {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
@@ -1318,6 +1318,18 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
 static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
 static int nav_count(int ni) { int n = 0; while (n < 9 && NAV[ni].t[n]) n++; return n; }
+static int title_page(const char *t);
+#define NAV_ROWS 7                              /* rows the shortcut list shows at once; longer lists scroll */
+static int nav_sel(int ni) { int j, n = nav_count(ni); for (j = 0; j < n; j++) if (title_page(NAV[ni].t[j]) == wui.page) return j; return -1; }
+static int nav_top(int ni)                      /* first row shown: keeps the highlighted row in view, centred where it can be */
+{
+    int n = nav_count(ni), sl = nav_sel(ni), top;
+    if (n <= NAV_ROWS || sl < 0) return 0;
+    top = sl - NAV_ROWS / 2;
+    if (top < 0) top = 0;
+    if (top > n - NAV_ROWS) top = n - NAV_ROWS;
+    return top;
+}
 static int title_page(const char *t)
 {
     int i;
@@ -1832,9 +1844,9 @@ static void p37_wheels(void)
 static void wui_input(void)
 {
     uint32_t k = plat_keys(), diff = k ^ wui.keys, i, b = plat_buttons(), edge = b & ~wui.bprev, rel = wui.bprev & ~b;
-    if (wui.splash) {                           /* the landing screen: any new button or key ends it (and is used up), or about 2 s */
+    if (wui.splash) {                           /* the landing screen: any new button or key ends it (and is used up), or about 4 s */
         if (!wui.splash_t) wui.splash_t = fm1_ms ? fm1_ms : 1;
-        if (edge || (k & ~wui.keys) || fm1_ms - wui.splash_t > 2000u) { wui.splash = 0; wui.dirty = 1; }
+        if (edge || (k & ~wui.keys) || fm1_ms - wui.splash_t > 4000u) { wui.splash = 0; wui.dirty = 1; }
         wui.bprev = b; wui.keys = k;
         return;
     }
@@ -2080,7 +2092,12 @@ static void wui_input(void)
     if (d) {
 #if WT_W2
         if (wui.sel_down) wui.sel_used = 1;
-        if (osc_ring_at(wui.page) >= 0) {       /* on an oscillator page, SELECT steps A, B, then the other oscillator pages */
+        if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {     /* a page button held: SELECT moves the cursor in its list */
+            int ni = nav_index(wui.navbtn), n = nav_count(ni), at = nav_sel(ni), pg;
+            at = at < 0 ? (d > 0 ? 0 : n - 1) : (at + (d > 0 ? 1 : n - 1)) % n;
+            pg = title_page(NAV[ni].t[at]);
+            if (pg >= 0) wui.page = (int8_t)pg;
+        } else if (osc_ring_at(wui.page) >= 0) {       /* on an oscillator page, SELECT steps A, B, then the other oscillator pages */
             int at = osc_ring_at(wui.page);
             at = (at + (d > 0 ? 1 : OSC_RING_N - 1)) % OSC_RING_N;
             wui.page = (int8_t)title_page(OSC_RING[at]);
@@ -2773,14 +2790,23 @@ static void wui_content(void)
     wui_p37overlay();
 #endif
     if (wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
-        int ni = nav_index(wui.navbtn), n = nav_count(ni), j;
+        int ni = nav_index(wui.navbtn), n = nav_count(ni), j, top = nav_top(ni), vis = n < NAV_ROWS ? n : NAV_ROWS, sl = nav_sel(ni);
         char nb[8];
-        cv_rect(8, 38, 224, 24 + n * 20, RGB(10, 10, 16)); cv_rect(8, 38, 224, 2, C_HI); cv_rect(8, 60 + n * 20, 224, 2, C_HI);
+        cv_rect(8, 38, 224, 24 + vis * 20, RGB(10, 10, 16)); cv_rect(8, 38, 224, 2, C_HI); cv_rect(8, 60 + vis * 20, 224, 2, C_HI);
         cv_text(14, 44, &FONT_XS, NAV[ni].name, C_HI); cv_text(60, 44, &FONT_XS, "PRESS A WHITE KEY:", C_GRAY);
-        for (j = 0; j < n; j++) {
+        if (n > NAV_ROWS) {                     /* a long list: where the cursor is, and which way there is more */
+            int k;
+            fmt_int(nb, sl < 0 ? top + 1 : sl + 1); k = (int)str_len(nb); nb[k++] = '/'; nb[k] = 0; fmt_int(nb + k, n);
+            cv_text(226 - text_w(&FONT_XS, nb), 44, &FONT_XS, nb, C_GRAY);
+            if (top > 0) cv_rect(118, 60, 4, 2, C_AMB);
+            if (top + vis < n) cv_rect(118, 58 + vis * 20, 4, 2, C_AMB);
+        }
+        for (j = top; j < top + vis; j++) {
+            int y = 62 + (j - top) * 20;
             fmt_int(nb, j + 1);
-            cv_text(16, 62 + j * 20, &FONT_S, nb, C_AMB);
-            cv_text(40, 62 + j * 20, &FONT_S, NAV[ni].t[j], title_page(NAV[ni].t[j]) == wui.page ? C_HI : C_WHITE);
+            if (j == sl) cv_rect(10, y - 2, 220, 20, RGB(40, 40, 52));
+            cv_text(16, y, &FONT_S, nb, C_AMB);
+            cv_text(40, y, &FONT_S, NAV[ni].t[j], j == sl ? C_HI : C_WHITE);
         }
         wui.anim = 1;
     }
@@ -2793,24 +2819,28 @@ static void wui_content(void)
     }
 }
 
+/* the WT-2 landing screen, one 60-row band: black on white (also drawn by the boot code, so there is one screen, not two) */
+static void landing_band(int band)
+{
+    static const char *const L4 = "thatsoundshot.com/wt-2/";
+    const felucca_font_t *f4 = text_w(&FONT_S, L4) <= 232 ? &FONT_S : &FONT_XS;
+    cv_begin(240, 60, C_WHITE);
+    cv_oy = -band * 60;
+    cv_text(120 - text_w(&FONT_M, "WT-2") / 2, 66, &FONT_M, "WT-2", 0);
+    cv_text(120 - text_w(&FONT_S, "Firmware for FM-1") / 2, 104, &FONT_S, "Firmware for FM-1", 0);
+    cv_text(120 - text_w(&FONT_S, "Manual & Editor At") / 2, 136, &FONT_S, "Manual & Editor At", 0);
+    cv_text(120 - text_w(f4, L4) / 2, 156, f4, L4, 0);
+    cv_oy = 0;
+    cv_blit(0, (uint32_t)band * 60u);
+}
+static void boot_landing(void) { int band; for (band = 0; band < 4; band++) landing_band(band); lcd_sync(); }
+
 static void wui_draw(void)
 {
     int band;
     wui.anim = 0;
     for (band = 0; band < 4; band++) {
-        if (wui.splash) {                       /* the landing screen: black on white */
-            static const char *const L4 = "thatsoundshot.com/wt-2/";
-            const felucca_font_t *f4 = text_w(&FONT_S, L4) <= 232 ? &FONT_S : &FONT_XS;
-            cv_begin(240, 60, C_WHITE);
-            cv_oy = -band * 60;
-            cv_text(120 - text_w(&FONT_M, "WT-2") / 2, 66, &FONT_M, "WT-2", 0);
-            cv_text(120 - text_w(&FONT_S, "Firmware for FM-1") / 2, 104, &FONT_S, "Firmware for FM-1", 0);
-            cv_text(120 - text_w(&FONT_S, "Manual & Editor At") / 2, 136, &FONT_S, "Manual & Editor At", 0);
-            cv_text(120 - text_w(f4, L4) / 2, 156, f4, L4, 0);
-            cv_oy = 0;
-            cv_blit(0, (uint32_t)band * 60u);
-            continue;
-        }
+        if (wui.splash) { landing_band(band); continue; }
         cv_begin(240, 60, C_BG);
         cv_oy = -band * 60;
         wui_content();

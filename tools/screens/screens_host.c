@@ -192,6 +192,14 @@ int main(int argc, char **argv)
 
     /* ---- 3. states within pages ---- */
     clear_ui_state();
+    {   /* hold SEL and turn SELECT: the shortcut list scrolls so the cursor stays on screen */
+        wui.page = (int8_t)page_named("OSC A");
+        sim_buttons = 1u << B_SEL; for (k = 0; k < 15; k++) frame();
+        shot("States", "sel_list_top", "Hold SEL", "SEL's shortcut list: the eight oscillator pages, seven rows at a time.");
+        for (k = 0; k < 7; k++) { sim_enc[EN_SELECT] += 1; frame(); }
+        shot("States", "sel_list_scrolled", "Hold SEL, turn SELECT seven clicks", "The list has scrolled: B TUNE (8/8) is highlighted and still on screen.");
+        clear_ui_state();
+    }
     /* the header with a scale on */
     ui_p[P_SCALE] = 1; wq_put(WC_PARAM, P_SCALE, 1); ui_p[P_ROOT] = 9; wq_put(WC_PARAM, P_ROOT, 9); drain();
     wui.page = (int8_t)page_named("FILTER");

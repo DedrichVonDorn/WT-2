@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Shortcut lists scroll; one landing screen, 4 s (rc5)
+- **Shortcut lists:** hold a page button (SEL, LFO, GLOBAL, ...) and the list of its pages shows seven rows at a time. Turning SELECT while it is held moves the cursor through that list (and opens the page), and the list scrolls so the highlighted row stays on screen, centred where it can be. A long list shows the position at the top right (for example 8/8) and small amber marks where there are more rows above or below. Previously the 9-row LFO and GLOBAL lists ran off the bottom of the screen.
+- **SEL's list** is now all eight oscillator pages: OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE. Hold SEL and press white keys 1-8 to jump to them (keys 5-8 are new and open the B pages).
+- **Power-on:** only the white landing screen shows. The old black "WT-2 / WAVETABLE SYNTH" boot text (and "BUILDING WAVETABLES...") is gone from WT-2; the landing screen is drawn as soon as the display starts and stays while the tables build. A failed table build still shows its error. WT-1 is unchanged.
+- **Landing time:** about 4 s once the synth is ready (was 2 s), or until any button or key; that first press only dismisses it.
+- **Build:** `out/wt2j-rc5.fwsc`, identity FM-1_922. Editor not rebuilt.
+
 ### Sel is only a shift; Edit steps both oscillators; landing screen (rc4)
 - **Sel:** only a shift now. A tap on its own never changes the page, on any page (sequence pages included). Its combinations still work: Sel + Edit, Sel + Octave Left/Right (previous/next pattern on a sequence page), Sel + Algorithm (patch), and hold Sel + a white key (jump to an OSC A page).
 - **Edit:** each press steps OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE, then back to OSC A. From any other page the first press opens OSC A.

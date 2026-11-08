@@ -274,8 +274,12 @@ static void fm1_main(void)
     }
     lcd_init();
     palette_set(5);
+#if WT_NODRUMS && !WT_P37
+    boot_landing();                                 /* WT-2: the white landing screen from the start (the UI keeps it up after) */
+#else
     draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
     draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
+#endif
     if (x0x_dbg.magic != DBG_MAGIC) {
         memset(&x0x_dbg, 0, sizeof x0x_dbg);
         x0x_dbg.magic = DBG_MAGIC;
@@ -302,7 +306,9 @@ static void fm1_main(void)
     panel_init();
     led_pos_init();
     plat_perf_init();
+#if !(WT_NODRUMS && !WT_P37)
     draw_text_box(0, 168, 240, &FONT_S, "BUILDING WAVETABLES...", C_AMB, 1);
+#endif
     {
         uint32_t t0 = fm1_ticks();
         if (wt_boot() != 0) {

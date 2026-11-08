@@ -352,6 +352,30 @@ int main(int argc, char **argv)
             sim_buttons &= ~(1u << B_SEL); frame();
             CHECK(!wui.sel_down && !strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL left %s", PAGES[wui.page].title);
             press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "EDIT from OSC B opens %s", PAGES[wui.page].title);
+            {   /* hold SEL: its shortcut list (8 oscillator pages, 7 rows shown). SELECT moves the cursor and the list scrolls with it */
+                int ni = nav_index(B_SEL), n = nav_count(ni), r, scrolled = 0, k;
+                wui.page = (int8_t)page_named("OSC A");
+                sim_buttons |= 1u << B_SEL; for (k = 0; k < 15; k++) frame();
+                CHECK(n == 8 && n > NAV_ROWS, "SEL list has %d rows", n);
+                for (r = 1; r <= n + 2; r++) {
+                    int sl, top;
+                    turn(EN_SELECT, 1);
+                    sl = nav_sel(ni); top = nav_top(ni);
+                    CHECK(sl == r % n, "SELECT turn %d: cursor on row %d (%s)", r, sl, PAGES[wui.page].title);
+                    CHECK(sl >= top && sl < top + NAV_ROWS, "SELECT turn %d: cursor row %d off screen (rows %d..%d)", r, sl, top, top + NAV_ROWS - 1);
+                    if (top > 0) scrolled = 1;
+                }
+                CHECK(scrolled, "the SEL list never scrolled");
+                turn(EN_SELECT, -1); CHECK(nav_sel(ni) == 1, "SELECT back: row %d", nav_sel(ni));
+                sim_buttons &= ~(1u << B_SEL); frame();
+                CHECK(!strcmp(PAGES[wui.page].title, "A WARP"), "releasing SEL after the list moved the page to %s", PAGES[wui.page].title);
+                ni = nav_index(B_LFO); n = nav_count(ni);           /* the 9-row LFO list fits too now */
+                wui.page = (int8_t)page_named("LFO 1");
+                sim_buttons |= 1u << B_LFO; for (k = 0; k < 15; k++) frame();
+                for (r = 0; r < n; r++) { turn(EN_SELECT, 1); CHECK(nav_sel(ni) >= nav_top(ni) && nav_sel(ni) < nav_top(ni) + NAV_ROWS, "LFO list: cursor off screen at turn %d", r); }
+                sim_buttons &= ~(1u << B_LFO); frame();
+                wui.navbtn = -1;
+            }
             {   /* EDIT's ring: A pages, then B pages, then back to OSC A */
                 static const char *const R[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "OSC A"};
                 int r;

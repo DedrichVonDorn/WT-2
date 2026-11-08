@@ -4,6 +4,10 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### G# step selection (rc8)
+- In step mode, hold second black key G# and tap a white key to select its step on the current 16-step page, without changing its ON/OFF state or opening an editor. The selected step determines the matching black-key bank.
+- A quick G# tap retains its existing bank-relative step-2 editor job, deferred to release just like F#. Holding F# and G# together with a white key is deliberately ignored (and neither modifier then fires its tap action), avoiding ambiguous edits. Other keyboard modes and Sel combinations are unchanged.
+
 ### F# step jump (rc8)
 - In step mode, hold the first black key F# and tap white 1..16 to focus that absolute step in the current pattern, returning to page 1 and its matching 1..8 / 9..16 black-key bank. This never toggles the note or opens the editor. Octave keys still reach later 16-step pages.
 - A quick F# tap (released within 250 ms, without a white-key chord) still opens its former note editor. Opening is deferred until release to avoid a spurious editor while forming the chord. A longer unused hold does nothing. Outside step mode, F# is unchanged.

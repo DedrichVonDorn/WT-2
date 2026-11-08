@@ -700,6 +700,22 @@ int main(int argc, char **argv)
         CHECK(!wui.popup, "long unused F# hold triggered a tap");
         wui.step_mode = 0; wui.entry_mod_down = 0;
     }
+    {   /* G# selects within the current 16-step page, without toggling or opening. */
+        wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
+        wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 64; wui.sp = 2; wui.step_half = 0;
+        uint8_t f = cur_pat()->step[43].flags;
+        sim_keys = 1u << bslot_key[1]; frame(); CHECK(!wui.popup, "G# opened editor before release");
+        sim_keys |= 1u << slot_key[11]; frame();
+        CHECK(wui.step_edit == 43 && wui.sp == 2 && wui.step_half == 1 && !wui.popup, "G#+white12 not selection of step44");
+        CHECK(cur_pat()->step[43].flags == f, "G# selection toggled the step");
+        sim_keys = 0; frame(); CHECK(!wui.popup, "G# chord release opened editor");
+        sim_keys = 1u << bslot_key[1]; frame(); sim_keys = 0; frame();
+        CHECK(wui.popup == 3 && wui.step_edit == 41, "G# tap lost bank2 step2 editor job");
+        press(B_SEQ); f = cur_pat()->step[32].flags;
+        sim_keys = (1u << bslot_key[0]) | (1u << bslot_key[1]) | (1u << slot_key[0]); frame(); sim_keys = 0; frame();
+        CHECK(cur_pat()->step[32].flags == f && !wui.popup, "ambiguous dual-modifier chord changed a step");
+        wui.step_mode = 0; wui.entry_mod_down = 0; wui.sp = 0;
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

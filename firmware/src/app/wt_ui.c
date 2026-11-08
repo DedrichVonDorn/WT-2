@@ -1916,8 +1916,9 @@ static void entry_select(int step) { entry_focus(step, 1); }
 static void entry_keys(uint32_t k, uint32_t diff)
 {
     int i;
-    uint32_t fsharp = 1u << bslot_key[0];
+    uint32_t fsharp = 1u << bslot_key[0], gsharp = 1u << bslot_key[1];
     if (diff & k & fsharp) { wui.entry_mod_down |= 1; wui.entry_mod_used &= (uint8_t)~1; wui.entry_mod_t[0] = fm1_ms; }
+    if (diff & k & gsharp) { wui.entry_mod_down |= 2; wui.entry_mod_used &= (uint8_t)~2; wui.entry_mod_t[1] = fm1_ms; }
     for (i = 0; i < NKEYS; i++) if ((diff >> i) & 1u) {
         if (!((k >> i) & 1u)) {          /* a key played before entering mode must still release */
             if (wui.keynote[i]) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
@@ -1925,6 +1926,8 @@ static void entry_keys(uint32_t k, uint32_t diff)
         }
         if (white_slot[i] >= 0) {
             int at = wui.sp * 16 + white_slot[i]; wt_step_t *st;
+            if ((k & (fsharp | gsharp)) == (fsharp | gsharp)) { wui.entry_mod_used |= 3; continue; }
+            if (k & gsharp) { wui.entry_mod_used |= 2; entry_focus(at, 0); continue; }
             if (k & fsharp) {             /* absolute step 1..16: return to its page and black-key bank */
                 wui.entry_mod_used |= 1; entry_focus(white_slot[i], 0); continue;
             }
@@ -1936,7 +1939,7 @@ static void entry_keys(uint32_t k, uint32_t diff)
             wui.dirty = 1;
         } else if (black_slot[i] >= 0) {
             int bs = black_slot[i];
-            if (bs == 0) continue;          /* defer F# tap until release, so a chord never opens an editor */
+            if (bs < 2) continue;          /* defer F# / G# taps until release: chords never open an editor */
             if (bs < 8) entry_select(wui.sp * 16 + wui.step_half * 8 + bs);
             else if (bs == 8) { wui.step_half ^= 1; wui.dirty = 1; }
             else {
@@ -1949,6 +1952,11 @@ static void entry_keys(uint32_t k, uint32_t diff)
         if (!(wui.entry_mod_used & 1) && fm1_ms - wui.entry_mod_t[0] <= 250u)
             entry_select(wui.sp * 16 + wui.step_half * 8);
         wui.entry_mod_down &= (uint8_t)~1;
+    }
+    if ((wui.entry_mod_down & 2) && !(k & gsharp)) {
+        if (!(wui.entry_mod_used & 2) && fm1_ms - wui.entry_mod_t[1] <= 250u)
+            entry_select(wui.sp * 16 + wui.step_half * 8 + 1);
+        wui.entry_mod_down &= (uint8_t)~2;
     }
 }
 #endif

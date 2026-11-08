@@ -685,6 +685,21 @@ int main(int argc, char **argv)
         sim_buttons = (1u << B_SEL) | (1u << B_EDIT); frame(); sim_buttons = 0; frame();
         CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "Sel+Edit from a sequence page no longer jumps B");
     }
+    {   /* F# is a chord modifier only in step mode, with tap-on-release fallback. */
+        wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
+        wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 64; wui.sp = 3; wui.step_half = 1; wui.step_edit = 63;
+        uint8_t f = cur_pat()->step[0].flags;
+        sim_keys = 1u << bslot_key[0]; frame(); CHECK(!wui.popup, "F# opened editor before chord resolved");
+        sim_keys |= 1u << slot_key[0]; frame();
+        CHECK(wui.sp == 0 && wui.step_edit == 0 && wui.step_half == 0 && !wui.popup, "F#+white1 did not jump to step1");
+        CHECK(cur_pat()->step[0].flags == f, "F# jump toggled a note");
+        sim_keys = 0; frame(); CHECK(!wui.popup, "F# chord release opened tap editor");
+        sim_keys = 1u << bslot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK(wui.popup == 3 && wui.step_edit == 0, "quick F# tap lost its editor job");
+        press(B_SEQ); sim_keys = 1u << bslot_key[0]; frame(); fm1_ms += 300; frame(); sim_keys = 0; frame();
+        CHECK(!wui.popup, "long unused F# hold triggered a tap");
+        wui.step_mode = 0; wui.entry_mod_down = 0;
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

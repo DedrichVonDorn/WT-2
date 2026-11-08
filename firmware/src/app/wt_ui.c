@@ -236,7 +236,8 @@ static struct {
     int8_t mod_src;                             /* the source a held SEL assigns (S_LFO1 ..), */
     uint8_t sel_down, sel_used, sel_latched, sel_ignore;                 /* SEL held / a knob or ALGORITHM was used while it was */
     uint8_t splash; uint32_t splash_t;          /* WT-2: the landing screen at power-on, until a key or about 3.5 s */
-    uint8_t step_mode, step_half;
+    uint8_t step_mode, step_half, entry_mod_down, entry_mod_used;
+    uint32_t entry_mod_t[2];
     int8_t step_edit;
     uint8_t popup;                             /* 1 metronome, 2 transpose, 3 step editor */
     uint8_t metro_on, metro_volume, metro_countin;
@@ -1904,16 +1905,19 @@ static void p37_wheels(void)
 #endif
 
 #if WT_W2
-static void entry_select(int step)
+static void entry_focus(int step, int open)
 {
     if (step < 0 || step >= cur_pat()->len || step >= WT_NSTEP) return;
     wui.step_edit = (int8_t)step; wui.sp = (uint8_t)(step / 16);
     wui.step_half = (uint8_t)((step % 16) / 8);
-    wui.popup = 3; wui.navbtn = -1; wui.dirty = 1;
+    wui.popup = open ? 3 : 0; wui.navbtn = -1; wui.dirty = 1;
 }
+static void entry_select(int step) { entry_focus(step, 1); }
 static void entry_keys(uint32_t k, uint32_t diff)
 {
     int i;
+    uint32_t fsharp = 1u << bslot_key[0];
+    if (diff & k & fsharp) { wui.entry_mod_down |= 1; wui.entry_mod_used &= (uint8_t)~1; wui.entry_mod_t[0] = fm1_ms; }
     for (i = 0; i < NKEYS; i++) if ((diff >> i) & 1u) {
         if (!((k >> i) & 1u)) {          /* a key played before entering mode must still release */
             if (wui.keynote[i]) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
@@ -1921,6 +1925,9 @@ static void entry_keys(uint32_t k, uint32_t diff)
         }
         if (white_slot[i] >= 0) {
             int at = wui.sp * 16 + white_slot[i]; wt_step_t *st;
+            if (k & fsharp) {             /* absolute step 1..16: return to its page and black-key bank */
+                wui.entry_mod_used |= 1; entry_focus(white_slot[i], 0); continue;
+            }
             if (at >= cur_pat()->len || at >= WT_NSTEP) continue;
             st = &cur_pat()->step[at];
             if (!st->note[0]) { st->note[0] = (uint8_t)ui_snap(wui.last_note); st->vel = 100; st->gate = 60; st->prob = 100; }
@@ -1929,6 +1936,7 @@ static void entry_keys(uint32_t k, uint32_t diff)
             wui.dirty = 1;
         } else if (black_slot[i] >= 0) {
             int bs = black_slot[i];
+            if (bs == 0) continue;          /* defer F# tap until release, so a chord never opens an editor */
             if (bs < 8) entry_select(wui.sp * 16 + wui.step_half * 8 + bs);
             else if (bs == 8) { wui.step_half ^= 1; wui.dirty = 1; }
             else {
@@ -1936,6 +1944,11 @@ static void entry_keys(uint32_t k, uint32_t diff)
                 entry_select(at + (bs == 9 ? -1 : 1));
             }
         }
+    }
+    if ((wui.entry_mod_down & 1) && !(k & fsharp)) {
+        if (!(wui.entry_mod_used & 1) && fm1_ms - wui.entry_mod_t[0] <= 250u)
+            entry_select(wui.sp * 16 + wui.step_half * 8);
+        wui.entry_mod_down &= (uint8_t)~1;
     }
 }
 #endif
@@ -1955,6 +1968,7 @@ static void wui_input(void)
         int j;
         rec_finish_pending(fm1_ms);
         if (synth.metro.counting) wq_put(WC_PLAY, 0, 0);
+        wui.entry_mod_down = wui.entry_mod_used = 0;
         wui.step_mode ^= 1; wui.rec = 0; wui.held = -1; wui.rpk = -1;
         for (j = 0; j < NKEYS; j++) {
             if (wui.keynote[j]) wq_put(WC_OFF, wui.keynote[j], 0);
@@ -2521,7 +2535,7 @@ static void wui_steps(void)
 {
     const wt_pat_t *q = cur_pat();
     char b[24];
-    int j, len = q->len, pos = synth.seq.run ? synth.seq.pos : -1, held = wui.held;
+    int j, len = q->len, pos = synth.seq.run ? synth.seq.pos : -1, held = wui.step_mode ? wui.step_edit : wui.held;
     for (j = 0; j < 16; j++) {
         int i = wui.sp * 16 + j, x = (j & 7) * 30, y = 44 + (j >> 3) * 64;
         const wt_step_t *st = &q->step[i % WT_NSTEP];
@@ -2552,7 +2566,7 @@ static void wui_steps(void)
         if ((st->flags & SF_ON) && st->note[0] && ((st->flags >> 4) & 15)) cv_rect(x + 14, y + 56, 16, 3, C_YEL);      /* a long note: a bar along the bottom ... */
         if (st->prob < 100) cv_rect(x + 23, y + 10, 4, 4, C_MODB);
     }
-    if (held >= 0) {                                    /* the held step's values */
+    if (held >= 0 && !wui.step_mode) {                                    /* the held step's values */
         const wt_step_t *st = &q->step[held % WT_NSTEP];
         int n;
         note_name(b, st->note[0] ? st->note[0] : wui.last_note);

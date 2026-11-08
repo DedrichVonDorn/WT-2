@@ -4,6 +4,15 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Pop-ups: confirms and list pickers (WT-2)
+
+- **Panel:** Confirm dialogs and list pickers are a white sheet with black text. The page title stays above it, dimmed to grey (the FM-1 panel is RGB565, so the dim is real grey, not a checkerboard). The sheet has a 2px black margin, a 1px black border and 8px of padding. Spacing stays on a 4/8 grid. The fonts are unchanged: XS 12px, S 15px, M 23px. M can draw a question mark, so a title can end in ?.
+- **Confirm:** The SAVE page, once armed, asks in M: SAVE PATCH?, SAVE PATTERNS?, SAVE SETUP?, SAVE ALL? or ERASE SLOT?. One or two lines in XS say what will happen. NO is on the left and YES is on the right. A small XS hint above each names the key: K1-K4 cancels (turning those knobs already did) and SAVE confirms. YES is drawn as a black bar with white text. The bottom row reads K1-K4  SAVE. It still cancels itself after 5 seconds.
+- **List picker:** Hold a page button and its shortcut list uses the same sheet. The current page is a black bar with white text. The other rows are mid grey. Under the list, XS shows n / total (for example 5 / 9). The bottom row reads WHITE KEY  RELEASE. A white key still jumps, and letting go still closes the list.
+- **P37:** The fader-bank list, while FADER BANK is held, uses the same sheet. The four assignments and the knobs are unchanged.
+- **Not changed:** 206 parameters, the patch format, SysEx, and the wasm. The pattern-number pop-up and the effects-reset pop-up are on another branch; they can call the same drawing.
+- **Branch:** `cursor/wt2-popup-style-169d`, off `cursor/wt2-knob-arc-osc-nav-8bdc`. Not flashed.
+
 ### Knob arcs, Edit / Sel, and the oscillator page knob (WT-2)
 
 - **Thicker dials:** On every screen, the knob track and the value arc are drawn one pixel thicker (the small row goes from 2px to 3px, the large 2×2 dials from 3px to 4px). The blue modulation ring is one pixel thicker as well. The position dot is unchanged.

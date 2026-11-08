@@ -238,10 +238,15 @@ int main(int argc, char **argv)
             sim_buttons = 1u << NB2[k]; frame(); for (i = 0; i < 16; i++) frame();
             snprintf(nm, sizeof nm, "shortcuts_%s", BTN_NAME[NB2[k]]); for (i = 0; nm[i]; i++) if (nm[i] >= 'A' && nm[i] <= 'Z') nm[i] = (char)(nm[i] + 32); else if (nm[i] == '-' || nm[i] == '+') nm[i] = '_';
             snprintf(how, sizeof how, "Hold %s (about 0.2 s)", BTN_NAME[NB2[k]]);
-            shot("Overlays", nm, how, "Shortcut list: while holding the button, press white key 1-9 to jump to that page. Current page in blue.");
+            shot("Overlays", nm, how, "List picker: white panel, the current page a black bar, other rows grey, n / total under the list. A white key still jumps.");
             sim_buttons = 0; frame();
         }
     }
+    clear_ui_state();
+    sim_buttons = 1u << B_GLO; frame(); for (i = 0; i < 16; i++) frame();   /* the press also opens a GLOBAL page; put SCALE back while GLO stays held */
+    wui.page = (int8_t)page_named("SCALE"); wui.dirty = 1; frame();
+    shot("Overlays", "shortcuts_glo_mid", "Hold GLO, on SCALE", "List picker with the current page (SCALE, 5/9) centred in the list.");
+    sim_buttons = 0; frame();
     clear_ui_state();
     /* toasts */
     wui.page = (int8_t)page_named("OSC A"); turn(EN_PRESET, 1); frame();
@@ -308,7 +313,7 @@ int main(int argc, char **argv)
     turn(EN_K3, 1); turn(EN_K4, 3);
     shot("Save", "save_naming", "SAVE page: K3 to a place, K4 to change its letter", "The name being typed; the place being edited underlined.");
     press(B_SAVE);
-    shot("Save", "save_armed", "On the SAVE page press SAVE", "First press arms: PRESS SAVE AGAIN (cancels after 5 s).");
+    shot("Save", "save_armed", "On the SAVE page press SAVE", "Confirm pop-up: SAVE PATCH?, NO (K1-K4 cancels) and YES (SAVE). It still cancels after 5 s.");
     press(B_SAVE);
     shot("Save", "save_saved", "Press SAVE again", "SAVED (3 s).");
     for (k = 0; k < 200; k++) frame();
@@ -316,7 +321,9 @@ int main(int argc, char **argv)
     turn(EN_K2, 1); shot("Save", "save_what_setup", "SAVE page: K2 = SETUP+SHAPES", "Stores MIDI, scale, clock settings and the user LFO shapes.");
     turn(EN_K2, 1); shot("Save", "save_what_all", "SAVE page: K2 = ALL", "Patch, patterns and setup together.");
     turn(EN_K2, 1); shot("Save", "save_what_erase", "SAVE page: K2 = ERASE", "Empties the slot; shows the name in it.");
-    press(B_SAVE); press(B_SAVE);
+    press(B_SAVE);
+    shot("Save", "save_erase_confirm", "ERASE, then press SAVE once", "Confirm pop-up with two lines: ERASE SLOT? and the name in the slot.");
+    press(B_SAVE);
     shot("Save", "save_erased", "ERASE, SAVE twice", "ERASED.");
     for (k = 0; k < 200; k++) frame();
     turn(EN_K2, -4); fs_fail = 1; press(B_SAVE); press(B_SAVE);

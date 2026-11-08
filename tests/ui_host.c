@@ -321,7 +321,7 @@ int main(int argc, char **argv)
     {   /* WT2 on the FM-1: one button per place, SEL is a page button (no mode) */
         static const struct { int b; const char *t, *t2; } W[] = {
             {B_SEL, "OSC A", "A WARP"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "FILTER 2"}, {B_LFO, "LFO 1", "MOD 1"},
-            {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "CHORUS"}, {B_SEQ, "STEPS", "PATTERN"},
+            {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
             {B_GLO, "PERFORM", "VOICE"} };
         for (p = 0; p < 9; p++) {
             wui.page = (int8_t)page_named("SAVE");
@@ -409,14 +409,14 @@ int main(int argc, char **argv)
             CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");
             CHECK(co >= 0 && pid[co][0] == wt_param_find("FX_COMP"), "compress FX_COMP knob");
             wui.page = (int8_t)page_named("SAVE"); press(B_FX); press(B_FX); press(B_FX);
-            CHECK(!strcmp(PAGES[wui.page].title, "COMPRESS"), "FX third press is %s", PAGES[wui.page].title);
+            CHECK(!strcmp(PAGES[wui.page].title, "CHORUS"), "FX third press is %s", PAGES[wui.page].title);   /* SYNTH FX, SYNTH FX 2, CHORUS */
             wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO);
             CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL third press is %s", PAGES[wui.page].title);
         }
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 64, "page count %d", NPAGE);   /* 63 + FLT ROUTE */
+            CHECK(NPAGE == 65, "page count %d", NPAGE);   /* 63 + FLT ROUTE + SYNTH FX 2 */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -672,6 +672,8 @@ int main(int argc, char **argv)
         }
         press(B_SAVE); CHECK(wui.armed && fs_saves == 0, "the first SAVE press stored (or did not arm)");
         snap("save_armed");
+        { int nwh = 0, px; for (px = 0; px < 240 * 240; px++) nwh += fb[px] == C_WHITE; CHECK(nwh > 8000, "save confirm is not a white panel (%d)", nwh); }
+        CHECK(fb[0] != C_BG && fb[0] != C_WHITE, "the page behind the save confirm was not dimmed");
         press(B_SAVE); CHECK(wui.msg == 1 && fs_saves == 1 && !strcmp(uname[2], newname), "not saved: msg %d saves %d name '%s'", wui.msg, fs_saves, uname[2]);
         snap("save_done");
         turn(EN_ALGO, 1);                                            /* next patch: a factory one (slot 3 is the only saved one: from U3 the next is the first factory) */
@@ -1062,6 +1064,8 @@ int main(int argc, char **argv)
         wui.page = (int8_t)page_named("PERFORM");
         sim_buttons |= 1u << B_EDIT; frame(); frame(); for (k = 0; k < 14; k++) frame();       /* hold EDIT: the shortcut list appears */
         snap("quick_jump");
+        { int nwh = 0, px; for (px = 0; px < 240 * 240; px++) nwh += fb[px] == C_WHITE; CHECK(nwh > 8000, "shortcut list is not a white panel (%d)", nwh); }
+        CHECK(fb[0] != C_BG && fb[0] != C_WHITE, "the page behind the shortcut list was not dimmed");
         { uint32_t want = 0; for (i2 = 0; i2 < 5; i2++) want |= 1u << key_of_slot[i2]; CHECK(last_keys == want, "keys lit while EDIT is held: %08x (want %08x)", last_keys, want); }
         sim_keys = 1u << key_of_slot[2]; frame(); sim_keys = 0; frame();
         CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "EDIT + key 3 opens %s", PAGES[wui.page].title);

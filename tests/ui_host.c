@@ -637,6 +637,10 @@ int main(int argc, char **argv)
         turn(EN_K3, 3); turn(EN_K4, -20);
         CHECK(step_len(11) == 4 && cur_pat()->step[11].vel == 80, "length/velocity editor");
         snap("rc6_step12_note_editor");
+        CHECK(fb[65*240+180] == C_TERM_FG, "enabled step missing its ON box");
+        cur_pat()->step[11].flags &= (uint8_t)~SF_ON; wui.dirty = 1; frame();
+        CHECK(fb[65*240+180] == C_TERM_BG, "disabled step still has ON box");
+        cur_pat()->step[11].flags |= SF_ON;
         CHECK(fb[36*240+20] == C_TERM_BG, "step editor not solid terminal black");
         sim_keys = 1u << bslot_key[8]; frame(); sim_keys = 0; frame();
         CHECK(wui.step_half == 0, "black9 did not switch bank");

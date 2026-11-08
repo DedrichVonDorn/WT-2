@@ -4,6 +4,9 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Step editor controls and state (rc8)
+- The note editor keeps K1 note, K2 octave, K3 duration and K4 velocity. The bank label (KEYS 1-8 / KEYS 9-16) is removed. Its place shows ON / OFF; enabled steps have a green box around ON. No knob assignment or toggle semantics changed.
+
 ### Green terminal overlays (rc8)
 - All WT-2 modal panels (transpose, note editor, count-in), shortcut lists and toasts (including pattern changes and EFFECTS RESET) now share the metronome's exact black `C_TERM_BG` and `RGB(64,255,96)` green `C_TERM_FG`; dim knob tracks use its existing dark green. Selected list rows invert to green fill / black text. Layout, fonts, keys and the white power-on landing page are unchanged.
 - This branch has the original inline SAVE confirmation, not the separate draft PR #10 confirm-dialog layout. Its existing confirmation notice is now green on black too; no dialog/layout from another branch was imported or merged.

@@ -2990,7 +2990,12 @@ static void wui_popup(void)
         str_cpy(nb, "STEP ", 16); fmt_int(nb + 5, wui.step_edit + 1);
         modal_text(40, &FONT_M, nb, C_TERM_FG);
         cv_text(20, 68, &FONT_XS, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], C_TERM_FG);
-        cv_text(146, 68, &FONT_XS, wui.step_half ? "KEYS 9-16" : "KEYS 1-8", C_TERM_FG);
+        if (st->flags & SF_ON) {
+            int w = text_w(&FONT_XS, "ON") + 8;
+            cv_rect(180, 65, w, 1, C_TERM_FG); cv_rect(180, 83, w, 1, C_TERM_FG);
+            cv_rect(180, 65, 1, 19, C_TERM_FG); cv_rect(179 + w, 65, 1, 19, C_TERM_FG);
+            cv_text(184, 68, &FONT_XS, "ON", C_TERM_FG);
+        } else cv_text(184, 68, &FONT_XS, "OFF", C_TERM_FG);
         modal_knob(62, 110, "K1 NOTE", NN[note % 12], note % 12, 11, C_TERM_FG);
         fmt_int(nb, note / 12 - 1); modal_knob(178, 110, "K2 OCTAVE", nb, note / 12, 10, C_TERM_FG);
         fmt_int(nb, ((st->flags >> 4) & 15) + 1); modal_knob(62, 180, "K3 LENGTH", nb, ((st->flags >> 4) & 15), 15, C_TERM_FG);

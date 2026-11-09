@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Sequencer screen polish (rc11, firmware only)
+- A TIE step is joined to the note before it by a 2 px **white** connector across the gap (no velocity bar of its own). Red is used only for the accent outline and a velocity-127 bar, which always stays inside its own cell.
+- The white cursor is drawn last: 3 px outside a normal cell, or 2 px inside the red outline of an accented step (as the playhead fill is).
+- Headers read `P01 PG 1/4` (a space after PG) in every mode. Footer hint groups are separated by a small dim green dot in a 12 px gap (`KEY NOTE · SEL PAGE · SEL+REC CLEAR`); if a footer ever does not fit, its last (least-used) hint is dropped, never shrunk. Key-cap rows (EDIT STEP / REC ENTRY / SEL+SEQ ACC, and OCT- REST / OCT+ TIE / SEL+OCT OCT) sit 8 px from the screen edges and 8 px apart.
+- A step switched off that still holds a note shows its note in green inside the normal dim green outline (the same as an empty step's).
+- Goldens: 18 STEPS screens changed, 147 identical (`tests/wt2-screen-rc11-changes.md`). Formats unchanged; never flashed.
+
 ### Sequencer modes, green terminal, Sub/Noise and SAVE slots (rc10, firmware only)
 - **Commits** on `cursor/wt2j-rc3` (2026-11-09 CT), on top of rc9 `42fc89b`: `296bc3e` SAVE slot cap, `6b392be` Sub/Noise reachable again, `e7cffbf` trig-condition names, `380021d` sequencer modes, `d861c9b` green terminal reskin.
 - **Build:** `out/wt2j-rc10.fwsc`, 609680 bytes, identity **FM-1_922** (unchanged), SHA-256 `81ec27d42be6088b3233590bc86767c273fd214ea9f8c4d23ba9acf3337049cc`. App image 400628 bytes; data+BSS 67720 / 98304 bytes (unchanged); pool 334808 / 344064 bytes. Never flashed; no on-device check.

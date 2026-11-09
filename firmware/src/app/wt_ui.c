@@ -2790,7 +2790,35 @@ static void seq_dial(int32_t cx, const char *label, const char *val, int f)     
     seq_ctext(cx, 206, &FONT_XS, label, C_WHITE);
 }
 static void seq_keycap(int32_t x, int32_t y, int32_t w, const char *s) { seq_box(x, y, w, 16, 1, C_TERM_FG); seq_ctext(x + w / 2, y + 1, &FONT_XS, s, C_WHITE); }
-static void seq_footer(const char *s) { cv_rect(0, 220, 240, 1, C_TERM_TRACK); if (s) seq_ctext(120, 224, &FONT_XS, s, C_WHITE); }
+static void seq_footer(const char *const *h, int n)    /* the hint groups, a dim green dot in a 12 px gap between them; the last (least used) dropped if they do not fit */
+{
+    int k, tw;
+    int32_t x;
+    cv_rect(0, 220, 240, 1, C_TERM_TRACK);
+    for (;;) {
+        for (tw = 0, k = 0; k < n; k++) tw += text_w(&FONT_XS, h[k]) + (k ? 12 : 0);
+        if (tw <= 224 || n <= 1) break;
+        n--;
+    }
+    x = 120 - tw / 2;
+    for (k = 0; k < n; k++) {
+        if (k) { cv_rect(x + 5, 224 + FONT_XS.h / 2 - 1, 2, 2, C_TERM_TRACK); x += 12; }
+        cv_text(x, 224, &FONT_XS, h[k], C_WHITE); x += text_w(&FONT_XS, h[k]);
+    }
+}
+static void seq_keyrow(int32_t y, const char *a, const char *b, const char *c)      /* three key caps: 8 px from the edges and between */
+{ seq_keycap(8, y, 69, a); seq_keycap(85, y, 70, b); seq_keycap(163, y, 69, c); }
+static void seq_cursor(int cur, int sp)                 /* the white cursor: 3 px outside the cell, or 2 px inside an accent's red outline. Drawn last, over any tie connector */
+{
+    const wt_pat_t *q = cur_pat();
+    int j = cur - sp * 16;
+    int32_t x, y;
+    const wt_step_t *st;
+    if (cur < 0 || j < 0 || j > 15 || cur >= seq_len()) return;
+    x = 12 + (j & 3) * 56; y = 44 + (j >> 2) * 28; st = &q->step[cur % WT_NSTEP];
+    if (st->note[0] && (st->flags & SF_ACCENT) && !(q->rsv[1] && (cur < q->rsv[0] || cur >= q->rsv[0] + q->rsv[1]))) seq_box(x + 2, y + 2, 44, 20, 2, C_WHITE);
+    else seq_box(x - 3, y - 3, 54, 30, 2, C_WHITE);
+}
 static void fmt2(char *b, int v) { b[0] = (char)('0' + (v / 10) % 10); b[1] = (char)('0' + v % 10); b[2] = 0; }
 static void seq_note_label(char *b, const wt_step_t *st, int trans)     /* "C3", a chord "C3+2" */
 {
@@ -2828,16 +2856,18 @@ static void seq_cell(const wt_pat_t *q, int sp, int j, int pos, int cur)
         ft = text_w(&FONT_S, b) <= 32 ? &FONT_S : &FONT_XS;
         cv_text(x + 24 - text_w(ft, b) / 2, y + 10 - ft->h / 2, ft, b, on ? ink : play ? C_BLACK : C_TERM_FG);      /* a step switched off: its note in green */
     } else if (tie) cv_text(x + 24 - text_w(&FONT_XS, "TIE") / 2, y + 10 - FONT_XS.h / 2, &FONT_XS, "TIE", ink);
-    if (filled) {                                                       /* the velocity bar (a tie: its note's, joined across the gap) */
-        int v = st->vel, k, w;
-        if (tie) for (k = i - 1; k >= 0 && k >= i - 16; k--) if (q->step[k].note[0] && (q->step[k].flags & SF_ON)) { v = q->step[k].vel; break; }
-        w = (32 * v + 63) / 127; if (w < 4) w = 4; if (w > 32) w = 32;
-        if (tie) { if (j & 3) cv_rect(x - 20, y + 19, 25, 3, vel_col(v)); else cv_rect(x, y + 19, 5, 3, vel_col(v)); }
-        cv_rect(x + 4, y + 19, w, 3, vel_col(v));
-        if (st->prob != 100) seq_box(x + 3, y + 5, 4, 4, 1, ink);                 /* a chance or a trig condition */
+    if (tie) {                                                          /* a tie: a 2 px white connector from the gap before it (never red; black on the playhead's fill) */
+        if (j & 3) cv_rect(x - 8, y + 19, 8, 2, C_WHITE);
+        cv_rect(x, y + 19, 40, 2, play ? C_BLACK : C_WHITE);
     }
+    else if (filled) {                                                  /* the velocity bar, inside its own cell (4..36) */
+        int v = st->vel, w;
+        w = (32 * v + 63) / 127; if (w < 4) w = 4; if (w > 32) w = 32;
+        cv_rect(x + 4, y + 19, w, 3, vel_col(v));
+    }
+    if (filled && st->prob != 100) seq_box(x + 3, y + 5, 4, 4, 1, ink);  /* a chance or a trig condition */
     if (note && (st->flags & SF_SLIDE)) cv_line(x + 39, y + 10, x + 44, y + 5, ink);
-    if (i == cur) { if (acc) seq_box(x + 2, y + 2, 44, 20, 2, C_WHITE); else seq_box(x - 3, y - 3, 54, 30, 2, C_WHITE); }
+    (void)cur;
 }
 static void wui_seq(void)
 {
@@ -2849,7 +2879,7 @@ static void wui_seq(void)
     /* the header: the mode, the pattern and the page, then what the mode needs */
     cv_text(8, 4, &FONT_M, TITLE[m], C_WHITE);
     b[0] = 'P'; fmt2(b + 1, synth.seq.cur + 1);
-    if (m != SM_GRID) { n = (int)str_len(b); b[n++] = ' '; b[n++] = 'P'; b[n++] = 'G'; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
+    if (m != SM_GRID) { n = (int)str_len(b); b[n++] = ' '; b[n++] = 'P'; b[n++] = 'G'; b[n++] = ' '; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
     seq_rtext(232, 2, &FONT_S, b, C_WHITE);
     if (m == SM_GRID) { str_cpy(b, "PG ", 8); fmt_int(b + 3, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
     else if (m == SM_EDIT) { b[0] = 'S'; fmt2(b + 1, cur + 1); b[3] = ' '; fmt_int(b + 4, wui.kpage + 1); str_cpy(b + 5, "/2", 4); }
@@ -2858,6 +2888,7 @@ static void wui_seq(void)
     seq_rtext(232, 18, &FONT_S, b, C_WHITE);
     cv_rect(0, 36, 240, 2, C_TERM_FG);
     for (j = 0; j < 16; j++) seq_cell(q, sp, j, pos, cur);
+    seq_cursor(cur, sp);
     if (m == SM_GRID) {
         if (wui.held >= 0) {                                            /* a step held: its values */
             const wt_step_t *st = &q->step[wui.held % WT_NSTEP];
@@ -2872,8 +2903,8 @@ static void wui_seq(void)
             str_cpy(b, "RATE ", 8); str_cpy(b + 5, E_RATE[q->rate & 3], 8); seq_ctext(120, 160, &FONT_S, b, C_WHITE);
             str_cpy(b, "BPM ", 8); fmt_int(b + 4, ui_p[P_BPM]); seq_rtext(232, 160, &FONT_S, b, C_WHITE);
         }
-        seq_keycap(8, 188, 68, "EDIT STEP"); seq_keycap(80, 188, 68, "REC ENTRY"); seq_keycap(152, 188, 80, "SEL+SEQ ACC");
-        seq_footer("SELECT PAGE  BLACK KEYS PATTERN");
+        seq_keyrow(188, "EDIT STEP", "REC ENTRY", "SEL+SEQ ACC");
+        { static const char *const H[] = {"SELECT PAGE", "BLACK KEYS PATTERN"}; seq_footer(H, 2); }
     } else if (m == SM_EDIT) {
         const wt_step_t *st = &q->step[cur % WT_NSTEP];
         if (wui.kpage == 0) {
@@ -2889,21 +2920,21 @@ static void wui_seq(void)
             seq_dial(92, "SLIDE", (st->flags & SF_SLIDE) ? "ON" : "OFF", (st->flags & SF_SLIDE) ? 1000 : 0);
             seq_dial(148, "TIE", (st->flags & SF_TIE) ? "ON" : "OFF", (st->flags & SF_TIE) ? 1000 : 0);
         }
-        seq_footer("KEY NOTE  SEL PAGE  SEL+REC CLEAR");
+        { static const char *const H[] = {"KEY NOTE", "SEL PAGE", "SEL+REC CLEAR"}; seq_footer(H, 3); }
     } else if (m == SM_ENTRY) {
         if (wui.e_vel) fmt_int(b, wui.e_vel); else str_cpy(b, "PLAY", 8);
         seq_dial(36, "VEL", b, wui.e_vel * 1000 / 127);
         fmt_pct(b, wui.e_gate); seq_dial(92, "GATE", b, wui.e_gate * 10);
         fmt_int(b, wui.e_len); seq_dial(148, "LEN", b, (wui.e_len - 1) * 1000 / 15);
         fmt_int(b, E_INC[wui.e_inc & 3]); seq_dial(204, "INC", b, (wui.e_inc & 3) * 1000 / 3);
-        seq_footer(0);
-        seq_keycap(8, 223, 68, "OCT- REST"); seq_keycap(80, 223, 68, "OCT+ TIE"); seq_keycap(152, 223, 80, "SEL+OCT OCT");
+        seq_footer(0, 0);
+        seq_keyrow(223, "OCT- REST", "OCT+ TIE", "SEL+OCT OCT");
     } else {
         fmt_pct(b, ui_p[P_ACCENT] / 10); seq_dial(36, "AMOUNT", b, ui_p[P_ACCENT]);
         seq_box(68, 164, 164, 48, 1, C_TERM_TRACK);
         seq_ctext(150, 170, &FONT_XS, "WHITE KEY 1-16", C_WHITE);
         seq_ctext(150, 188, &FONT_XS, "TOGGLES ACCENT", C_WHITE);
-        seq_footer("SELECT PAGE  SEQ OR EDIT EXIT");
+        { static const char *const H[] = {"SELECT PAGE", "SEQ OR EDIT EXIT"}; seq_footer(H, 2); }
     }
 }
 #endif

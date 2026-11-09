@@ -798,6 +798,30 @@ int main(int argc, char **argv)
         wui.smode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved; wui.e_vel = 0; wui.e_gate = 50; wui.e_len = 1; wui.oct = 0;
         wui.toast_t = 0; wui.navbtn = -1;
     }
+    {   /* rc11: the sequencer's drawing rules: ties white and never red outside a cell, the cursor 2 px inside an accent, PG with a space, keys 8 px apart, footers fit */
+        wt_pat_t saved = *cur_pat();
+        int x, y, ok = 1, r;
+        char h[24];
+        wt_seq_clear(cur_pat()); cur_pat()->len = 16;
+        for (r = 0; r < 3; r++) { cur_pat()->step[r * 4 + 1].note[0] = 60; cur_pat()->step[r * 4 + 1].vel = 127; cur_pat()->step[r * 4 + 1].flags = SF_ON | SF_ACCENT; }
+        cur_pat()->step[2].flags = SF_ON | SF_TIE; cur_pat()->step[2].vel = 127;
+        wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.smode = 0; wui.held = -1; frame();
+        press(B_EDIT); turn(EN_SELECT, 1); wui.dirty = 1; frame();
+        x = 12 + 56; y = 44;                                   /* step 2: accented, velocity 127, cursor on it */
+        CHECK(fb[(y + 10) * 240 + x] == 0xF986 && fb[(y + 10) * 240 + x + 1] == 0xF986, "accent outline red (%04x)", fb[(y + 10) * 240 + x]);
+        CHECK(fb[(y + 10) * 240 + x + 2] == C_WHITE && fb[(y + 10) * 240 + x + 3] == C_WHITE && fb[(y + 10) * 240 + x + 4] != C_WHITE, "cursor 2 px inside the accent (%04x %04x)", fb[(y + 10) * 240 + x + 2], fb[(y + 10) * 240 + x + 4]);
+        CHECK(fb[(y - 3) * 240 + x + 10] != C_WHITE, "no outside cursor on an accent");
+        for (y = 40; y < 160; y++) for (x = 0; x < 240; x++) {           /* red only inside a cell: never in the 8 px gaps */
+            int cx = (x - 12) % 56, cy = (y - 44) % 28;
+            if (fb[y * 240 + x] == 0xF986 && (x < 12 || cx >= 48 || y < 44 || cy >= 24)) ok = 0;
+        }
+        CHECK(ok, "red outside a cell");
+        CHECK(fb[(44 + 19) * 240 + 12 + 56 * 2 - 4] == C_WHITE && fb[(44 + 20) * 240 + 12 + 56 * 2 + 20] == C_WHITE && fb[(44 + 21) * 240 + 12 + 56 * 2 + 20] != C_WHITE, "tie connector white, 2 px");
+        CHECK(fb[(44 + 19) * 240 + 12 + 56 + 40] != 0xF986, "velocity-127 bar stays in its 32 px");
+        str_cpy(h, "SEL+SEQ ACC", 20); CHECK(text_w(&FONT_XS, h) <= 67 && text_w(&FONT_XS, "SEL+OCT OCT") <= 67 && text_w(&FONT_XS, "REC ENTRY") <= 68, "key cap text fits");
+        CHECK(text_w(&FONT_XS, "KEY NOTE") + text_w(&FONT_XS, "SEL PAGE") + text_w(&FONT_XS, "SEL+REC CLEAR") + 24 <= 224, "STEP EDIT footer fits without dropping");
+        *cur_pat() = saved; wui.smode = 0; frame();
+    }
     {   /* rc10: the held-step shortcuts stay on the GRID only: held step + ENV/LFO/SAVE; ENV with no step held leaves STEPS */
         wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.held = -1; frame();
         press(B_ENV); CHECK(!strcmp(PAGES[wui.page].title, "AMP ENV"), "ENV with no step held opens %s", PAGES[wui.page].title);

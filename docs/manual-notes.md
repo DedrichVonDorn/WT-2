@@ -4,6 +4,19 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Parameter locks (rc12, firmware only)
+- **Commits** on `cursor/wt2j-rc12` (2026-11-09 CT), on top of rc11 `030c0b8`: `494a01b` parameter locks, `0ce2f1f` tests, `e4b4b99` screens.
+- **Record:** in STEP EDIT select a step that has a note, go to page 2/2 (SEL) and turn **K4**. The dial shows the locked parameter and its value (`C 62` = cutoff at 62 % of its range; centred parameters read -100..100). Turning K4 the first time starts from the sound's current value. The sound itself is not changed.
+- **Pick the parameter:** hold **SEL** and turn **K4**. 36 parameters can be locked: cutoff, resonance, drive; OSC A and B table position, warp, morph, FM, detune, level, pan; sub level and pulse width; noise level; amp attack/decay/sustain/release; env 2 decay; LFO 1/2 rate; macros 1-4; glide; synth drive; chorus mix; delay and reverb send. A toast names the parameter.
+- **Clear:** turn K4 down past the bottom until it reads `OFF` to remove that one lock. **SEL+REC** on page 2/2 removes all locks on the step and keeps the note; SEL+REC on page 1/2 clears the step and its locks. A step with no note cannot hold a lock (`LOCK NEEDS A NOTE`).
+- **Playback:** a lock applies only while its step plays and only when the step actually fires, so trig conditions and chance also gate the locks. Turning the same knob during a locked step takes effect when the step ends.
+- **On screen:** a locked step shows a small 4x4 dot in its lower right corner in GRID and STEP EDIT (black on the green playhead).
+- **Limits:** 64 locks per pattern, 175 per group of saved patterns (patterns 1-6, 7-12, 13-16). `LOCKS FULL` when there is no room.
+- **Pattern tools:** DOUBLE copies locks with the steps, HALVE keeps the half you keep, REMOVE BARS drops the removed bars' locks, CLEAR removes them, GENERATE keeps them.
+- **Saving:** locks save and load with the patterns. Older saves load with no locks. A save with locks will not load on rc11 or older firmware (that group of patterns is skipped).
+- **Build:** `out/wt2j-rc12.fwsc`, 609680 bytes, identity **FM-1_922** (unchanged), SHA-256 `ce48572dbe61650b8d73ca7be84df9c22627cdc2bf1bc6f71251e9a43e2eef1a`. App image 404308 bytes; data+BSS 74328 / 98304 bytes (+6608); pool 334808 / 344064 bytes (unchanged). Never flashed; no on-device check.
+- Goldens: 1 STEPS screen changed, 8 new, 164 identical (`tests/wt2-screen-rc12-changes.md`). Patch format, SysEx, the 206 parameters and both wasm builds unchanged.
+
 ### Sequencer screen polish (rc11, firmware only)
 - A TIE step is joined to the note before it by a 2 px **white** connector across the gap (no velocity bar of its own). Red is used only for the accent outline and a velocity-127 bar, which always stays inside its own cell.
 - The white cursor is drawn last: 3 px outside a normal cell, or 2 px inside the red outline of an accented step (as the playhead fill is).

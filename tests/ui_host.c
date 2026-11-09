@@ -728,6 +728,14 @@ int main(int argc, char **argv)
         sim_buttons = (1u << B_SEL) | (1u << B_EDIT); frame(); sim_buttons = 0; frame();
         CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "Sel+Edit from a sequence page no longer jumps B");
     }
+    {   /* rc10: the SAVE slot knob stops at the last slot that exists (U18), not U20 */
+        char b[16];
+        wui.page = (int8_t)page_named("SAVE"); wui.slot = 0; ui_p[VP_SLOT] = 1;
+        turn(EN_K1, 40);
+        CHECK(NUSER == 18 && wui.slot == NUSER - 1 && ui_p[VP_SLOT] == NUSER, "SAVE slot knob reaches slot %d (NUSER %d)", wui.slot + 1, NUSER);
+        wui_value(b, VP_SLOT, ui_p[VP_SLOT]); CHECK(!strcmp(b, "U18"), "last SAVE slot reads %s", b);
+        turn(EN_K1, -40); CHECK(wui.slot == 0, "SAVE slot knob back to U1 (%d)", wui.slot + 1);
+    }
     {   /* F# is a chord modifier only in step mode, with tap-on-release fallback. */
         wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
         wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 64; wui.sp = 3; wui.step_half = 1; wui.step_edit = 63;

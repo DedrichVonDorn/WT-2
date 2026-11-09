@@ -314,7 +314,7 @@ int main(int argc, char **argv)
     /* SAVE */
     clear_ui_state(); wt_seq_clear(cur_pat());
     press(B_SAVE);
-    shot("Save", "save_patch", "Press SAVE", "K1 slot U1-U20, K2 what (PATCH, PATTERNS, SETUP+SHAPES, ALL, ERASE), K3 name place, K4 letter. Bottom lines: flash store status at power-on.");
+    shot("Save", "save_patch", "Press SAVE", "K1 slot U1-U18, K2 what (PATCH, PATTERNS, SETUP+SHAPES, ALL, ERASE), K3 name place, K4 letter. Bottom lines: flash store status at power-on.");
     turn(EN_K3, 1); turn(EN_K4, 3);
     shot("Save", "save_naming", "SAVE page: K3 to a place, K4 to change its letter", "The name being typed; the place being edited underlined.");
     press(B_SAVE);

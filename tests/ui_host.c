@@ -822,6 +822,13 @@ int main(int argc, char **argv)
         }
         wui.smode = 0; wui.navbtn = -1;
     }
+    {   /* rc10: the green terminal palette (no grey): dim green rules and tracks, bright green secondary text, white labels and values, amber arcs */
+        palette_set(5);
+        CHECK(C_LINE == 0x0282 && C_DIM == 0x47EC && C_GRAY == 0xFFFF && C_HI == 0xFFFF && C_AMB == 0xF508, "terminal palette %04x %04x %04x %04x %04x", C_LINE, C_DIM, C_GRAY, C_AMB, C_HI);
+        wui.page = (int8_t)page_named("OSC A"); wui.dirty = 1; frame();
+        CHECK(fb[100 * 240 + 7] == C_BLACK, "wave panel is black (%04x)", fb[100 * 240 + 7]);
+        wui.page = (int8_t)page_named("FILTER"); wui.dirty = 1; frame();
+    }
     {   /* rc10: the SAVE slot knob stops at the last slot that exists (U18), not U20 */
         char b[16];
         wui.page = (int8_t)page_named("SAVE"); wui.slot = 0; ui_p[VP_SLOT] = 1;

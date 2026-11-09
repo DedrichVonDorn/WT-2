@@ -2627,12 +2627,21 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
 }
 
 /* an oscillator's table at its WT POS, where modulation has it right now (it moves with the LFO, as in Serum) */
+#if WT_W2
+#define C_PANEL C_BLACK                         /* the wave and shape panels: the terminal's black */
+#define C_WARN C_AMB                            /* a warning (CPU, a failed save): amber, the terminal has no red but the accents */
+#define C_OFFTXT C_WHITE
+#else
+#define C_PANEL RGB(12, 12, 18)
+#define C_WARN RGB(255, 80, 70)
+#define C_OFFTXT RGB(255, 120, 90)
+#endif
 static void wui_wave(int o, int32_t y0, int32_t h)
 {
     const wt_table_t *t = &wtab[ui_p[P_OSC(o, O_TABLE)] % WT_NTABLES];
     int32_t pos = ui_p[P_OSC(o, O_WTPOS)], fp, f0, fr, f1, x, py, lastx = 0, lasty = 0;
     int on = o == 0 || ui_p[P_OSC(1, O_ON)];
-    uint16_t col = on ? C_HI : C_DIM;
+    uint16_t col = on ? C_HI : WT_W2 ? C_LINE : C_DIM;
     int i;
     for (i = 0; i < 8; i++)
         if (ui_p[P_MX(i, 0)] && ui_p[P_MX(i, 1)] == D_WTPOS + o && ui_p[P_MX(i, 2)]) {
@@ -2644,7 +2653,7 @@ static void wui_wave(int o, int32_t y0, int32_t h)
     fp = pos * (t->nframes - 1) * 256 / 1000; f0 = fp >> 8; fr = fp & 255;
     if (f0 >= t->nframes - 1) { f0 = t->nframes - 1; fr = 0; }
     f1 = f0 + 1 < t->nframes ? f0 + 1 : f0;
-    cv_rect(6, y0, 228, h, RGB(12, 12, 18));
+    cv_rect(6, y0, 228, h, C_PANEL);
     cv_line(8, y0 + h / 2, 231, y0 + h / 2, C_LINE);
     for (x = 0; x < 224; x++) {
         int32_t k = x * WT_N / 224, a = t->lev[0][f0 * WT_N + k], c = t->lev[0][f1 * WT_N + k];
@@ -2664,7 +2673,7 @@ static void wui_lfoed(void)
     int i, draw = PAGES[wui.page].l[3] != 0, lx = 0, ly = 0, pt = ed_pt >= sh->n ? sh->n - 1 : ed_pt;
     char b[24];
     wt_lfoshape_table(sh, tb);
-    cv_rect(6, y0, 228, h, RGB(12, 12, 18));
+    cv_rect(6, y0, 228, h, C_PANEL);
     cv_line(8, y0 + h / 2, 231, y0 + h / 2, C_LINE);
     for (i = 0; i < WT_LTAB; i++) {
         int x = 8 + i * 222 / (WT_LTAB - 1), y = y0 + h / 2 - ((tb[i] * (h / 2 - 5)) >> 15);
@@ -3014,7 +3023,7 @@ static void wui_perf(void)
             fmt_pct(b, pct[i]); cv_text(236 - text_w(&FONT_S, b), y, &FONT_S, b, C_HI);
         }
     }
-    fmt_pct(b, cpu); cv_text(6, 156, &FONT_M, "CPU", C_GRAY); cv_text(66, 156, &FONT_M, b, cpu >= 90 ? RGB(255, 90, 70) : C_HI);
+    fmt_pct(b, cpu); cv_text(6, 156, &FONT_M, "CPU", C_GRAY); cv_text(66, 156, &FONT_M, b, cpu >= 90 ? (WT_W2 ? C_WARN : RGB(255, 90, 70)) : C_HI);
     fmt_pct(b, (int)cpu_peak); cv_text(134, 160, &FONT_S, "PEAK", C_GRAY); cv_text(180, 160, &FONT_S, b, C_HI);
     fmt_int(b, synth.nact); cv_text(6, 190, &FONT_S, "VOICES", C_GRAY); cv_text(70, 190, &FONT_S, b, C_HI);
     fmt_int(b, lanes_shown); { int n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, WT_NVOICES * 2 * WT_MAXUNI); }
@@ -3136,7 +3145,7 @@ static void wui_content_page(void)
             int fr = (ui_p[P_OSC(o, O_WTPOS)] * 8 + 500) / 1000;
             cv_text(8 + text_w(&FONT_S, E_TABLES[0]) + 10, 44, &FONT_S, SHAPE_NAME[fr < 0 ? 0 : fr > 8 ? 8 : fr], C_HI);
         }
-        if (o && !ui_p[P_OSC(1, O_ON)]) { const char *off = "OFF"; cv_text(234 - text_w(&FONT_S, off), 44, &FONT_S, off, RGB(255, 120, 90)); }
+        if (o && !ui_p[P_OSC(1, O_ON)]) { const char *off = "OFF"; cv_text(234 - text_w(&FONT_S, off), 44, &FONT_S, off, C_OFFTXT); }
         wui_wave(o, 62, 84);
         for (i = 0; i < 4; i++)
             if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 184, 21);
@@ -3150,7 +3159,7 @@ static void wui_content_page(void)
     if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4]) {      /* the SYNC page: what the clock is doing */
         char tb[24];
         if (!ui_p[P_CLK_SRC]) cv_text(6, 150, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
-        else if (!synth.clk.seen) { cv_text(6, 150, &FONT_S, "WAITING FOR CLOCK ...", RGB(255, 190, 70)); wui.anim = 1; }
+        else if (!synth.clk.seen) { cv_text(6, 150, &FONT_S, "WAITING FOR CLOCK ...", WT_W2 ? C_WHITE : RGB(255, 190, 70)); wui.anim = 1; }
         else { int bt = (int)(synth.clk.bpm * 10.0f + 0.5f); fmt_int(tb, bt / 10); { int n = (int)str_len(tb); tb[n++] = '.'; tb[n++] = (char)('0' + bt % 10); tb[n] = 0; }
                cv_text(6, 150, &FONT_S, "LOCKED", C_HI); cv_text(76, 150, &FONT_M, tb, C_HI); cv_text(76 + text_w(&FONT_M, tb) + 6, 156, &FONT_S, "BPM", C_GRAY); wui.anim = 1; }
         cv_text(6, 190, &FONT_XS, "MIDI IN: THE TRS JACK.  USB: THE USB-C PORT.", C_GRAY);
@@ -3210,7 +3219,7 @@ static void wui_content_page(void)
             : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
         if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 160, &FONT_XS, nm, C_HI);
         if (wui.armed) { if (WT_W2) cv_rect(0, 174, 240, 26, C_TERM_BG); cv_text(6, 176, &FONT_M, "PRESS SAVE AGAIN", WT_W2 ? C_TERM_FG : C_AMB); }
-        else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? RGB(255, 80, 70) : C_HI);
+        else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? C_WARN : C_HI);
         else cv_text(6, 176, &FONT_S, "SAVE TWICE TO CONFIRM", C_DIM);
         if (wui.armed || wui.msg) wui.anim = 1;
     }

@@ -4,6 +4,67 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Sequencer modes, green terminal, Sub/Noise and SAVE slots (rc10, firmware only)
+- **Commits** on `cursor/wt2j-rc3` (2026-11-09 CT), on top of rc9 `42fc89b`: `296bc3e` SAVE slot cap, `6b392be` Sub/Noise reachable again, `e7cffbf` trig-condition names, `380021d` sequencer modes, `d861c9b` green terminal reskin.
+- **Build:** `out/wt2j-rc10.fwsc`, 609680 bytes, identity **FM-1_922** (unchanged), SHA-256 `81ec27d42be6088b3233590bc86767c273fd214ea9f8c4d23ba9acf3337049cc`. App image 400628 bytes; data+BSS 67720 / 98304 bytes (unchanged); pool 334808 / 344064 bytes. Never flashed; no on-device check.
+- **Supersedes** the rc6 "Step entry mode" (Sel + Rec, black-key editor, Octave paging) and the rc8 "F# step jump", "G# step selection" and "Step editor controls" notes below: all of those keys are gone.
+- **Unchanged:** 206 parameters, the patch format, SysEx and the pattern storage format (a pattern written in the new modes saves and loads byte for byte). No parameter locks yet (LOCK, K4 on STEP EDIT page 2, is phase 2 and hidden). The web editor was not rebuilt.
+
+#### The sequencer has four modes, all on the STEPS page
+| Mode | Enter | Leave |
+|---|---|---|
+| GRID | SEQ (from any page) | any page button; SEQ again goes on to the next SEQ page, as before |
+| STEP EDIT | EDIT on STEPS (cursor on the first step of the page shown) | EDIT or SEQ (back to GRID) |
+| STEP ENTRY | REC while stopped (from GRID: first step of the page shown; from STEP EDIT: at the cursor) | REC, EDIT or SEQ (back to GRID) |
+| ACCENT | SEL + SEQ on STEPS | SEL + SEQ, SEQ or EDIT (back to GRID) |
+Any other page button leaves the sequencer, and the mode returns to GRID.
+
+#### Full key map
+**GRID**
+- White key 1-16: tap = step on/off. Hold a step and turn K1 note, K2 velocity, K3 gate, K4 length (ARP held: K3 chance); held step + ENV = accent, + LFO = slide, + ARP = tie, + SAVE = clear, + OCT -/+ = that note an octave down/up; held step + another key = that key's note. (Unchanged, GRID only.)
+- Black keys: queue a pattern. SEL + OCT -/+: previous / next pattern.
+- SELECT: previous / next page of 16 steps. OCT -/+: the keyboard octave (no longer pages the grid).
+- EDIT: STEP EDIT. REC: STEP ENTRY when stopped; while playing (or counting in) REC is live record, as before. SEL + SEQ: ACCENT. SEL + EDIT: OSC B, as on every page.
+- ENV, LFO, ARP and SAVE with no step held now open their pages (they only act as step modifiers while a step is held).
+**STEP EDIT**
+- SELECT: moves the white cursor (stops at the first and last step; the page follows). Moving never changes a step.
+- Any key (white or black): replaces the cursor step's note (an empty step is switched on; velocity, gate, condition and flags of a step that has a note are kept). Keys pressed within 50 ms make a chord of up to 4 notes. The note sounds while the key is held.
+- Page 1 (1/2): K1 NOTE (moves the note or the whole chord; in a scale, by scale steps), K2 VEL 1-127, K3 GATE 5-100 %, K4 COND (chance 5-100 % in steps of 5, then past 100 % the 80 trig conditions one detent each, by name). SEL + K3: slide on (right) / off (left).
+- SEL tap: page 2 (2/2): K1 LEN 1-16 steps, K2 SLIDE off/on, K3 TIE off/on. Tap SEL again for page 1. (SEL used with a knob, SELECT or OCT is not a tap.)
+- SEL + REC: clears the cursor step (the only destructive key here).
+- SEL + OCT -/+: previous / next pattern. Holding a page button + a white key still jumps to that page (for example HOME + white 3-6: SUB, SUB 2, NOISE, NOISE 2).
+- LEDs: the cursor step bright, other steps with notes dim.
+**STEP ENTRY**
+- Any key: writes the cursor step (note, K1 velocity or the key's own velocity when VEL is PLAY, K2 gate, K3 length; chance 100 %) and moves the cursor on by INC, wrapping at the pattern's end. Keys within 50 ms make a chord in one step.
+- OCT -: REST (switches the cursor step off) and moves on. OCT +: TIE (the note before holds through this step) and moves on. SEL + OCT -/+: the keyboard octave.
+- K1 VEL (PLAY, 1-127), K2 GATE 5-100 %, K3 LEN 1-16, K4 INC 1 / 2 / 4 / 8. SELECT moves the cursor (wraps). The REC light stays on.
+**ACCENT**
+- White key 1-16: toggles the accent of that step (empty steps ignore it). K1: the patch's accent amount (PLAY SETUP's ACCENT, shown in %). SELECT pages.
+- LEDs: accented steps bright and blinking at 2 Hz, other notes dim, empty steps off. Accents are drawn as a red outline on screen (the keys have no red).
+
+#### Trig conditions (COND past 100 %)
+The names come from the playback decoding (`wt_tc_name` in `core/wt_seq.c`), so the knob shows what playback does: 101-135 `A:B` (1:2, 2:2, 1:3, 2:3, 3:3, 1:4 … 8:8: play on loop A of every B), 136 FILL, 137 !FILL, 138 PRE, 139 !PRE, 140 NEI, 141 !NEI, 142 1ST, 143 !1ST, 144-178 `!A:B` (!1:2 … !8:8), 179 LST, 180 !LST. A step with a chance below 100 % or a condition shows a small hollow square.
+
+#### The STEPS screen
+- Header: the mode in large white (STEPS, STEP EDIT, STEP ENTRY, ACCENT); right: the pattern (P01) and page (PG 1/4), then mode details (S05 1/2: cursor step and knob page; INC 1 S08; accents on this page). The global page number is not shown here.
+- 16 cells: empty = black with a dim green outline; a note = dim green fill, bright green outline, white note (chords: C3+2) and a velocity bar coloured from green (soft) through yellow and orange to red (127). TIE cells show TIE with the bar joined from the step before. A step switched off but holding a note shows its note in green on black. Slide: a small diagonal; chance/condition: a hollow square. Steps past the pattern length are not drawn; steps outside a looped bar show only their outline.
+- **Accent: a 2 px red outline** (0xF986) around the cell, in GRID and ACCENT. The playhead (bright green fill, black note) and the white cursor are drawn 2 px inside the red outline on an accented step.
+- GRID lower area: LEN / RATE / BPM (LOOP BAR n while a bar loops), or the held step's note, velocity and length, or a REC line during live record; key caps EDIT STEP, REC ENTRY, SEL+SEQ ACC. STEP EDIT / ENTRY / ACCENT: small knobs (dim green track, amber arc) with white values and labels.
+- Not drawn yet: the old long-note bar along a step's bottom (a note's length shows on the knob and in the held-step line).
+
+#### Green terminal reskin (all WT-2 pages)
+- Palette: black ground; bright green `0x47EC` (64,255,96) for secondary text; dim green `0x0282` (0,80,16) for rules and knob tracks; white for titles, labels and values (no lavender, no grey); knob value arcs amber `0xF508` and modulation rings blue, unchanged. Red `0xF986` only for accents and velocity 127.
+- The wave and LFO-shape panels are black; a switched-off oscillator's wave is dim green. OSC B OFF and WAITING FOR CLOCK are white; FAILED (save) and CPU at 90 % or more are amber instead of red.
+- Unchanged: the white landing page, the crash / UBOOT screens, the metronome-palette pop-ups and lists. Boot screens use the palette's label colour, so their grey text is now white. WT-1 and SMK-37 keep their palettes.
+
+#### Sub and Noise, SAVE slots
+- EDIT's ring is now OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE, **SUB, SUB 2, NOISE, NOISE 2**, then OSC A again. HOME held + white 3-6 reach SUB, SUB 2, NOISE, NOISE 2 again (a held page button wins over the step keys). On STEPS, EDIT is STEP EDIT instead (see above); everywhere else it steps this ring.
+- SAVE: the K1 slot knob stops at **U18**, the last user slot that exists (it used to show U19/U20, which could not be stored).
+
+#### Tests and goldens
+- `WT_FIRMWARE_ONLY=1 tests/run_tests.sh` passes: core 446, drums 333, LFO 1152, chord 66, filter 2 116, metronome 141958, transpose 4, LCD boot WT-1 751 / WT-2 815, UI 255 / P37 39 / WT-2 754, 165 screen goldens; zero failures. New UI tests cover all four modes (cursor, replace, chord timing and 4-note cap, every COND value 100-180 with names, page 2, SEL + REC, ENTRY velocity/gate/length/INC/wrap/REST/TIE/octave, ACCENT toggles and blinking LEDs, mode exits, pattern save/load unchanged), Sub/Noise from STEP EDIT and the palette.
+- Goldens: sequencer commit 11 changed, 7 replaced (the rc6/rc8 step-mode shots became rc10 shots in the same places), 147 identical (`tests/wt2-screen-rc10-seq-changes.md`); reskin commit 144 changed, 21 identical (`tests/wt2-screen-rc10-reskin-changes.md`).
+
 ### Solid black page background (rc9, firmware only)
 - All normal WT-2/FM-1 pages now start from **C_BLACK / RGB565 0x0000**, instead of the former charcoal `RGB(30,31,35)` / `0x18e4`. WT-1 and SMK-37 backgrounds are unchanged. Step cards, knob tracks, rules and coloured highlights retain their existing semantic colours; only the page ground changes.
 - The white landing screen and all opaque green-terminal popup panels, text and inverted list selections are unchanged. Existing anti-aliased glyph edges naturally blend against black instead of grey. No fonts, layout, control mappings or foreground colour constants changed.
@@ -21,15 +82,15 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Budget/validation:** JieLi target data+BSS is 67,720 / 98,304 bytes (+704 bytes vs rc7); the allocated pool remains 334,808 / 344,064 bytes (9,256 bytes free). The independent stereo F2 state itself is 76 bytes per voice. Target checks pass (including no soft doubles); no flashing or physical FM-1 timing was performed. The Filter 2 tests compile the `WT_DEVICE=1` integer/const-data core, including all modes, all source routes, F1-equivalent drive/mix/key/ENV2, extreme resonance and release. Mac CPU timings are device-code-path host measurements, not on-device percentages. Existing hardware load governor remains active; use SAVE mode/reduced unison/polyphony if the device CPU meter is high.
 - Full firmware tests run with `WT_FIRMWARE_ONLY=1 tests/run_tests.sh`: all native/device/audio/UI/LCD suites run, while editor/WASM builds and WASM suites are explicitly skipped to honour “don't rebuild the editor”. Default script behaviour without this option is unchanged.
 
-### G# step selection (rc8)
+### G# step selection (rc8) (superseded in rc10)
 - In step mode, hold second black key G# and tap a white key to select its step on the current 16-step page, without changing its ON/OFF state or opening an editor. The selected step determines the matching black-key bank.
 - A quick G# tap retains its existing bank-relative step-2 editor job, deferred to release just like F#. Holding F# and G# together with a white key is deliberately ignored (and neither modifier then fires its tap action), avoiding ambiguous edits. Other keyboard modes and Sel combinations are unchanged.
 
-### F# step jump (rc8)
+### F# step jump (rc8) (superseded in rc10)
 - In step mode, hold the first black key F# and tap white 1..16 to focus that absolute step in the current pattern, returning to page 1 and its matching 1..8 / 9..16 black-key bank. This never toggles the note or opens the editor. Octave keys still reach later 16-step pages.
 - A quick F# tap (released within 250 ms, without a white-key chord) still opens its former note editor. Opening is deferred until release to avoid a spurious editor while forming the chord. A longer unused hold does nothing. Outside step mode, F# is unchanged.
 
-### Step editor controls and state (rc8)
+### Step editor controls and state (rc8) (superseded in rc10)
 - The note editor keeps K1 note, K2 octave, K3 duration and K4 velocity. The bank label (KEYS 1-8 / KEYS 9-16) is removed. Its place shows ON / OFF; enabled steps have a green box around ON. No knob assignment or toggle semantics changed.
 
 ### Green terminal overlays (rc8)
@@ -49,7 +110,7 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Build limits:** app image 392468 bytes; data+BSS 67016/98304 bytes; pool 334808/344064 bytes. Register-access and soft-double checks pass. C click uses bounded integer products and a cached beat period; no sample assets or stolen synth voices.
 - **Screens:** `tools/screens` renders seven new rc6 screens at 4x (960x960). On the box: `/workspace/wt2-shots/rc6/132_rc6_metronome_off.png` through `138_rc6_step17_editor.png`. Full local render set and build/test logs are in `_scratch/wt2/rc6/`.
 
-### Step entry mode (rc6)
+### Step entry mode (rc6) (superseded in rc10)
 - Sel + Rec toggles explicit STEP ENTRY on/off and opens the step grid. It is separate from ordinary Rec/live recording. No transport start/stop on this chord; it cancels a pending count-in/record arm. Plain Rec (with the editor closed) exits step mode and retains normal recording behavior.
 - White keys 1..16 toggle the current page's steps immediately. LEDs stay on after release for enabled notes, and off for disabled steps, including during playback. Turning a step off keeps its note/settings ready to turn back on. Empty steps use the last note snapped to the current scale.
 - There are 11 black keys for 16 white keys: black 1..8 edit steps 1..8 of the current page, or 9..16 in the second bank. **Black 9 switches banks**; the editor displays KEYS 1-8 / KEYS 9-16. Tapping a white key also selects its bank. **Black 10/11 edit previous/next step** (bounds do not wrap). Keys are numbered left to right.

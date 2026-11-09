@@ -172,6 +172,23 @@ static int tc_pass(wt_seq_t *q, int c)
     return r;
 }
 
+/* the names of the conditions tc_pass() plays, in the same order and decoding (A:B as wt_tc_ab / tc_ab_hit): the device's COND knob shows these */
+const char *wt_tc_name(int c, char *b)
+{
+    static const char *const LOGIC[TC_NAB - TC_FILL] = {"FILL", "!FILL", "PRE", "!PRE", "NEI", "!NEI", "1ST", "!1ST"};
+    int n = 0, k, a, bb = 2;
+    b[0] = 0;
+    if (c >= TC_FILL && c < TC_NAB) { const char *s = LOGIC[c - TC_FILL]; while ((b[n] = s[n]) != 0) n++; return b; }
+    if (c == TC_LAST || c == TC_NLAST) { const char *s = c == TC_LAST ? "LST" : "!LST"; while ((b[n] = s[n]) != 0) n++; return b; }
+    if (c >= TC_AB && c <= TC_AB_LAST) k = c - TC_AB;
+    else if (c >= TC_NAB && c <= TC_NAB_LAST) { k = c - TC_NAB; b[n++] = '!'; }
+    else return b;
+    while (k >= bb) { k -= bb; bb++; }
+    a = k + 1;
+    b[n++] = (char)('0' + a); b[n++] = ':'; b[n++] = (char)('0' + bb); b[n] = 0;
+    return b;
+}
+
 static void locks_restore(wt_synth_t *s)
 {
     wt_seq_t *q = &s->seq;

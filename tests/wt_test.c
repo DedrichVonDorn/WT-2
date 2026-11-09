@@ -1060,6 +1060,20 @@ static void test_seq_v2(void)
     int i, a, b;
     printf("sequencer v2\n");
     CHECK(wt_tc_ab(1, 2) == 101 && wt_tc_ab(2, 2) == 102 && wt_tc_ab(1, 3) == 103 && wt_tc_ab(8, 8) == 135 && wt_tc_ab(0, 2) == 0 && wt_tc_ab(3, 2) == 0, "A:B encoding");
+    {   /* rc10: the names the device's COND knob shows come from the playback decoding, for every byte 101..180 */
+        char nb[8], want[8]; int c;
+        for (b = 2; b <= 8; b++) for (a = 1; a <= b; a++) {
+            snprintf(want, sizeof want, "%d:%d", a, b);
+            CHECK(!strcmp(wt_tc_name(wt_tc_ab(a, b), nb), want), "name of %d: %s, not %s", wt_tc_ab(a, b), nb, want);
+            snprintf(want, sizeof want, "!%d:%d", a, b);
+            CHECK(!strcmp(wt_tc_name(wt_tc_nab(a, b), nb), want), "name of %d: %s, not %s", wt_tc_nab(a, b), nb, want);
+        }
+        CHECK(!strcmp(wt_tc_name(TC_FILL, nb), "FILL") && !strcmp(wt_tc_name(TC_NFILL, nb), "!FILL") && !strcmp(wt_tc_name(TC_PRE, nb), "PRE") && !strcmp(wt_tc_name(TC_NPRE, nb), "!PRE"), "FILL / PRE names");
+        CHECK(!strcmp(wt_tc_name(TC_NEI, nb), "NEI") && !strcmp(wt_tc_name(TC_NNEI, nb), "!NEI") && !strcmp(wt_tc_name(TC_FIRST, nb), "1ST") && !strcmp(wt_tc_name(TC_NFIRST, nb), "!1ST"), "NEI / 1ST names");
+        CHECK(!strcmp(wt_tc_name(TC_LAST, nb), "LST") && !strcmp(wt_tc_name(TC_NLAST, nb), "!LST"), "LST names");
+        for (c = 101; c <= 180; c++) CHECK(wt_tc_name(c, nb)[0] && strlen(nb) <= 5, "condition %d has no short name", c);
+        CHECK(!wt_tc_name(100, nb)[0] && !wt_tc_name(181, nb)[0], "chance bytes have no condition name");
+    }
     /* conditions: a 4-step pattern played 4 times (22050 samples a pass at 120 BPM) */
     seq_fresh(120);
     S->seq.pat[0].len = 4;

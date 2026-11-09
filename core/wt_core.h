@@ -339,6 +339,7 @@ typedef struct {
 #endif
 int wt_tc_ab(int a, int b);         /* the prob byte of condition A:B (1 <= a <= b, 2 <= b <= 8), 0 if out of range */
 int wt_tc_nab(int a, int b);        /* the prob byte of !A:B, 0 if out of range */
+const char *wt_tc_name(int c, char *b);    /* a trig condition's name as playback decodes it (101..180: "1:2", "FILL", "!1:2", "LST" ...), into b (8 bytes); "" otherwise */
 typedef struct {
     wt_pat_t pat[WT_NPAT];
     volatile uint8_t run;           /* 1 = playing */

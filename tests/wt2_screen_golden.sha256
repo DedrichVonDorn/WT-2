@@ -4,6 +4,7 @@
 # rc10 sequencer modes: STEPS redrawn (GRID / STEP EDIT / STEP ENTRY / ACCENT, red accent outline); rc6/rc8 step-mode shots replaced by rc10 shots (see tests/wt2-screen-rc10-seq-changes.md).
 # rc10 green terminal reskin: palette 5 = TERMINAL on WT-2 (see tests/wt2-screen-rc10-reskin-changes.md).
 # rc11 sequencer visual fixes: white 2px tie connector, cursor drawn last, PG with a space, footer dots, 8px key rows (see tests/wt2-screen-rc11-changes.md).
+# rc12 parameter locks: STEP EDIT page 2/2 K4 LOCK dial + lock dot; 139 changed, 165-172 new (see tests/wt2-screen-rc12-changes.md).
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 a010f0beaadafe74459f60a83c357dd5ccedfa745c2abbd2182aab6d62c40bf2  002_boot_after_crash.ppm
@@ -143,7 +144,7 @@ fab6307e5fe2073dbed2950afc15184c2c6c9c25a946f9e6153d4740efaf15a9  131_save_erase
 37e476be09d8046aa51e2f3d3331b21e05c5b944f020305ba9a461f0d792aeca  136_rc6_count_in.ppm
 f0a2e5c5036a76cb3b2ae483ad814527d43b39724e8c0dbb7153db2233bff25a  137_rc6_transpose_d_sharp.ppm
 caa9d9f3c93d819af059dcc5af66d2f71524edd1e425956e7b64163e8b68ef8e  138_rc10_step_edit.ppm
-649c907836cfec8ee11fa42fde4e2c8c811cc8bd00585c43606e459f4366c329  139_rc10_step_edit_page2.ppm
+348d203cfae4c74c39a1e4b2dddb9e2f76cd1359e90eb96e0f893f23514f04e9  139_rc10_step_edit_page2.ppm
 6873b0c324892e9ac122dfe86a5e4a61e4ad6fd4c2b1c6f974d4d6ae30b6417c  140_rc10_step_edit_cond.ppm
 7cab50060eb800641cae25e59458f617e1deaa3bea5f227746fc08d4b915b3bf  141_rc8_filter2_lp24.ppm
 ad6fa2987670ee329ee89c2c151c13bd03623ed485d87ee4a091551937351b71  142_rc8_filter2_vowel.ppm
@@ -169,3 +170,11 @@ c3efc407a0c84d5fbe25920a18b21e6c4a0ecf3d6603d712cbd3689ed2cc4bd4  159_rc8_count_
 84b3d633198fa1512ce966c95f3cbed1bf81a80f36bd953b1c71f8c760d9e383  162_rc10_accent.ppm
 580480ebc464ea08595231a4f1c6afe28ebc681f456e60ec1d70b646e6a5aea5  163_rc10_grid.ppm
 535fc0d3192a6167e946ca8f71969fffbc6e38a254031fe7bca1ba2c9949ad84  164_rc10_grid_playhead_accent.ppm
+896138ee06de801c2070f5c7ff22d2e891484c10a8f1293246852fc5c8200e2c  165_rc12_step_edit_lock.ppm
+f3ee0b585e699f96bee4c8c7b97f488d7492a768e5d28484d1954f37f85ce324  166_rc12_step_edit_lock_off.ppm
+6f81ec150d2c5950761881879671d9c6939b946927129b5efa35360145895def  167_rc12_step_edit_lock_wide.ppm
+3b1dd9664833e5ab775fad211317026cc034e0a71dd25e7d1e7baa04783e416f  168_rc12_lock_pick.ppm
+a6fd3984f9f2941689b2cf73decd63688193b33daa7e06c6322c03f633c4f7a7  169_rc12_lock_needs_note.ppm
+e87f5dcce3d199ba9fbadfe0ba12a2c719d183c288622c89590947f580d29359  170_rc12_locks_cleared.ppm
+9af2a7e504879c835cb050b016164f434d566720cdb3e2b0b90cb9cbd011fcc1  171_rc12_grid_locks.ppm
+fd620a277e1c6c115d827194059c1c18bc6a404e7867ebaa5c52750a29b7526c  172_rc12_grid_playhead_lock.ppm

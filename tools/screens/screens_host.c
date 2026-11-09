@@ -381,7 +381,7 @@ int main(int argc, char **argv)
     press(B_EDIT); turn(EN_SELECT, 4);
     shot("rc10", "rc10_step_edit", "STEPS: press EDIT, SELECT to step 5", "STEP EDIT: white cursor; K1 NOTE K2 VEL K3 GATE K4 COND (5-100 %, then the trig conditions); a key replaces the note, keys within 50 ms a chord.");
     press(B_SEL);
-    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: tap SEL", "Page 2/2: K1 LEN, K2 SLIDE, K3 TIE (LOCK comes later).");
+    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: tap SEL", "Page 2/2: K1 LEN, K2 SLIDE, K3 TIE, K4 LOCK (rc12: the chosen parameter's lock on this step, OFF here).");
     press(B_SEL); turn(EN_SELECT, 3); turn(EN_K4, 5); turn(EN_K4, 8);
     shot("rc10", "rc10_step_edit_cond", "STEP EDIT on step 8: K4 past 100 %", "A trig condition by name (here 1:3); the cond mark on the step.");
     press(B_SEQ); wui.sp = 0;
@@ -443,6 +443,33 @@ int main(int argc, char **argv)
     wui.dirty = 1;
     shot("rc10", "rc10_grid_playhead_accent", "PLAY: the playhead on an accented step", "The playhead fill drawn 2 px inside the red accent outline.");
     wt_seq_play(&synth, 0); wui.play_t = 0;
+    /* rc12: parameter locks (appended, so every earlier screen keeps its number) */
+    {   int p0 = synth.seq.cur % WT_NPAT, k2;
+        for (k2 = 0; k2 < WT_NPAT; k2++) lk_clear_pat(k2);
+        clear_ui_state(); seq_demo(); drain();
+        lk_set(p0, 15, P_F_CUTOFF, 837); lk_set(p0, 15, P_F_RESO, 600); lk_set(p0, 2, P_F_CUTOFF, 300); lk_set(p0, 7, lkp_id[4], -1000); lk_set(p0, 10, lkp_id[21], 200);
+        press(B_EDIT); turn(EN_SELECT, 15); press(B_SEL); wui.lk_sel = 0; wui.toast_t = 0;
+        shot("rc12", "rc12_step_edit_lock", "STEP EDIT on step 16, tap SEL (2/2); K4 turned right", "K4 LOCK: the cutoff locked to 62 % on this step (C 62). The white dot marks a step with locks. SEL+K4 picks the parameter, SEL+REC clears the step's locks.");
+        turn(EN_SELECT, -3);
+        shot("rc12", "rc12_step_edit_lock_off", "STEP EDIT 2/2, SELECT to step 13", "No cutoff lock on this step: C OFF. Turning K4 right records one, starting from the sound's own value.");
+        turn(EN_SELECT, -5); for (k2 = 0; k2 < 4; k2++) { sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, 1); sim_buttons &= ~(1u << B_SEL); frame(); } wui.toast_t = 0;
+        shot("rc12", "rc12_step_edit_lock_wide", "STEP EDIT 2/2 on step 8, SEL+K4 to A WARP", "A centred parameter locked at its bottom: -100 in the dial and the tag under it (LOCK XA), as XA -100 is wider than the dial.");
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, -3); sim_buttons &= ~(1u << B_SEL); frame();
+        shot("rc12", "rc12_lock_pick", "STEP EDIT 2/2: hold SEL and turn K4", "The parameter K4 locks, by name (here RESONANCE), for 1.5 s.");
+        wui.toast_t = 0; turn(EN_SELECT, -6); turn(EN_K4, 1);
+        shot("rc12", "rc12_lock_needs_note", "STEP EDIT 2/2 on an empty step: turn K4", "A step takes locks only when it has a note.");
+        wui.toast_t = 0; turn(EN_SELECT, 14);
+        sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
+        shot("rc12", "rc12_locks_cleared", "STEP EDIT 2/2 on step 16: SEL + REC", "Clears that step's locks; its note stays (SEL + REC on page 1/2 clears the step and its locks).");
+        wui.toast_t = 0; lk_set(p0, 15, P_F_CUTOFF, 837); lk_set(p0, 15, P_F_RESO, 600);
+        press(B_SEQ); wui.sp = 0;
+        shot("rc12", "rc12_grid_locks", "STEPS (GRID) with parameter locks", "Steps 3, 8, 11 and 16 have locks: a 4 x 4 white dot at the cell's lower right (on filled steps).");
+        wui.play_t = 0; press(B_PLAY); for (k2 = 0; k2 < 800 && synth.seq.pos != 15; k2++) frame();
+        wui.dirty = 1;
+        shot("rc12", "rc12_grid_playhead_lock", "PLAY: the playhead on a locked step", "The dot turns black on the playhead's green fill; the step's cutoff and resonance locks sound while it plays.");
+        wt_seq_play(&synth, 0); wui.play_t = 0; drain();
+        for (k2 = 0; k2 < WT_NPAT; k2++) lk_clear_pat(k2);
+    }
 #endif
 
     fclose(meta);

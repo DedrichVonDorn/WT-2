@@ -7,6 +7,7 @@
 #include "wt_core.h"
 #include "wt_data.h"
 #include "wt_patch.h"
+#include "seq_live.h"
 #if !WT_NODRUMS
 #include "wt_drums.h"
 #endif
@@ -55,7 +56,7 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
     switch (t) {
     case WC_ON: wt_synth_key_on(&synth, a, b); break;
     case WC_OFF: wt_synth_key_off(&synth, a); break;
-    case WC_PARAM: wt_synth_set_param(&synth, a, b); break;
+    case WC_PARAM: wt_set_param_live(&synth, a, b); break;          /* rc12: a lock on it holds until its step ends */
     case WC_BEND: wt_synth_bend(&synth, b); break;
     case WC_MOD: wt_synth_modwheel(&synth, b); break;
     case WC_ALLOFF: wt_synth_all_off(&synth); break;
@@ -81,6 +82,7 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
         wt_synth_all_off(&synth);
         for (i = 0; i < P_COUNT; i++) wt_synth_set_param(&synth, (int)i, wpatch[i]);
         for (i = 0; i < WT_NKEEP; i++) wt_synth_set_param(&synth, WT_KEEP[i], keep[i]);       /* the setup (MIDI, USB audio), the mixer's mute / solo and the scale outlive a patch change */
+        wt_locks_rebase(&synth);                                                              /* rc12: a step's locks end on the new patch's values */
         wpatch_pending = 0;
         break; }
     }

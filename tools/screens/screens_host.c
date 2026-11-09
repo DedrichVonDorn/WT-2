@@ -39,9 +39,29 @@ static void lcd_fill_h(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t 
 static void clear_ui_state(void)
 {
     wui.held = -1; wui.rec = 0; wui.armed = 0; wui.msg = 0; wui.toast_t = 0; wui.navbtn = -1; wui.sel_down = 0; wui.sel_latched = 0;
+#if WT_W2
+    wui.smode = 0; wui.kpage = 0; wui.ch_step = -1;
+#endif
     sim_buttons = 0; sim_keys = 0; frame();
 }
 static int key_of_slot[16];
+#if WT_W2
+static void seq_demo(void)          /* rc10: a pattern showing every kind of step (notes, chord, tie, accent, slide, cond, off) */
+{
+    static const uint8_t N[16] = {48, 0, 55, 0, 60, 0, 58, 55, 48, 0, 51, 0, 53, 55, 0, 60};
+    static const uint8_t V[16] = {100, 0, 70, 0, 127, 100, 96, 110, 40, 0, 80, 0, 100, 112, 0, 70};
+    wt_pat_t *q = cur_pat();
+    int k;
+    wui.page = (int8_t)title_page("STEPS"); wt_seq_clear(q); q->len = 64; wui.sp = 0; wui.cur = 0;
+    for (k = 0; k < 16; k++) if (N[k]) { q->step[k].note[0] = N[k]; q->step[k].vel = V[k]; q->step[k].flags = SF_ON; }
+    q->step[0].flags |= SF_ACCENT; q->step[4].flags |= SF_ACCENT; q->step[12].flags |= SF_ACCENT;
+    q->step[5].flags = SF_ON | SF_TIE; q->step[5].vel = 127;
+    q->step[6].flags |= SF_SLIDE; q->step[7].prob = 50;
+    q->step[8].note[1] = 51; q->step[8].note[2] = 55;
+    q->step[13].flags = 0;
+    wui.dirty = 1;
+}
+#endif
 
 /* how a page is reached: its button, pressed n times (a button opens its first page, then steps through its ring) */
 static void page_how(int pg, char *out, size_t n)
@@ -289,14 +309,14 @@ int main(int argc, char **argv)
     sim_keys = 1u << key_of_slot[4]; frame(); turn(EN_K1, 1); frame();
     shot("Sequencer", "steps_held", "Hold a white key (step) on STEPS", "Held step outlined in white; K1 note, K2 velocity, K3 gate (with ARP held: chance), K4 length; ENV accent, LFO slide, SAVE clear, OCT -/+ octave.");
     sim_keys = 0; frame(); wui.held = -1;
-    press(B_OCTUP);
-    shot("Sequencer", "steps_page2", "OCT+ on STEPS (pattern longer than 16)", "Steps 17-32.");
-    press(B_OCTDN);
+    turn(EN_SELECT, 1);
+    shot("Sequencer", "steps_page2", "SELECT right on STEPS (pattern longer than 16)", "Steps 17-32.");
+    turn(EN_SELECT, -1);
     press(B_PLAY); for (k = 0; k < 30; k++) frame();
     shot("Sequencer", "steps_playing", "Press PLAY", "Playhead step outlined in yellow.");
     press(B_PLAY); for (k = 0; k < 40; k++) frame();
     press(B_REC); frame();
-    shot("Sequencer", "steps_rec", "Press REC (stopped: step-by-step record)", "REC armed: the keys play notes that are written into successive steps.");
+    shot("Sequencer", "steps_rec", "Press REC (stopped: STEP ENTRY)", "STEP ENTRY: a key writes the cursor step and the cursor moves on by INC; K1 VEL K2 GATE K3 LEN K4 INC; OCT- rest, OCT+ tie. REC again leaves.");
     press(B_REC);
     cur_pat()->rsv[0] = 16; cur_pat()->rsv[1] = 16; wui.sp = 0; frame();
     shot("Sequencer", "steps_loop_bar", "SEQ > PATTERN LENGTH: LOOP BAR = BAR 2", "Bar 1 is outside the looped bar 2, so its steps are blanked (they do not play).");
@@ -340,7 +360,7 @@ int main(int argc, char **argv)
     rec("System", "update_mode_countdown", "Hold OCT- + OCT+ for 2 s while running", "Counts down 3, 2, 1; at 5 s the device enters UBOOT (update mode). Let go to cancel.");
 
     /* rc6: reach each new modal through real hardware-button scripts. */
-    clear_ui_state(); wui.popup = 0; wui.step_mode = 0; wui.metro_on = 0; wui.metro_volume = 60; wui.metro_countin = 0;
+    clear_ui_state(); wui.popup = 0; wui.metro_on = 0; wui.metro_volume = 60; wui.metro_countin = 0;
     wt_seq_play(&synth, 0); wui.page = (int8_t)page_named("FILTER");
     sim_buttons = (1u << B_SEL) | (1u << B_SEQ); frame(); sim_buttons = 0; frame();
     shot("rc6", "rc6_metronome_off", "Sel + Seq", "Solid black terminal panel with green text/box; K1 on/off, K2 volume, K3 count-in; Seq closes.");
@@ -355,18 +375,20 @@ int main(int argc, char **argv)
     press(B_SEQ); cur_pat()->trans = 24;
     wt_seq_clear(cur_pat()); cur_pat()->len = 64; wui.sp = 0; wui.rec = 0;
     ui_p[P_SCALE] = 1; ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_SCALE, 1); wq_put(WC_PARAM, P_ROOT, 0); drain();
-    sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
-    for (i = 0; i < 16; i += 3) { sim_keys = 1u << slot_key[i]; frame(); sim_keys = 0; frame(); }
-    shot("rc6", "rc6_step_entry", "Sel + Rec, then white keys 1,4,7,10,13,16", "White keys toggle steps with persistent LEDs; Octave pages in groups of 16. Black 9 toggles direct-edit bank.");
-    sim_keys = 1u << bslot_key[3]; frame(); sim_keys = 0; frame();
-    cur_pat()->step[11].note[0] = 60; turn(EN_K3, 3); turn(EN_K4, -20);
-    shot("rc6", "rc6_step12_editor", "Step mode, select bank 9-16 with black 9; black 4", "Step 12: K1 scale letter, K2 octave, K3 length in steps, K4 velocity. Solid green/black panel, no transparency.");
-    press(B_OCTUP);
-    shot("rc6", "rc6_step17_editor", "Inside note editor: Octave Right", "Next 16-step page, editor selects its first step (17). Black 10/11 edit previous/next step.");
-    press(B_SEQ); wui.step_mode = 0;
+#if WT_W2
+    /* rc10: the sequencer's modes (in the places of the rc6 step-mode shots) */
+    clear_ui_state(); seq_demo();
+    press(B_EDIT); turn(EN_SELECT, 4);
+    shot("rc10", "rc10_step_edit", "STEPS: press EDIT, SELECT to step 5", "STEP EDIT: white cursor; K1 NOTE K2 VEL K3 GATE K4 COND (5-100 %, then the trig conditions); a key replaces the note, keys within 50 ms a chord.");
+    press(B_SEL);
+    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: tap SEL", "Page 2/2: K1 LEN, K2 SLIDE, K3 TIE (LOCK comes later).");
+    press(B_SEL); turn(EN_SELECT, 3); turn(EN_K4, 5); turn(EN_K4, 8);
+    shot("rc10", "rc10_step_edit_cond", "STEP EDIT on step 8: K4 past 100 %", "A trig condition by name (here 1:3); the cond mark on the step.");
+    press(B_SEQ); wui.sp = 0;
+#endif
 
     /* rc8: changed terminal overlays, new F2 pages, and modifier focus states. */
-    clear_ui_state(); wui.popup = 0; wui.step_mode = 0; wt_seq_play(&synth, 0);
+    clear_ui_state(); wui.popup = 0; wt_seq_play(&synth, 0);
     wui_load_patch(0); drain();
     wt_f2_edit(synth.p, F2_TYPE, 2); wt_f2_edit(synth.p, F2_CUTOFF, 800);
     wt_f2_edit(synth.p, F2_RESO, 360); wt_f2_edit(synth.p, F2_DRIVE, 140);
@@ -406,19 +428,22 @@ int main(int argc, char **argv)
     press(B_REC); wt_metro_set(&synth, 2, 0); wui.metro_countin = 0;
     cur_pat()->trans = 27; wui.popup = 2;
     shot("rc8", "rc8_transpose", "Sel + Play/Stop", "Same transpose popup and keys in terminal green/black; +3/root D#.");
-    press(B_SEQ); cur_pat()->trans = 24; wt_seq_clear(cur_pat()); cur_pat()->len = 64;
-    wui.step_mode = 1; wui.rec = 0; wui.page = (int8_t)page_named("STEPS");
-    cur_pat()->step[0].flags |= SF_ON; cur_pat()->step[0].note[0] = 60; cur_pat()->step[0].vel = 100;
-    wui.sp = 3; wui.step_edit = 63;
-    sim_keys = (1u << bslot_key[0]) | (1u << slot_key[0]); frame(); sim_keys = 0; frame();
-    shot("rc8", "rc8_fsharp_jump", "Step mode: F# held + white 1", "Back to step 1/page 1, selected without toggling or editor.");
-    wui.sp = 1;
-    sim_keys = (1u << bslot_key[1]) | (1u << slot_key[11]); frame(); sim_keys = 0; frame();
-    shot("rc8", "rc8_gsharp_select", "Step mode page 2: G# held + white 12", "Step 28 selected but still off; no editor.");
-    entry_select(0);
-    shot("rc8", "rc8_step_editor_on", "Step mode: quick F# tap (bank 1)", "K1 note, K2 octave, K3 length, K4 velocity; boxed green ON; no KEYS label.");
-    cur_pat()->step[0].flags &= (uint8_t)~SF_ON;
-    shot("rc8", "rc8_step_editor_off", "Edit a disabled step", "OFF indicator without an ON box; editing keeps the step disabled.");
+#if WT_W2
+    /* rc10: STEP ENTRY, ACCENT and the red accent outline on the grid (in the places of the rc8 step-mode shots) */
+    press(B_SEQ); clear_ui_state(); cur_pat()->trans = 24; seq_demo();
+    press(B_REC); for (i = 0; i < 2; i++) { sim_keys = 1u << slot_key[i * 2]; frame(); sim_keys = 0; frame(); fm1_ms += 100; }
+    shot("rc10", "rc10_step_entry", "STEPS stopped: press REC, play two keys", "STEP ENTRY: the cursor moves on by INC; K1 VEL (PLAY = key velocity) K2 GATE K3 LEN K4 INC.");
+    press(B_REC); clear_ui_state();
+    sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
+    shot("rc10", "rc10_accent", "STEPS: SEL + SEQ", "ACCENT: white keys toggle accents (red outline); K1 the accent amount. The keys' lights blink on accents.");
+    sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
+    shot("rc10", "rc10_grid", "STEPS (GRID) with accents", "Accented steps outlined in red; white note, velocity bar; TIE joined to its note.");
+    cur_pat()->step[4].flags |= SF_ACCENT;
+    wui.play_t = 0; press(B_PLAY); for (k = 0; k < 400 && synth.seq.pos != 4; k++) frame();
+    wui.dirty = 1;
+    shot("rc10", "rc10_grid_playhead_accent", "PLAY: the playhead on an accented step", "The playhead fill drawn 2 px inside the red accent outline.");
+    wt_seq_play(&synth, 0); wui.play_t = 0;
+#endif
 
     fclose(meta);
     printf("%d screens, %d pages in this build (NPAGE)\n", nshot, NPAGE);

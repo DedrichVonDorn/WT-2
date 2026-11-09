@@ -564,16 +564,20 @@ int main(int argc, char **argv)
                 snap("w2_fx_reset_done");
                 wui.toast_t = 0;
             }
-            {   /* Sel + Octave on a sequence page changes pattern. Octave alone still pages the grid. A Sel tap does nothing. */
+            {   /* rc10 GRID: Sel + Octave changes pattern; Octave alone is the keyboard octave; SELECT pages the grid; a Sel tap does nothing */
                 int cur;
-                wui.page = (int8_t)page_named("STEPS"); wui.held = -1; wui.sp = 0; wui.seq_arm = 0; wui.seq_used = 0;
+                wui.page = (int8_t)page_named("STEPS"); wui.held = -1; wui.sp = 0; wui.seq_arm = 0; wui.seq_used = 0; wui.smode = 0; wui.oct = 0;
                 synth.seq.cur = 3; synth.seq.next = 255; synth.seq.run = 0; cur_pat()->len = 64;
-                press(B_OCTUP); CHECK(wui.sp == 1 && synth.seq.cur == 3, "octave alone pages the grid (page %d pat %d)", wui.sp, synth.seq.cur);
-                wui.sp = 0;
+                press(B_OCTUP); CHECK(wui.sp == 0 && wui.oct == 1 && synth.seq.cur == 3, "octave on the grid: page %d oct %d pat %d", wui.sp, wui.oct, synth.seq.cur);
+                press(B_OCTDN); CHECK(wui.oct == 0, "octave down on the grid (%d)", wui.oct);
+                turn(EN_SELECT, 1); CHECK(wui.sp == 1, "SELECT pages the grid (%d)", wui.sp);
+                turn(EN_SELECT, 10); CHECK(wui.sp == 2, "SELECT moves one page per turn (%d)", wui.sp);
+                turn(EN_SELECT, 1); turn(EN_SELECT, 1); CHECK(wui.sp == 3, "SELECT stops at the last page (%d)", wui.sp);
+                turn(EN_SELECT, -1); turn(EN_SELECT, -1); turn(EN_SELECT, -1); turn(EN_SELECT, -1); CHECK(wui.sp == 0 && !strcmp(PAGES[wui.page].title, "STEPS"), "SELECT back to page 1 (%d, %s)", wui.sp, PAGES[wui.page].title);
                 sim_buttons |= 1u << B_SEL; frame();
                 CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "Sel down left the sequence page (%s)", PAGES[wui.page].title);
                 sim_buttons |= 1u << B_OCTUP; frame(); sim_buttons &= ~(1u << B_OCTUP); frame();
-                CHECK(synth.seq.cur == 4 && wui.sp == 0, "Sel + Octave Right -> pattern %d", synth.seq.cur);
+                CHECK(synth.seq.cur == 4 && wui.sp == 0 && wui.oct == 0, "Sel + Octave Right -> pattern %d (oct %d)", synth.seq.cur, wui.oct);
                 CHECK(wui.toast_t && !strcmp(wui.toast2, "5"), "pattern toast %s", wui.toast2);
                 snap("w2_pattern_toast");
                 sim_buttons |= 1u << B_OCTDN; frame(); sim_buttons &= ~(1u << B_OCTDN); frame();
@@ -582,7 +586,7 @@ int main(int argc, char **argv)
                 sim_buttons &= ~(1u << B_SEL); frame();
                 CHECK(!strcmp(PAGES[wui.page].title, "STEPS") && synth.seq.cur == cur, "releasing Sel after Octave left the page (%s)", PAGES[wui.page].title);
                 wui.toast_t = 0; wui.seq_arm = 0;
-                press(B_SEL); CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "Sel tap from STEPS opened %s", PAGES[wui.page].title);
+                press(B_SEL); CHECK(!strcmp(PAGES[wui.page].title, "STEPS") && wui.smode == 0, "Sel tap from STEPS opened %s", PAGES[wui.page].title);
                 synth.seq.cur = 0; wui.sp = 0;
             }
         }
@@ -643,104 +647,180 @@ int main(int argc, char **argv)
         CHECK(wui.popup == 2 && synth.seq.run, "shift Play while playing stopped transport");
         press(B_SEQ); wt_seq_play(&synth, 0); wui.play_t = 0;
     }
-    {   /* rc6 step entry is explicit, not REC's live-note input, and works while playing. */
-        wt_pat_t saved = *cur_pat(); int oldpat = synth.seq.cur, i, j;
-        wt_seq_play(&synth, 0); wui.rec = 0; wui.step_mode = 0; wui.sp = 0; wui.popup = 0;
-        wt_seq_clear(cur_pat()); cur_pat()->len = 64;
-        ui_p[P_SCALE] = 1; ui_p[P_ROOT] = 0; wq_put(WC_PARAM, P_SCALE, 1); wq_put(WC_PARAM, P_ROOT, 0); drain();
-        sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
-        CHECK(wui.step_mode && !wui.rec && on_steps_page(), "Sel+Rec did not enter step mode");
-        /* Every one of 64 steps, including all four pages: on stays lit after release; off is off. */
-        for (j = 0; j < 4; j++) {
-            CHECK(wui.sp == j, "step page %d not reached (%d)", j, wui.sp);
-            for (i = 0; i < 16; i++) {
-                int key = slot_key[i], at = j * 16 + i;
-                sim_keys = 1u << key; frame(); sim_keys = 0; frame();
-                CHECK((cur_pat()->step[at].flags & SF_ON) && (last_keys & (1u << key)), "step %d not on/lit", at+1);
-                sim_keys = 1u << key; frame(); sim_keys = 0; frame();
-                CHECK(!(cur_pat()->step[at].flags & SF_ON) && !(last_keys & (1u << key)), "step %d not off/dark", at+1);
-            }
-            if (j < 3) press(B_OCTUP);
+    {   /* rc10: the sequencer's four modes on STEPS. GRID is where SEQ lands; EDIT is STEP EDIT; REC (stopped) STEP ENTRY; SEL+SEQ ACCENT */
+        wt_pat_t saved = *cur_pat(); int oldpat = synth.seq.cur, i, j, before;
+        wt_step_t *st;
+        char nm[8];
+        wt_seq_play(&synth, 0); wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.held = -1; wui.oct = 0;
+        sim_keys = 0; sim_buttons = 0;
+        wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.smode = 0; frame();
+        ui_p[P_SCALE] = 0; wq_put(WC_PARAM, P_SCALE, 0); drain();
+        wt_seq_clear(cur_pat()); cur_pat()->len = 32;
+        /* GRID: a white key still switches its step (unchanged) */
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK((cur_pat()->step[0].flags & SF_ON) && (last_keys & (1u << slot_key[0])), "grid tap: step 1 on/lit");
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK(!(cur_pat()->step[0].flags & SF_ON), "grid tap: step 1 off");
+        /* STEP EDIT: the cursor moves without changing anything; a key replaces the note; a chord within 50 ms */
+        cur_pat()->step[1].note[0] = 60; cur_pat()->step[1].flags = SF_ON | SF_SLIDE; cur_pat()->step[1].vel = 77; cur_pat()->step[1].prob = 50;
+        before = cur_pat()->step[1].flags;
+        press(B_EDIT); CHECK(wui.smode == SM_EDIT && !strcmp(PAGES[wui.page].title, "STEPS") && seq_cur() == 0 && wui.kpage == 0, "EDIT on STEPS opens STEP EDIT (mode %d page %s cursor %d)", wui.smode, PAGES[wui.page].title, seq_cur());
+        snap("rc10_step_edit_empty");
+        turn(EN_SELECT, 1); CHECK(seq_cur() == 1 && cur_pat()->step[1].note[0] == 60 && cur_pat()->step[1].flags == before, "moving the cursor changed step 2");
+        turn(EN_SELECT, 40); CHECK(seq_cur() == 31 && wui.sp == 1, "STEP EDIT cursor clamps at LEN (%d, page %d)", seq_cur(), wui.sp);
+        turn(EN_SELECT, -30); CHECK(seq_cur() == 1 && wui.sp == 0, "cursor back to step 2 (%d)", seq_cur());
+        sim_keys = 1u << slot_key[2]; frame(); sim_keys = 0; frame();      /* white 3 is key 4: note 53 + 4 = 57 */
+        st = &cur_pat()->step[1];
+        CHECK(st->note[0] == 53 + slot_key[2] && !st->note[1] && st->flags == before && st->vel == 77 && st->prob == 50 && seq_cur() == 1, "a key replaces the note and keeps the rest (n %d flags %02x)", st->note[0], st->flags);
+        fm1_ms += 200;
+        sim_keys = 1u << 0; frame(); sim_keys |= 1u << 4; frame(); sim_keys |= 1u << 7; frame(); sim_keys = 0; frame();
+        CHECK(st->note[0] == 53 && st->note[1] == 57 && st->note[2] == 60 && !st->note[3], "keys within 50 ms make a chord (%d %d %d %d)", st->note[0], st->note[1], st->note[2], st->note[3]);
+        fm1_ms += 200;
+        sim_keys = (1u << 0) | (1u << 2) | (1u << 4) | (1u << 7) | (1u << 9); frame(); sim_keys = 0; frame();
+        CHECK(st->note[0] == 53 && st->note[3] && st->note[3] != 62, "a chord holds 4 notes at most (%d %d %d %d)", st->note[0], st->note[1], st->note[2], st->note[3]);
+        fm1_ms += 200;
+        sim_keys = 1u << 0; frame(); sim_keys = 0; for (i = 0; i < 4; i++) frame(); sim_keys = 1u << 4; frame(); sim_keys = 0; frame();
+        CHECK(st->note[0] == 57 && !st->note[1], "a key after 50 ms starts again (%d %d)", st->note[0], st->note[1]);
+        /* the knobs: K1 note, K2 vel, K3 gate, K4 COND through the chances and the 80 trig conditions */
+        turn(EN_K1, 2); CHECK(st->note[0] == 59, "K1 note %d", st->note[0]);
+        turn(EN_K2, 1); CHECK(st->vel == 78, "K2 vel %d", st->vel);
+        turn(EN_K3, -1); CHECK(st->gate == 55, "K3 gate %d", st->gate);
+        st->prob = 95; turn(EN_K4, 1); CHECK(st->prob == 100, "K4 to 100 (%d)", st->prob);
+        for (j = 101; j <= 180; j++) {
+            turn(EN_K4, 1);
+            CHECK(st->prob == j, "K4 reaches condition %d (%d)", j, st->prob);
         }
-        press(B_OCTUP); CHECK(wui.sp == 3, "page overflow");
-        for (j = 0; j < 3; j++) press(B_OCTDN);
-        /* White step 12 chooses the second black-key bank. Direct black keys then address 9..16. */
-        sim_keys = 1u << slot_key[11]; frame(); sim_keys = 0; frame();
-        CHECK(wui.step_half == 1, "white step did not select matching bank");
-        sim_keys = 1u << bslot_key[3]; frame(); sim_keys = 0; frame();
-        CHECK(wui.popup == 3 && wui.step_edit == 11, "black4 bank2 did not open step12");
-        cur_pat()->step[11].note[0] = 60; cur_pat()->step[11].vel = 100;
-        turn(EN_K1, 1); CHECK(cur_pat()->step[11].note[0] == 62, "scale-letter knob did not cycle C -> D");
-        turn(EN_K1, -1); CHECK(cur_pat()->step[11].note[0] == 60, "scale-letter knob did not cycle D -> C");
-        turn(EN_K1, -1); CHECK(cur_pat()->step[11].note[0] == 71, "letter B did not wrap inside octave");
-        turn(EN_K1, 1); turn(EN_K2, 1); CHECK(cur_pat()->step[11].note[0] == 72, "octave knob did not raise C4 to C5");
-        turn(EN_K2, 100); CHECK(cur_pat()->step[11].note[0] == 120, "octave upper clamp");
-        turn(EN_K2, -100); CHECK(cur_pat()->step[11].note[0] == 12, "octave lower clamp preserves pitch class");
-        turn(EN_K2, 5);
-        turn(EN_K3, 3); turn(EN_K4, -20);
-        CHECK(step_len(11) == 4 && cur_pat()->step[11].vel == 80, "length/velocity editor");
-        snap("rc6_step12_note_editor");
-        CHECK(fb[65*240+180] == C_TERM_FG, "enabled step missing its ON box");
-        cur_pat()->step[11].flags &= (uint8_t)~SF_ON; wui.dirty = 1; frame();
-        CHECK(fb[65*240+180] == C_TERM_BG, "disabled step still has ON box");
-        cur_pat()->step[11].flags |= SF_ON;
-        CHECK(fb[36*240+20] == C_TERM_BG, "step editor not solid terminal black");
-        sim_keys = 1u << bslot_key[8]; frame(); sim_keys = 0; frame();
-        CHECK(wui.step_half == 0, "black9 did not switch bank");
-        sim_keys = 1u << bslot_key[0]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 0, "black1 bank1 not step1");
-        sim_keys = 1u << bslot_key[10]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 1, "black11 not next step");
-        sim_keys = 1u << bslot_key[9]; frame(); sim_keys = 0; frame(); CHECK(wui.step_edit == 0, "black10 not previous step");
-        /* All knobs clamp, never implicitly enable a disabled step. */
-        turn(EN_K3, 100); turn(EN_K4, -1000);
-        CHECK(step_len(0) == 16 && cur_pat()->step[0].vel == 1 && !(cur_pat()->step[0].flags & SF_ON), "editor clamps/enabled a step");
-        turn(EN_K3, -100); turn(EN_K4, 1000);
-        CHECK(step_len(0) == 1 && cur_pat()->step[0].vel == 127, "editor lower/upper clamp");
-        press(B_OCTUP); CHECK(wui.sp == 1 && wui.step_edit == 16, "modal octave paging");
-        press(B_SEQ); CHECK(!wui.popup && wui.step_mode, "closing editor exited step mode");
-        snap("rc6_step_entry_page2");
-        /* Lit while the playhead crosses, not just while a key is down. */
-        wui.sp = 0; wui.play_t = 0; press(B_PLAY);
-        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
-        CHECK((last_keys & (1u << slot_key[0])) && synth.seq.run, "enabled step LED not steady during playback");
-        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
-        CHECK(!(last_keys & (1u << slot_key[0])), "disabled step LED stays on while playing");
-        wt_seq_play(&synth, 0);
-        CHECK(pat_save() == 0, "step edits pattern save failed");
-        wt_seq_clear(cur_pat()); CHECK(pat_load() > 0 && cur_pat()->step[11].note[0] == 72 && step_len(11) == 4 && cur_pat()->step[11].vel == 80, "step edit persistence changed format");
+        turn(EN_K4, 1); CHECK(st->prob == 180, "K4 stops at 180 (%d)", st->prob);
+        CHECK(!strcmp(wt_tc_name(101, nm), "1:2") && !strcmp(wt_tc_name(135, nm), "8:8") && !strcmp(wt_tc_name(136, nm), "FILL") && !strcmp(wt_tc_name(142, nm), "1ST")
+              && !strcmp(wt_tc_name(144, nm), "!1:2") && !strcmp(wt_tc_name(178, nm), "!8:8") && !strcmp(wt_tc_name(179, nm), "LST") && !strcmp(wt_tc_name(180, nm), "!LST"), "condition names");
+        snap("rc10_step_edit_cond");
+        turn(EN_K4, -40); turn(EN_K4, -40); CHECK(st->prob == 100, "K4 back to 100 (%d)", st->prob);
+        turn(EN_K4, -1); CHECK(st->prob == 95, "K4 below 100 in 5s (%d)", st->prob);
+        st->prob = 140; wui.dirty = 1;
+        snap("rc10_step_edit");
+        /* SEL tap: page 2, K1 LEN K2 SLIDE K3 TIE; another tap back */
+        press(B_SEL); CHECK(wui.kpage == 1 && wui.smode == SM_EDIT && !strcmp(PAGES[wui.page].title, "STEPS"), "SEL tap flips STEP EDIT to page 2 (%d)", wui.kpage);
+        turn(EN_K1, 3); CHECK(step_len(1) == 4, "page 2 K1 LEN %d", step_len(1));
+        turn(EN_K2, -1); CHECK(!(st->flags & SF_SLIDE), "page 2 K2 slide off");
+        turn(EN_K2, 1); CHECK(st->flags & SF_SLIDE, "page 2 K2 slide on");
+        turn(EN_K3, 1); turn(EN_K3, -1); CHECK(!(st->flags & SF_TIE) && (st->flags & SF_ON), "page 2 K3 tie on/off");
+        snap("rc10_step_edit_page2");
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K1, 1); sim_buttons &= ~(1u << B_SEL); frame();
+        CHECK(wui.kpage == 1, "SEL used with a knob is not a tap (%d)", wui.kpage);
+        press(B_SEL); CHECK(wui.kpage == 0, "SEL tap back to page 1");
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K3, -1); sim_buttons &= ~(1u << B_SEL); frame();
+        CHECK(!(st->flags & SF_SLIDE) && wui.kpage == 0 && st->gate == 55, "SEL+K3 turns slide off, not the gate (%02x gate %d)", st->flags, st->gate);
+        /* LEDs: the cursor bright, the other notes dim */
+        cur_pat()->step[5].note[0] = 64; cur_pat()->step[5].flags = SF_ON; frame();
+        CHECK((last_keys & (1u << slot_key[1])) && !(last_keys & (1u << slot_key[5])) && (last_dim & (1u << slot_key[5])), "STEP EDIT LEDs %08x / %08x", last_keys, last_dim);
+        /* SEL+REC clears the cursor step */
         sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
-        CHECK(!wui.step_mode && !wui.rec && !wui.popup, "Sel+Rec did not toggle off");
-        /* Shift+Octave still changes patterns while step mode is active. */
-        sim_buttons = (1u << B_SEL) | (1u << B_REC); frame(); sim_buttons = 0; frame();
+        CHECK(!st->note[0] && !st->flags && st->prob == 100 && !wui.rec && wui.smode == SM_EDIT, "SEL+REC clears the step (flags %02x rec %d)", st->flags, wui.rec);
+        /* holding EDIT + a white key still jumps to its pages, without writing a note */
+        cur_pat()->step[1].note[0] = 0;
+        sim_buttons = 1u << B_EDIT; frame(); CHECK(wui.smode == SM_GRID, "EDIT down in STEP EDIT goes back to GRID");
+        sim_keys = 1u << slot_key[1]; frame(); sim_keys = 0; frame(); sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "B WARP") && !cur_pat()->step[1].note[0], "EDIT + white 2 opens %s", PAGES[wui.page].title);
+        wui.page = (int8_t)page_named("STEPS"); press(B_EDIT); CHECK(wui.smode == SM_EDIT, "back in STEP EDIT");
+        press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && wui.smode == SM_GRID, "a page button leaves STEP EDIT (%s, mode %d)", PAGES[wui.page].title, wui.smode);
+        wui.page = (int8_t)page_named("STEPS"); press(B_EDIT); press(B_SEQ); CHECK(wui.smode == SM_GRID && !strcmp(PAGES[wui.page].title, "STEPS"), "SEQ in STEP EDIT goes back to GRID");
+        press(B_SEQ); CHECK(!strcmp(PAGES[wui.page].title, "PATTERN"), "SEQ in GRID still steps the SEQ pages (%s)", PAGES[wui.page].title);
+        wui.page = (int8_t)page_named("STEPS");
+        /* STEP ENTRY: REC while stopped; keys write and advance by INC; OCT- rest, OCT+ tie; SEL+OCT keyboard octave */
+        wt_seq_clear(cur_pat()); cur_pat()->len = 16; wui.sp = 0;
+        press(B_REC); CHECK(wui.smode == SM_ENTRY && !wui.rec && seq_cur() == 0 && (last_lit & (1u << B_REC)), "REC (stopped) opens STEP ENTRY (mode %d rec %d)", wui.smode, wui.rec);
+        turn(EN_K1, 100); CHECK(wui.e_vel == 127, "ENTRY K1 vel %d", wui.e_vel);
+        turn(EN_K1, -1); turn(EN_K2, 4); turn(EN_K3, 1);
+        CHECK(wui.e_vel == 126 && wui.e_gate == 70 && wui.e_len == 2, "ENTRY vel %d gate %d len %d", wui.e_vel, wui.e_gate, wui.e_len);
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        st = &cur_pat()->step[0];
+        CHECK(st->note[0] == 53 + slot_key[0] && st->vel == 126 && st->gate == 70 && step_len(0) == 2 && (st->flags & SF_ON) && seq_cur() == 1, "ENTRY writes step 1 and moves on (cursor %d)", seq_cur());
+        fm1_ms += 200;
+        sim_keys = 1u << 2; frame(); sim_keys |= 1u << 5; frame(); sim_keys = 0; frame();
+        CHECK(cur_pat()->step[1].note[0] == 55 && cur_pat()->step[1].note[1] == 58 && seq_cur() == 2, "ENTRY chord in one step (%d %d, cursor %d)", cur_pat()->step[1].note[0], cur_pat()->step[1].note[1], seq_cur());
+        press(B_OCTUP); CHECK((cur_pat()->step[2].flags & (SF_ON | SF_TIE)) == (SF_ON | SF_TIE) && !cur_pat()->step[2].note[0] && seq_cur() == 3, "OCT+ writes a tie");
+        press(B_OCTDN); CHECK(!(cur_pat()->step[3].flags & SF_ON) && seq_cur() == 4, "OCT- writes a rest");
+        turn(EN_K4, 1); CHECK(E_INC[wui.e_inc] == 2, "INC %d", E_INC[wui.e_inc]);
+        fm1_ms += 200; sim_keys = 1u << slot_key[3]; frame(); sim_keys = 0; frame(); CHECK(seq_cur() == 6, "INC 2 moves the cursor by 2 (%d)", seq_cur());
+        turn(EN_K4, 5); CHECK(E_INC[wui.e_inc] == 8, "INC 8 is the top (%d)", E_INC[wui.e_inc]);
         sim_buttons = 1u << B_SEL; frame(); press(B_OCTUP); sim_buttons = 0; frame();
-        CHECK(synth.seq.cur == (oldpat+1)%WT_NPAT && wui.sp == 0, "step mode broke Sel+Octave pattern next");
-        wui.step_mode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved;
-        ui_p[P_SCALE] = 0; wq_put(WC_PARAM, P_SCALE, 0); drain(); wui.toast_t = 0;
-    }
-    {   /* Modal release cannot leave the old sequence-page Sel modifier armed. */
-        wui.step_mode = 0; wui.rec = 0; wui.popup = 0; wui.page = (int8_t)page_named("STEPS"); wui.sp = 0;
-        cur_pat()->len = 64;
-        int pat = synth.seq.cur;
+        CHECK(wui.oct == 1 && synth.seq.cur == oldpat && seq_cur() == 6, "SEL+OCT in ENTRY is the keyboard octave (oct %d pat %d)", wui.oct, synth.seq.cur);
+        fm1_ms += 200; sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK(cur_pat()->step[6].note[0] == 65 + slot_key[0] && seq_cur() == 14, "ENTRY one octave up (%d), cursor %d", cur_pat()->step[6].note[0], seq_cur());
+        turn(EN_K1, -200); turn(EN_K4, -1); turn(EN_K4, -1); wui.oct = 0;
+        CHECK(wui.e_vel == 0 && E_INC[wui.e_inc] == 2, "ENTRY vel PLAY and INC 2");
+        fm1_ms += 200; sim_keys = 1u << slot_key[1]; frame(); sim_keys = 0; frame();
+        CHECK(seq_cur() == 0 && cur_pat()->step[14].vel == KEYVEL(slot_key[1]), "ENTRY wraps (cursor %d) and PLAY takes the key's velocity", seq_cur());
+        wui.e_inc = 0;
+        snap("rc10_step_entry");
+        press(B_REC); CHECK(wui.smode == SM_GRID && !wui.rec, "REC leaves STEP ENTRY");
+        /* REC from STEP EDIT: entry at the cursor; REC while playing stays live record */
+        press(B_EDIT); turn(EN_SELECT, 5); press(B_REC); CHECK(wui.smode == SM_ENTRY && seq_cur() == 5, "REC from STEP EDIT enters at the cursor (%d)", seq_cur());
+        press(B_REC);
+        wui.play_t = 0; press(B_PLAY); CHECK(synth.seq.run, "playing");
+        press(B_REC); CHECK(wui.rec && wui.smode == SM_GRID, "REC while playing is live record (rec %d mode %d)", wui.rec, wui.smode);
+        snap("rc10_grid_rec");
+        press(B_REC); wt_seq_play(&synth, 0); wui.play_t = 0;
+        /* ACCENT: SEL+SEQ; white keys toggle accents on notes only; accents blink at 2 Hz, notes dim; K1 accent amount */
+        cur_pat()->step[3].note[0] = 62; cur_pat()->step[3].flags = SF_ON;
         sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
-        CHECK(wui.popup == 1 && !wui.seq_arm, "metronome left sequence shift armed");
-        CHECK(fb[230*240+4] == C_BLACK, "green modal footer not opaque");
-        press(B_SEQ); press(B_OCTUP);
-        CHECK(wui.sp == 1 && synth.seq.cur == pat, "unshifted Octave changed pattern after modal");
+        CHECK(wui.smode == SM_ACCENT && !wui.popup && !strcmp(PAGES[wui.page].title, "STEPS"), "SEL+SEQ on STEPS opens ACCENT (mode %d popup %d)", wui.smode, wui.popup);
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK((cur_pat()->step[0].flags & SF_ACCENT) && (cur_pat()->step[0].flags & SF_ON) && cur_pat()->step[0].note[0] == 53, "accent on step 1");
+        sim_keys = 1u << slot_key[3]; frame(); sim_keys = 0; frame();
+        CHECK(cur_pat()->step[3].flags & SF_ACCENT, "accent on step 4");
+        sim_keys = 1u << slot_key[3]; frame(); sim_keys = 0; frame();
+        CHECK(!(cur_pat()->step[3].flags & SF_ACCENT), "accent toggles off");
+        sim_keys = 1u << slot_key[3]; frame(); sim_keys = 0; frame();
+        sim_keys = 1u << slot_key[2]; frame(); sim_keys = 0; frame();
+        CHECK(!cur_pat()->step[2].flags || cur_pat()->step[2].flags == (SF_ON | SF_TIE), "an empty step takes no accent (%02x)", cur_pat()->step[2].flags);
+        {   int on = 0, off = 0;
+            for (i = 0; i < 40; i++) { frame(); if (last_keys & (1u << slot_key[0])) on++; else off++; CHECK(!(last_keys & (1u << slot_key[1])) && (last_dim & (1u << slot_key[1])), "a plain note is dim in ACCENT"); }
+            CHECK(on > 5 && off > 5, "accent LEDs blink (%d on, %d off)", on, off);
+            CHECK(!(last_keys & (1u << slot_key[5])) && !(last_dim & (1u << slot_key[5])), "an empty step is dark in ACCENT");
+        }
+        ui_p[P_ACCENT] = 500; turn(EN_K1, 3); CHECK(ui_p[P_ACCENT] == 530 && synth.p[P_ACCENT] == 530, "ACCENT K1 amount %d", ui_p[P_ACCENT]);
+        snap("rc10_accent");
+        sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
+        CHECK(wui.smode == SM_GRID && !wui.popup, "SEL+SEQ again goes back to GRID");
+        snap("rc10_grid");
+        /* the format: a pattern written in the modes saves and loads unchanged */
+        { wt_pat_t w = *cur_pat();
+          CHECK(pat_save() == 0, "pattern save");
+          wt_seq_clear(cur_pat()); CHECK(pat_load() > 0 && !memcmp(&w, cur_pat(), sizeof w), "the pattern format is unchanged"); }
+        /* Sel+SEQ off the sequencer is still the metronome */
+        wui.page = (int8_t)page_named("FILTER");
+        sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
+        CHECK(wui.popup == 1, "Sel+SEQ off STEPS is the metronome"); press(B_SEQ);
+        wui.page = (int8_t)page_named("STEPS");
         sim_buttons = (1u << B_SEL) | (1u << B_EDIT); frame(); sim_buttons = 0; frame();
-        CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "Sel+Edit from a sequence page no longer jumps B");
+        CHECK(!strcmp(PAGES[wui.page].title, "OSC B") && wui.smode == SM_GRID, "Sel+Edit from STEPS still opens OSC B (%s)", PAGES[wui.page].title);
+        wui.smode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved; wui.e_vel = 0; wui.e_gate = 50; wui.e_len = 1; wui.oct = 0;
+        wui.toast_t = 0; wui.navbtn = -1;
     }
-    {   /* rc10: a held page button wins over step mode: HOME + white 3..6 reach SUB, SUB 2, NOISE, NOISE 2 */
+    {   /* rc10: the held-step shortcuts stay on the GRID only: held step + ENV/LFO/SAVE; ENV with no step held leaves STEPS */
+        wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.held = -1; frame();
+        press(B_ENV); CHECK(!strcmp(PAGES[wui.page].title, "AMP ENV"), "ENV with no step held opens %s", PAGES[wui.page].title);
+        wui.page = (int8_t)page_named("STEPS"); frame();
+        sim_keys = 1u << slot_key[4]; frame();
+        CHECK(wui.held == 4, "step 5 held (%d)", wui.held);
+        press(B_ENV); CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "held step + ENV left STEPS (%s)", PAGES[wui.page].title);
+        sim_keys = 0; frame(); wui.held = -1;
+    }
+    {   /* rc10: a held page button wins over the sequencer's keys: HOME + white 3..6 reach SUB, SUB 2, NOISE, NOISE 2 from STEP EDIT */
         static const char *const SN[4] = {"SUB", "SUB 2", "NOISE", "NOISE 2"};
         int s4;
         for (s4 = 0; s4 < 4; s4++) {
-            uint8_t f = cur_pat()->step[2 + s4].flags;
-            wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
-            wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; sim_keys = 0; sim_buttons = 0; frame();
+            wt_step_t was = cur_pat()->step[0];
+            wui.rec = 0; wui.popup = 0; wui.navbtn = -1; sim_keys = 0; sim_buttons = 0;
+            wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; frame(); press(B_EDIT);
+            CHECK(wui.smode == SM_EDIT, "STEP EDIT before HOME");
             sim_buttons = 1u << B_HOME; frame();
             sim_keys = 1u << slot_key[2 + s4]; frame(); sim_keys = 0; frame(); sim_buttons = 0; frame();
-            CHECK(!strcmp(PAGES[wui.page].title, SN[s4]), "step mode: HOME + white %d opened %s", 3 + s4, PAGES[wui.page].title);
-            CHECK(cur_pat()->step[2 + s4].flags == f, "HOME + white %d also toggled step %d", 3 + s4, 3 + s4);
+            CHECK(!strcmp(PAGES[wui.page].title, SN[s4]), "STEP EDIT: HOME + white %d opened %s", 3 + s4, PAGES[wui.page].title);
+            CHECK(!memcmp(&was, &cur_pat()->step[0], sizeof was), "HOME + white %d also wrote a note", 3 + s4);
         }
-        wui.step_mode = 0; wui.navbtn = -1;
+        wui.smode = 0; wui.navbtn = -1;
     }
     {   /* rc10: the SAVE slot knob stops at the last slot that exists (U18), not U20 */
         char b[16];
@@ -749,37 +829,6 @@ int main(int argc, char **argv)
         CHECK(NUSER == 18 && wui.slot == NUSER - 1 && ui_p[VP_SLOT] == NUSER, "SAVE slot knob reaches slot %d (NUSER %d)", wui.slot + 1, NUSER);
         wui_value(b, VP_SLOT, ui_p[VP_SLOT]); CHECK(!strcmp(b, "U18"), "last SAVE slot reads %s", b);
         turn(EN_K1, -40); CHECK(wui.slot == 0, "SAVE slot knob back to U1 (%d)", wui.slot + 1);
-    }
-    {   /* F# is a chord modifier only in step mode, with tap-on-release fallback. */
-        wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
-        wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 64; wui.sp = 3; wui.step_half = 1; wui.step_edit = 63;
-        uint8_t f = cur_pat()->step[0].flags;
-        sim_keys = 1u << bslot_key[0]; frame(); CHECK(!wui.popup, "F# opened editor before chord resolved");
-        sim_keys |= 1u << slot_key[0]; frame();
-        CHECK(wui.sp == 0 && wui.step_edit == 0 && wui.step_half == 0 && !wui.popup, "F#+white1 did not jump to step1");
-        CHECK(cur_pat()->step[0].flags == f, "F# jump toggled a note");
-        sim_keys = 0; frame(); CHECK(!wui.popup, "F# chord release opened tap editor");
-        sim_keys = 1u << bslot_key[0]; frame(); sim_keys = 0; frame();
-        CHECK(wui.popup == 3 && wui.step_edit == 0, "quick F# tap lost its editor job");
-        press(B_SEQ); sim_keys = 1u << bslot_key[0]; frame(); fm1_ms += 300; frame(); sim_keys = 0; frame();
-        CHECK(!wui.popup, "long unused F# hold triggered a tap");
-        wui.step_mode = 0; wui.entry_mod_down = 0;
-    }
-    {   /* G# selects within the current 16-step page, without toggling or opening. */
-        wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
-        wui.page = (int8_t)page_named("STEPS"); cur_pat()->len = 64; wui.sp = 2; wui.step_half = 0;
-        uint8_t f = cur_pat()->step[43].flags;
-        sim_keys = 1u << bslot_key[1]; frame(); CHECK(!wui.popup, "G# opened editor before release");
-        sim_keys |= 1u << slot_key[11]; frame();
-        CHECK(wui.step_edit == 43 && wui.sp == 2 && wui.step_half == 1 && !wui.popup, "G#+white12 not selection of step44");
-        CHECK(cur_pat()->step[43].flags == f, "G# selection toggled the step");
-        sim_keys = 0; frame(); CHECK(!wui.popup, "G# chord release opened editor");
-        sim_keys = 1u << bslot_key[1]; frame(); sim_keys = 0; frame();
-        CHECK(wui.popup == 3 && wui.step_edit == 41, "G# tap lost bank2 step2 editor job");
-        press(B_SEQ); f = cur_pat()->step[32].flags;
-        sim_keys = (1u << bslot_key[0]) | (1u << bslot_key[1]) | (1u << slot_key[0]); frame(); sim_keys = 0; frame();
-        CHECK(cur_pat()->step[32].flags == f && !wui.popup, "ambiguous dual-modifier chord changed a step");
-        wui.step_mode = 0; wui.entry_mod_down = 0; wui.sp = 0;
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

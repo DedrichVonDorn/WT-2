@@ -23,6 +23,7 @@
 #include "wt_drums.h"
 #endif
 #include "app/plat.h"
+#include "seq_live.h"
 
 /* ---- the screen: gfx.c unchanged, the LCD replaced by a picture ---- */
 static uint16_t fb[240 * 240];
@@ -60,7 +61,7 @@ static void drain(void)                              /* the audio interrupt's jo
         switch (cq[i].t) {
         case WC_ON: wt_synth_key_on(&synth, cq[i].a, cq[i].b); break;
         case WC_OFF: wt_synth_key_off(&synth, cq[i].a); break;
-        case WC_PARAM: wt_synth_set_param(&synth, cq[i].a, cq[i].b); break;
+        case WC_PARAM: wt_set_param_live(&synth, cq[i].a, cq[i].b); break;
         case WC_ALLOFF: wt_synth_all_off(&synth); break;
         case WC_PLAY: wt_seq_play(&synth, cq[i].a);
 #if !WT_NODRUMS
@@ -87,6 +88,7 @@ static void drain(void)                              /* the audio interrupt's jo
             for (k2 = 0; k2 < (int)sizeof KEEP; k2++) keep[k2] = synth.p[KEEP[k2]];
             wt_synth_all_off(&synth); for (j = 0; j < P_COUNT; j++) wt_synth_set_param(&synth, j, wpatch[j]);
             for (k2 = 0; k2 < (int)sizeof KEEP; k2++) wt_synth_set_param(&synth, KEEP[k2], keep[k2]);
+            wt_locks_rebase(&synth);
             wpatch_pending = 0; break; }
         default: break;
         }
@@ -821,6 +823,168 @@ int main(int argc, char **argv)
         str_cpy(h, "SEL+SEQ ACC", 20); CHECK(text_w(&FONT_XS, h) <= 67 && text_w(&FONT_XS, "SEL+OCT OCT") <= 67 && text_w(&FONT_XS, "REC ENTRY") <= 68, "key cap text fits");
         CHECK(text_w(&FONT_XS, "KEY NOTE") + text_w(&FONT_XS, "SEL PAGE") + text_w(&FONT_XS, "SEL+REC CLEAR") + 24 <= 224, "STEP EDIT footer fits without dropping");
         *cur_pat() = saved; wui.smode = 0; frame();
+    }
+    {   /* rc12: parameter locks. STEP EDIT 2/2: K4 records a lock of the chosen parameter on the cursor step, SEL+K4 picks the
+         * parameter, K4 past the bottom removes it, SEL+REC (2/2) clears the step's locks; they play on their step (when its
+         * note plays: trig conditions too), a knob turned meanwhile comes back after the step, and they save and load with the patterns */
+        wt_pat_t saved = *cur_pat();
+        int oldpat = synth.seq.cur, p, i, k, li, base_len, ok, cut = P_F_CUTOFF, res = P_F_RESO;
+        int8_t sl0 = (int8_t)wui.lk_sel;
+        wt_seq_play(&synth, 0); drain(); wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.held = -1; wui.toast_t = 0;
+        synth.seq.cur = 0; p = 0;
+        for (k = 0; k < WT_NPAT; k++) lk_clear_pat(k);
+        wt_seq_clear(cur_pat()); cur_pat()->len = 16; cur_pat()->rate = SR_16;
+        cur_pat()->step[3].note[0] = 60; cur_pat()->step[3].flags = SF_ON; cur_pat()->step[3].vel = 100;
+        cur_pat()->step[6].note[0] = 62; cur_pat()->step[6].flags = SF_ON; cur_pat()->step[6].vel = 90;
+        ui_p[cut] = 500; wq_put(WC_PARAM, (uint8_t)cut, 500); ui_p[res] = 200; wq_put(WC_PARAM, (uint8_t)res, 200); drain();
+        wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.smode = 0; frame();
+        press(B_EDIT); turn(EN_SELECT, 3); press(B_SEL);
+        CHECK(wui.smode == SM_EDIT && wui.kpage == 1 && seq_cur() == 3, "STEP EDIT 2/2 on step 4 (mode %d page %d cur %d)", wui.smode, wui.kpage, seq_cur());
+        wui.lk_sel = 0; CHECK(lkp_id[0] == cut, "LOCK starts on CUTOFF (%d)", lkp_id[0]);
+        for (i = 0; i < NLKP; i++) CHECK(lkp_id[i] >= 0 && lkp_id[i] < P_COUNT && pmax(lkp_id[i]) > pmin(lkp_id[i]), "lockable %s resolves", LKP[i].name);
+        /* record */
+        turn(EN_K4, 5); li = lk_find(p, 3, cut);
+        CHECK(li >= 0 && ui_lk[p][li].value == 500 + 5 * 13, "K4 records the cutoff lock from the sound's value (%d)", li >= 0 ? ui_lk[p][li].value : -1);
+        CHECK(ui_p[cut] == 500 && synth.p[cut] == 500, "recording a lock leaves the sound alone (%d %d)", ui_p[cut], synth.p[cut]);
+        turn(EN_K4, -1); CHECK(ui_lk[p][li].value == 500 + 4 * 13 && ui_px[p].nlock == 1, "K4 moves the same lock (%d, %d locks)", ui_lk[p][li].value, ui_px[p].nlock);
+        turn(EN_K4, 1);
+        wui.dirty = 1; frame();
+        CHECK(fb[(44 + 18) * 240 + 180 + 41] == C_WHITE && fb[(44 + 18) * 240 + 12 + 2 * 56 + 41] != C_WHITE, "the lock dot on step 4 only");
+        /* SEL+K4 picks the parameter */
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, 1); sim_buttons &= ~(1u << B_SEL); frame();
+        CHECK(wui.lk_sel == 1 && wui.kpage == 1 && wui.toast_t && !strcmp(wui.toast2, "RESONANCE"), "SEL+K4 picks RESONANCE (%d, page %d, %s)", wui.lk_sel, wui.kpage, wui.toast2);
+        wui.toast_t = 0;
+        turn(EN_K4, 10); li = lk_find(p, 3, res);
+        CHECK(li >= 0 && ui_lk[p][li].value == 300 && lk_on_step(p, 3) == 2, "a second lock on the step (%d, %d on it)", li >= 0 ? ui_lk[p][li].value : -1, lk_on_step(p, 3));
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, -50); turn(EN_K4, 200); sim_buttons &= ~(1u << B_SEL); frame();
+        CHECK(wui.lk_sel == NLKP - 1, "the picker stops at the last parameter (%d)", wui.lk_sel);
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, -200); sim_buttons &= ~(1u << B_SEL); frame();
+        CHECK(wui.lk_sel == 0 && wui.kpage == 1, "and at the first (%d)", wui.lk_sel);
+        /* a step without a note takes no lock */
+        turn(EN_SELECT, 1); turn(EN_K4, 3);
+        CHECK(!lk_on_step(p, 4) && wui.toast_t && !strcmp(wui.toast, "LOCK NEEDS A NOTE"), "an empty step takes no lock (%d, %s)", lk_on_step(p, 4), wui.toast);
+        wui.toast_t = 0; turn(EN_SELECT, -1);
+        /* playback: on its step only; a knob turned during the step wins after it */
+        {   int seen = 0, after = 0, n2;
+            wq_put(WC_PLAY, 1, 0); drain();
+            for (n2 = 0; n2 < 2000 && !(synth.seq.pos == 3); n2++) { CHECK(synth.p[cut] == 500 || synth.seq.pos == 3, "cutoff locked off its step (pos %d: %d)", synth.seq.pos, synth.p[cut]); frame(); }
+            seen = synth.seq.pos == 3 && synth.p[cut] == 500 + 5 * 13 && synth.p[res] == 300;
+            CHECK(seen, "step 4 plays its locks (pos %d cutoff %d reso %d)", synth.seq.pos, synth.p[cut], synth.p[res]);
+            ui_p[cut] = 700; wq_put(WC_PARAM, (uint8_t)cut, 700); drain();
+            CHECK(synth.p[cut] == 500 + 5 * 13, "the lock holds while its step sounds (%d)", synth.p[cut]);
+            for (n2 = 0; n2 < 2000 && synth.seq.pos == 3; n2++) frame();
+            after = synth.p[cut] == 700 && synth.p[res] == 200;
+            CHECK(after && ui_p[cut] == 700, "the next step: the knob's new value, the other lock undone (cutoff %d reso %d)", synth.p[cut], synth.p[res]);
+            wq_put(WC_PLAY, 0, 0); drain();
+            CHECK(synth.p[cut] == 700 && synth.p[res] == 200, "stop leaves no lock on (%d %d)", synth.p[cut], synth.p[res]);
+        }
+        /* trig conditions still decide: 2:2 plays the step (and its locks) on pass 2 only */
+        {   int n2, pass1 = -1, pass2 = -1;
+            ui_p[cut] = 500; wq_put(WC_PARAM, (uint8_t)cut, 500); drain();
+            cur_pat()->step[3].prob = (uint8_t)wt_tc_ab(2, 2);
+            wq_put(WC_PLAY, 1, 0); drain();
+            for (n2 = 0; n2 < 4000 && (pass1 < 0 || pass2 < 0); n2++) {
+                frame();
+                if (synth.seq.pos == 3 && synth.seq.loops == 0 && pass1 < 0) pass1 = synth.p[cut];
+                if (synth.seq.pos == 3 && synth.seq.loops == 1 && pass2 < 0) pass2 = synth.p[cut];
+            }
+            CHECK(pass1 == 500 && pass2 == 500 + 5 * 13, "a 2:2 step's lock plays on pass 2 only (pass 1 %d, pass 2 %d)", pass1, pass2);
+            wq_put(WC_PLAY, 0, 0); drain();
+            cur_pat()->step[3].prob = 100;
+        }
+        /* the screens */
+        wui.dirty = 1; frame(); snap("rc12_step_edit_lock");
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, 1); sim_buttons &= ~(1u << B_SEL); frame(); snap("rc12_lock_pick");
+        sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, -1); sim_buttons &= ~(1u << B_SEL); frame(); wui.toast_t = 0;
+        for (i = 0; i < NLKP; i++) {            /* every tag and value fits: "C 62" in the dial, or the number in it and "LOCK XA" below */
+            static const char *const V[] = {"-100", "100", "OFF", "50"};
+            char t[16]; int id = lkp_id[i], k2, j2;
+            for (j2 = 0; j2 < 4; j2++) {
+                if (j2 == 0 && pmin(id) >= 0) continue;
+                str_cpy(t, LKP[i].tag, 8); k2 = (int)str_len(t); t[k2++] = ' '; str_cpy(t + k2, V[j2], 6);
+                CHECK(text_w(&FONT_XS, t) <= 30 || (text_w(&FONT_XS, V[j2]) <= 30 && text_w(&FONT_XS, "LOCK ") + text_w(&FONT_XS, LKP[i].tag) <= 54), "LOCK dial %s does not fit", t);
+            }
+        }
+        /* clear one: K4 below the bottom is OFF */
+        turn(EN_K4, -64); turn(EN_K4, -64); turn(EN_K4, -3);
+        CHECK(lk_find(p, 3, cut) < 0 && lk_find(p, 3, res) >= 0 && ui_px[p].nlock == 1, "K4 past the bottom removes the cutoff lock only (%d left)", ui_px[p].nlock);
+        turn(EN_K4, 2);
+        /* clear the step's locks: SEL+REC on 2/2 keeps the note; on 1/2 it clears the step and its locks */
+        sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
+        CHECK(!lk_on_step(p, 3) && cur_pat()->step[3].note[0] == 60 && (cur_pat()->step[3].flags & SF_ON) && !strcmp(wui.toast, "LOCKS CLEARED"), "SEL+REC on 2/2 clears the locks, keeps the note (%d, note %d)", lk_on_step(p, 3), cur_pat()->step[3].note[0]);
+        snap("rc12_locks_cleared"); wui.toast_t = 0;
+        turn(EN_K4, 2); press(B_SEL); CHECK(wui.kpage == 0 && lk_on_step(p, 3) == 1, "lock back, page 1/2 (page %d, %d locks, sel %d, cur %d)", wui.kpage, lk_on_step(p, 3), wui.lk_sel, seq_cur());
+        sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
+        CHECK(!lk_on_step(p, 3) && !cur_pat()->step[3].note[0], "SEL+REC on 1/2 clears the step and its locks");
+        /* full: 64 a pattern */
+        for (i = 0; i < 16; i++) { cur_pat()->step[i].note[0] = (uint8_t)(48 + i); cur_pat()->step[i].flags = SF_ON; }
+        ok = 1; for (i = 0; i < 64; i++) if (lk_set(p, i & 15, lkp_id[i / 16], 100)) ok = 0;
+        CHECK(ok && ui_px[p].nlock == 64 && lk_set(p, 0, lkp_id[5], 1) < 0, "64 locks a pattern, then full (%d)", ui_px[p].nlock);
+        lk_clear_pat(p);
+        /* removing from the middle keeps every other lock */
+        for (i = 0; i < 6; i++) lk_set(p, i, cut, 100 + i);
+        lk_del(p, 1); lk_del(p, 3);
+        ok = ui_px[p].nlock == 4; for (i = 0; i < 6; i++) { li = lk_find(p, i, cut); if ((i == 1 || i == 3) != (li < 0) || (li >= 0 && ui_lk[p][li].value != 100 + i)) ok = 0; }
+        CHECK(ok, "lk_del keeps the rest (%d)", ui_px[p].nlock);
+        lk_clear_pat(p);
+        /* the length operations carry the locks with their steps */
+        lk_set(p, 3, cut, 900);
+        wui_vset(VP_LDBL, 1); CHECK(cur_pat()->len == 32 && lk_find(p, 3, cut) >= 0 && lk_find(p, 19, cut) >= 0 && ui_px[p].nlock == 2, "DOUBLE copies the lock to step 20 (%d)", ui_px[p].nlock);
+        wui.rfrom = 1; wui.rcnt = 1; wui_vset(VP_RGO, 1);
+        CHECK(cur_pat()->len == 16 && lk_find(p, 3, cut) >= 0 && ui_px[p].nlock == 1, "REMOVE BARS 1: step 20's lock moves to step 4 (%d)", ui_px[p].nlock);
+        wui_vset(VP_LDBL, 1); lk_set(p, 19, res, 555); wui_vset(VP_LHALF, -1);
+        li = lk_find(p, 3, res);
+        CHECK(cur_pat()->len == 16 && li >= 0 && ui_lk[p][li].value == 555 && lk_find(p, 3, cut) >= 0 && ui_px[p].nlock == 2, "HALVE keeping the 2nd half moves its locks (%d)", ui_px[p].nlock);
+        wui_vset(VP_LHALF, 1); CHECK(cur_pat()->len == 8 && ui_px[p].nlock == 2, "HALVE keeping the 1st half keeps step 4's (%d)", ui_px[p].nlock);
+        wui_vset(VP_CLEAR, 1); CHECK(ui_px[p].nlock == 0, "CLEAR empties the pattern's locks");
+        /* save / load */
+        {   uint8_t old0[PLAT_STORE_MAX]; int old0n, b0;
+            for (k = 0; k < WT_NPAT; k++) lk_clear_pat(k);
+            wt_seq_clear(cur_pat()); cur_pat()->len = 16; cur_pat()->step[3].note[0] = 60; cur_pat()->step[3].flags = SF_ON;
+            CHECK(pat_save() == 0, "save without locks");
+            base_len = (int)(sizeof(st_head_t) + 6 * sizeof(wt_pat_t));
+            CHECK(fs_len[OBJ_PAT0] == base_len && fs_len[OBJ_PAT1] == base_len && fs_len[OBJ_SONG] == (int)(sizeof(st_head_t) + 4 * sizeof(wt_pat_t)), "no locks: the objects are rc11's size (%d)", fs_len[OBJ_PAT0]);
+            memcpy(old0, fs_obj[OBJ_PAT0], PLAT_STORE_MAX); old0n = fs_len[OBJ_PAT0];
+            lk_set(0, 3, cut, 777); lk_set(0, 3, res, -0); lk_set(0, 63, lkp_id[4], -900); ui_lk[0][2].step |= WT_LOCK_TRIGLESS;
+            lk_set(7, 0, lkp_id[3], 123); lk_set(15, 15, lkp_id[NLKP - 1], 64);
+            CHECK(pat_save() == 0, "save with locks");
+            CHECK(fs_len[OBJ_PAT0] == base_len + 4 + 6 + 3 * 4 && fs_len[OBJ_PAT1] == base_len + 4 + 6 + 4 && fs_len[OBJ_SONG] == (int)(sizeof(st_head_t) + 4 * sizeof(wt_pat_t)) + 4 + 4 + 4,
+                  "the lock trailers (%d %d %d)", fs_len[OBJ_PAT0], fs_len[OBJ_PAT1], fs_len[OBJ_SONG]);
+            CHECK(!memcmp(fs_obj[OBJ_PAT0], old0, (size_t)base_len) && !memcmp(fs_obj[OBJ_PAT0] + base_len, "LKS1\3\0\0\0\0\0", 10), "the patterns' bytes are unchanged, the trailer follows");
+            b0 = fs_obj[OBJ_PAT0][base_len + 10 + 8 + 2] | (fs_obj[OBJ_PAT0][base_len + 10 + 8 + 3] << 8);
+            CHECK(fs_obj[OBJ_PAT0][base_len + 10 + 8] == (63 | WT_LOCK_TRIGLESS) && fs_obj[OBJ_PAT0][base_len + 10 + 8 + 1] == lkp_id[4] && (int16_t)b0 == -900, "a lock record: step, param, value little-endian");
+            for (k = 0; k < WT_NPAT; k++) lk_clear_pat(k);
+            wt_seq_clear(cur_pat());
+            CHECK(pat_load() == 16 && cur_pat()->step[3].note[0] == 60, "patterns back");
+            li = lk_find(0, 3, cut); ok = li >= 0 && ui_lk[0][li].value == 777;
+            li = lk_find(0, 3, res); ok = ok && li >= 0 && ui_lk[0][li].value == 0;
+            li = lk_find(0, 63, lkp_id[4]); ok = ok && li >= 0 && ui_lk[0][li].value == -900 && (ui_lk[0][li].step & WT_LOCK_TRIGLESS);
+            li = lk_find(7, 0, lkp_id[3]); ok = ok && li >= 0 && ui_lk[7][li].value == 123;
+            li = lk_find(15, 15, lkp_id[NLKP - 1]); ok = ok && li >= 0 && ui_lk[15][li].value == 64;
+            CHECK(ok && ui_px[0].nlock == 3 && ui_px[7].nlock == 1 && ui_px[15].nlock == 1 && ui_px[1].nlock == 0, "every lock back (%d %d %d)", ui_px[0].nlock, ui_px[7].nlock, ui_px[15].nlock);
+            /* an rc11 save (no trailer) loads, with no locks */
+            memcpy(fs_obj[OBJ_PAT0], old0, PLAT_STORE_MAX); fs_len[OBJ_PAT0] = old0n;
+            CHECK(pat_load() == 16 && ui_px[0].nlock == 0 && cur_pat()->step[3].note[0] == 60 && ui_px[7].nlock == 1, "an rc11 pattern object loads, without locks (%d)", ui_px[0].nlock);
+            /* a damaged trailer: the patterns load, its locks are dropped */
+            lk_set(0, 3, cut, 777); pat_save(); fs_obj[OBJ_PAT0][base_len + 1] = 'X';
+            CHECK(pat_load() == 16 && ui_px[0].nlock == 0 && cur_pat()->step[3].note[0] == 60, "a bad trailer: patterns yes, locks no");
+            lk_set(0, 3, cut, 777); pat_save(); fs_len[OBJ_PAT0] -= 1;
+            CHECK(pat_load() == 16 && ui_px[0].nlock == 0, "a short trailer: no locks");
+            /* through the SAVE page */
+            lk_set(0, 3, cut, 640);
+            wui.page = (int8_t)page_named("SAVE"); wui.what = 1; wui.armed = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1, "SAVE PATTERNS with locks (msg %d)", wui.msg);
+            lk_clear_pat(0); pat_load(); li = lk_find(0, 3, cut);
+            CHECK(li >= 0 && ui_lk[0][li].value == 640, "SAVE PATTERNS keeps the locks");
+            wui.what = 0; wui.msg = 0;
+        }
+        /* GRID: the dot, black on the playhead */
+        wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.held = -1; frame();
+        wui.dirty = 1; frame();
+        CHECK(fb[(44 + 18) * 240 + 180 + 41] == C_WHITE, "GRID shows the lock dot");
+        for (k = 0; k < WT_NPAT; k++) lk_clear_pat(k);
+        wui.smode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved; wui.lk_sel = (uint8_t)sl0; wui.toast_t = 0; wui.kpage = 0;
+        ui_p[cut] = 1000; wq_put(WC_PARAM, (uint8_t)cut, 1000); ui_p[res] = 200; wq_put(WC_PARAM, (uint8_t)res, 200); drain(); frame();
     }
     {   /* rc10: the held-step shortcuts stay on the GRID only: held step + ENV/LFO/SAVE; ENV with no step held leaves STEPS */
         wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.held = -1; frame();

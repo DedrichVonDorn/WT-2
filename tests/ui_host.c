@@ -408,11 +408,11 @@ int main(int argc, char **argv)
                 sim_buttons &= ~(1u << B_LFO); frame();
                 wui.navbtn = -1;
             }
-            {   /* EDIT's ring: A pages, then B pages, then back to OSC A */
-                static const char *const R[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "OSC A"};
+            {   /* EDIT's ring: A pages, B pages, then SUB, SUB 2, NOISE, NOISE 2 (rc10), then back to OSC A */
+                static const char *const R[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2", "OSC A"};
                 int r;
                 wui.page = (int8_t)page_named("FILTER");
-                for (r = 0; r < 9; r++) { press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, R[r]), "EDIT press %d opens %s", r + 1, PAGES[wui.page].title); }
+                for (r = 0; r < 13; r++) { press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, R[r]), "EDIT press %d opens %s", r + 1, PAGES[wui.page].title); }
             }
             wui.page = (int8_t)page_named("OSC A"); patch = wui.patch;
             sim_buttons |= 1u << B_SEL; frame();
@@ -727,6 +727,20 @@ int main(int argc, char **argv)
         CHECK(wui.sp == 1 && synth.seq.cur == pat, "unshifted Octave changed pattern after modal");
         sim_buttons = (1u << B_SEL) | (1u << B_EDIT); frame(); sim_buttons = 0; frame();
         CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "Sel+Edit from a sequence page no longer jumps B");
+    }
+    {   /* rc10: a held page button wins over step mode: HOME + white 3..6 reach SUB, SUB 2, NOISE, NOISE 2 */
+        static const char *const SN[4] = {"SUB", "SUB 2", "NOISE", "NOISE 2"};
+        int s4;
+        for (s4 = 0; s4 < 4; s4++) {
+            uint8_t f = cur_pat()->step[2 + s4].flags;
+            wui.step_mode = 1; wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.entry_mod_down = 0;
+            wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; sim_keys = 0; sim_buttons = 0; frame();
+            sim_buttons = 1u << B_HOME; frame();
+            sim_keys = 1u << slot_key[2 + s4]; frame(); sim_keys = 0; frame(); sim_buttons = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, SN[s4]), "step mode: HOME + white %d opened %s", 3 + s4, PAGES[wui.page].title);
+            CHECK(cur_pat()->step[2 + s4].flags == f, "HOME + white %d also toggled step %d", 3 + s4, 3 + s4);
+        }
+        wui.step_mode = 0; wui.navbtn = -1;
     }
     {   /* rc10: the SAVE slot knob stops at the last slot that exists (U18), not U20 */
         char b[16];

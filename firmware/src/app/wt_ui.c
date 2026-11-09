@@ -27,7 +27,7 @@
 #define KEYVEL(i) 100
 #endif
 
-/* WT2 on the FM-1: one button per place (EDIT steps OSC A..A TUNE then OSC B..B TUNE, SEL+EDIT opens OSC B, SEL is only a shift, HOME FILTER,
+/* WT2 on the FM-1: one button per place (EDIT steps OSC A..A TUNE, OSC B..B TUNE, then SUB, SUB 2, NOISE, NOISE 2, SEL+EDIT opens OSC B, SEL is only a shift, HOME FILTER,
  * LFO and a fast double tap for MOD, ENV, ARP, FX, SEQ, GLOBAL, SAVE). SEL is not a modulation mode. */
 #define WT_W2 (WT_NODRUMS && !WT_P37)
 #if WT_W2
@@ -1464,8 +1464,9 @@ static void osc_header(char *b)                 /* "OSC B  2/8": the page name, 
     n = (int)str_len(b); b[n++] = '/'; b[n] = 0;
     fmt_int(b + n, OSC_RING_N);
 }
-/* EDIT's ring on WT2: OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE, then back to OSC A */
-static const char *const EDIT_RING[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE"};
+/* EDIT's ring on WT2: the sound sources. OSC A, A WARP, A TABLE, A TUNE, OSC B, B WARP, B TABLE, B TUNE, SUB, SUB 2, NOISE, NOISE 2,
+ * then back to OSC A (rc10: Sub and Noise were only on HOME, behind the filter pages) */
+static const char *const EDIT_RING[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2"};
 static void edit_step(void)
 {
     int i, n = (int)(sizeof EDIT_RING / sizeof EDIT_RING[0]), at = -1, pg;
@@ -2045,7 +2046,7 @@ static void wui_input(void)
             wui.dirty = 1;
             edge &= ~((1u << B_OCTUP) | (1u << B_OCTDN));
         }
-        if (!(b & (1u << B_SEL))) { entry_keys(k, diff); diff = 0; }
+        if (!(b & (1u << B_SEL)) && wui.navbtn < 0) { entry_keys(k, diff); diff = 0; }      /* a held page button wins: its white keys jump (HOME + 3..6: SUB .. NOISE 2) */
     }
     if ((b & (1u << B_SEL)) && (edge & (1u << B_SEQ))) {
         wui.popup = wui.popup == 1 ? 0 : 1;

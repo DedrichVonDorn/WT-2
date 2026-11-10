@@ -236,7 +236,7 @@ int main(int argc, char **argv)
     /* bypassed values */
     wui.page = (int8_t)page_named("CHORUS");
     { int id = P_CH_MIX; int v = ui_p[id] ? ui_p[id] : 300; ui_p[id] = (int16_t)-v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)-v); drain(); }
-    shot("States", "effect_bypassed", "An effect switched off from the web editor's on/off switch", "A bypassed effect amount reads BYPASSED (the amount is remembered).");
+    shot("States", "effect_bypassed", "An effect switched off (ALGORITHM counter-clockwise, or the web editor's switch)", "rc15: the header pill reads OFF; the knob keeps showing the remembered amount.");
     { int id = P_CH_MIX; ui_p[id] = (int16_t)-ui_p[id]; wq_put(WC_PARAM, (uint8_t)id, ui_p[id]); drain(); }
     /* SYNTH FX 2: clip threshold live vs greyed */
     {   int pg = page_named("SYNTH FX 2"), d;
@@ -422,20 +422,20 @@ int main(int argc, char **argv)
     wt_f2_edit(synth.p, F2_KEYTRK, 500); wt_f2_edit(synth.p, F2_MIX, 750);
     wt_f2_edit(synth.p, F2_ENV, 400); wt_f2_edit(synth.p, F2_F1OUT, 2); wui_sync();
     wui.page = (int8_t)page_named("FILTER 2");
-    shot("rc8", "rc8_filter2_lp24", "HOME hold + white 7", "Independent F2 LP24 mode, cutoff, resonance and drive.");
+    shot("rc8", "rc8_filter2_lp24", "HOME hold + white 3", "Independent F2 LP24 mode, cutoff, resonance and drive.");
     wt_f2_edit(synth.p, F2_TYPE, 6); wui_sync();
     shot("rc8", "rc8_filter2_vowel", "FILTER 2: K1 VOWEL", "F2 vowel morph matches F1's five formants.");
     wt_f2_edit(synth.p, F2_TYPE, 2); wui_sync(); wui.page = (int8_t)page_named("F2 SETUP");
-    shot("rc8", "rc8_f2_setup", "HOME hold + white 8", "Key tracking, mix, signed ENV2 amount, F1 output to OUT + F2.");
+    shot("rc8", "rc8_f2_setup", "HOME hold + white 4", "Key tracking, mix, signed ENV2 amount, F1 output to OUT + F2.");
     wui.page = (int8_t)page_named("F1 SETUP");
     shot("rc8", "rc8_f1_setup", "HOME hold + white 2", "Original second F1 page, renamed to avoid confusion with the new filter.");
     ui_p[P_OSC(0, O_FLT)] = 0; ui_p[P_OSC(1, O_FLT)] = 1; ui_p[P_SUB_FLT] = 2; ui_p[P_NOI_FLT] = 3;
     wui.page = (int8_t)page_named("FLT ROUTE");
-    shot("rc8", "rc8_filter_routes", "HOME hold + white 9", "The four source destinations: DIRECT, F1, F2 and F1 + F2.");
+    shot("rc8", "rc8_filter_routes", "HOME hold + white 5", "The four source destinations: DIRECT, F1, F2 and F1 + F2.");
     { static const int buttons[] = {B_SEL,B_EDIT,B_HOME,B_ARP,B_FX,B_ENV,B_LFO,B_SEQ,B_GLO};
       for (i = 0; i < 9; i++) {
         clear_ui_state(); sim_buttons = 1u << buttons[i]; frame();
-        int ni = nav_index(buttons[i]); wui.page = (int8_t)title_page(NAV[ni].t[buttons[i] == B_HOME ? 7 : 0]);
+        int ni = nav_index(buttons[i]); wui.page = (int8_t)title_page(NAV[ni].t[buttons[i] == B_HOME ? 3 : 0]);   /* rc15: F2 SETUP is HOME's 4th now */
         for (k = 0; k < 16; k++) frame();
         snprintf(nm, sizeof nm, "rc8_list_%s", BTN_NAME[buttons[i]]);
         shot("rc8", nm, "Hold page button; SELECT scrolls", "Opaque green/black list; selected row green with black text; old shortcut keys retained.");
@@ -518,6 +518,41 @@ int main(int argc, char **argv)
         wui.popup = 0; wui.dirty = 1; frame(); frame();
         shot("rc13", "rc13_low_dot_page", "FILTER at 8 %", "On the synth pages the dot sits clear of the CPU readout, which ends at x 224 on every page.");
         sim_batt_raw = -1; frame(); clear_ui_state();
+    }
+    /* rc15 (cards #1050 #1052 #1056 #1058, UI Designer's rc15 spec; appended, so every earlier screen keeps its number) */
+    {   static const char *const EN[3] = {"AMP ENV", "ENV 2", "ENV 3"};
+        static const char *const FP[] = {"SYNTH FX", "SYNTH FX 2", "CHORUS", "COMPRESS", "DELAY", "DELAY 2", "TAPE", "REVERB", "REVERB 2", "EQ", "EQ 2"};
+        int16_t keep[P_COUNT];
+        int e, f, j;
+        clear_ui_state(); wui.popup = 0; memcpy(keep, ui_p, sizeof keep);
+        for (e = 0; e < 3; e++) {
+            char nm2[48], hw[128];
+            int pg = page_named(EN[e]);
+            for (j = 0; j < 4; j++) {
+                static const char *const CASE[4] = {"zero", "max", "delay_hold", "lit"};
+                for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(e, f)] = (int16_t)(j == 0 ? 0 : j == 1 ? 1000 : f == E_DLY ? 200 : f == E_ATK ? 400 : f == E_HLD ? 250 : f == E_DEC ? 500 : f == E_SUS ? 600 : 500);
+                wui.page = (int8_t)pg; wui.eseg = 0; wui.eseg_t = 0;
+                if (j == 3) { sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); sim_buttons = 0; }
+                snprintf(nm2, sizeof nm2, "rc15_%s_%s", e == 0 ? "amp_env" : e == 1 ? "env_2" : "env_3", CASE[j]);
+                snprintf(hw, sizeof hw, "%s: %s", EN[e], j == 0 ? "every knob at 0" : j == 1 ? "every knob at 100 %" : j == 2 ? "DELAY 20 %, HOLD 25 % (ALGORITHM, SEL + ALGORITHM)" : "SEL + ALGORITHM just turned: HOLD lit white");
+                shot("rc15", nm2, hw, "One page per envelope: the shape (DLY A HLD D SUS R) over x 8..231, A D S R on r18 knobs, DELAY / HOLD read out on the hint rows.");
+            }
+            for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(e, f)] = keep[P_ENV(e, f)];
+        }
+        for (j = 0; j < (int)(sizeof FP / sizeof FP[0]); j++) {
+            int pg = page_named(FP[j]), id = fx_flag_id(pg), on;
+            if (pg < 0 || id < 0) continue;
+            for (on = 1; on >= 0; on--) {
+                char nm2[48], gn[40];
+                ui_p[id] = (int16_t)(id == P_EQ_ON ? on : (on ? 1 : -1) * (id == P_SYN_DIST ? 2 : id == P_CH_MIX ? 500 : 64));
+                ui_p[P_RV_PRE] = WT_RV_PRE0 + 20; ui_p[P_RV_SPACE] = 7;
+                wui.page = (int8_t)pg;
+                snprintf(gn, sizeof gn, "%s", FP[j]); for (f = 0; gn[f]; f++) gn[f] = gn[f] == ' ' ? '_' : (char)(gn[f] >= 'A' && gn[f] <= 'Z' ? gn[f] - 'A' + 'a' : gn[f]);
+                snprintf(nm2, sizeof nm2, "rc15_%s_%s", gn, on ? "on" : "off");
+                shot("rc15", nm2, on ? "ALGORITHM clockwise" : "ALGORITHM counter-clockwise", "The header's ON / OFF pill, centred on the title's capitals; knobs unchanged when OFF.");
+            }
+        }
+        memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
     }
 #endif
 

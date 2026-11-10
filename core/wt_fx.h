@@ -35,6 +35,7 @@
 #define FX_RV_AP_TOTAL (556 + 441)
 #define FX_RV_APR_TOTAL (579 + 457)   /* X0X: the right side's allpasses */
 #define FX_RV_PRE_LEN 1024            /* WT-2 spaces: the pre-delay line (23 ms, int16 at 12 bits, 2 KB) */
+#define FX_PL_LEN 4416                /* WT-2 PRE-DELAY: half-rate samples (200 ms = 4410) */
 #define FX_RV_NSPACES 11              /* WT-2: 0 CLASSIC (the original reverb, bit-identical), 1 BATHROOM .. 10 CATHEDRAL */
 
 enum { FX_VOLUME, FX_DIST, FX_DRIVE, FX_COMP,
@@ -73,6 +74,18 @@ struct fxbus {
     d9_biquad_t rv_lc[2];
     int32_t rv_lc_on;
     float rv_lc_hz;
+#if WT_NODRUMS
+    /* WT-2 rc15 (card #1058): the user's PRE-DELAY, 0..200 ms, ahead of the reverb (and of a space's own pre-delay). The line
+     * runs at half rate (pairs averaged in, read back with linear interpolation: 8.8 KB, the 96 KB RAM has no room for a
+     * full-rate 200 ms line and the pool none at all). pl_on == 0 (PRE-DELAY 0, settled): the stage is not in the path and the
+     * reverb's input is exactly as before. The read point glides (28 ms) so a change warps instead of clicking. */
+    int16_t *pl_buf;
+    int32_t pl_on, pl_w, pl_ph, pl_quiet;
+    float pl_acc, pl_d, pl_tgt;
+#if !defined(WT_DEVICE)
+    int16_t pl_mem[FX_PL_LEN];
+#endif
+#endif
     /* delay */
     float dl_time_ms, dl_fdbk, dl_tone, dl_level, bpm, wear;
     int32_t dl_div, dl_type;
@@ -114,6 +127,12 @@ float fxbus_space_rt60(int space);   /* the space's nominal decay time (s) at th
 #define WT_RV_LCUT_SPAN 128
 int wt_rv_lcut_hz(int raw);
 void fxbus_set_lcut(fxbus_t *f, int raw);
+/* WT-2 rc15 PRE-DELAY: ms 0..200 (0 = out of the path once the read point has glided home) */
+void fxbus_set_predelay(fxbus_t *f, int ms);
+/* WT-2 rc15 screen helpers (no DSP change): the corner of DL_HPF / RV_HPF's high-pass and of the delay's TONE low-pass
+ * (the one-pole in the feedback loop; TAPE darkens it by WEAR) for a pot value, in Hz */
+int fxbus_hpf_hz(int pot);
+int fxbus_dl_tone_hz(int pot, int tape, int wear);
 extern const char *const wt_fx_dist_names[8], *const wt_fx_div_names[13], *const wt_fx_type_names[2];
 void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len);
 void fxbus_set_bpm(fxbus_t *f, float bpm);

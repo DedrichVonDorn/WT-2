@@ -83,7 +83,11 @@ static void drain(void)                              /* the audio interrupt's jo
 #if !WT_NODRUMS
                 P_DR_MUTE,
 #endif
-                P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
+                P_MIDI_CH,
+#if !WT_NODRUMS
+                P_MIDI_DRCH,                   /* rc15: on WT-2 that slot is the patch's RV_PRE */
+#endif
+                P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
             int16_t keep[sizeof KEEP]; int k2;
             for (k2 = 0; k2 < (int)sizeof KEEP; k2++) keep[k2] = synth.p[KEEP[k2]];
             wt_synth_all_off(&synth); for (j = 0; j < P_COUNT; j++) wt_synth_set_param(&synth, j, wpatch[j]);
@@ -367,7 +371,7 @@ int main(int argc, char **argv)
     {   /* WT2 on the FM-1: one button per place; SEL is only a shift (a tap changes nothing) */
         static const struct { int b; const char *t, *t2; } W[] = {
             {B_SEL, "SAVE", "SAVE"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "F1 SETUP"}, {B_LFO, "LFO 1", "MOD 1"},
-            {B_ENV, "AMP ENV", "AMP ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
+            {B_ENV, "AMP ENV", "ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
             {B_GLO, "PERFORM", "VOICE"} };
         for (p = 0; p < 9; p++) {
             wui.page = (int8_t)page_named("SAVE");
@@ -501,7 +505,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 69, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY */
+            CHECK(NPAGE == 68, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -541,13 +545,13 @@ int main(int argc, char **argv)
             CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 2), "F2") && !strcmp(wui_enum(P_SUB_FLT, 3), "F1 + F2") && !strcmp(wui_enum(VP_F2_F1OUT, 2), "OUT + F2"), "four-way routing labels");
             ui_p[VP_F2_TYPE] = 6; wui_value(b, VP_F2_CUTOFF, 0); CHECK(!strcmp(b, "A>E 0%"), "F2 vowel cutoff %s", b);
             ui_p[VP_F2_TYPE] = 1; wui_value(b, VP_F2_CUTOFF, 1000); CHECK(!strcmp(b, "100%"), "F2 normal cutoff %s", b);
-            CHECK(nav_count(nav_index(B_HOME)) == 9, "all filter and routing pages reachable from HOME");
+            CHECK(nav_count(nav_index(B_HOME)) == 5, "all filter and routing pages reachable from HOME (rc15: no SUB / NOISE)");
             wui_sync();
         }
-        {   /* reverb SPACE on REVERB 2, and the per-source filter switches on FLT ROUTE */
+        {   /* reverb SPACE (rc15: K2 of REVERB), and the per-source filter switches on FLT ROUTE */
             char b[16];
-            int rv = page_named("REVERB 2"), fr = page_named("FLT ROUTE");
-            CHECK(rv >= 0 && !strcmp(PAGES[rv].p[0], "RV_SPACE") && !strcmp(PAGES[rv].l[0], "SPACE"), "space dial");
+            int rv = page_named("REVERB 2"), fr = page_named("FLT ROUTE"), rv1 = page_named("REVERB");
+            CHECK(rv1 >= 0 && !strcmp(PAGES[rv1].p[1], "RV_SPACE") && !strcmp(PAGES[rv1].l[1], "SPACE"), "space dial");
             CHECK(!strcmp(wui_enum(P_RV_SPACE, 0), "CLASSIC") && !strcmp(wui_enum(P_RV_SPACE, 1), "BATHROOM") && !strcmp(wui_enum(P_RV_SPACE, 10), "CATHEDRAL"), "space names");
             CHECK(!strcmp(wui_enum(P_RV_SPACE, 127), "CLASSIC"), "out-of-range space reads CLASSIC");
             CHECK(fr >= 0 && PAGES[fr].btn == BT_FILT && !strcmp(PAGES[fr].p[2], "SUB_FLT"), "flt route page");
@@ -559,7 +563,7 @@ int main(int argc, char **argv)
             {   /* LOW CUT on REVERB 2, in Hz, flat at the old FDR7 word */
                 char b[16];
                 int rst;
-                CHECK(pid[rv][2] == P_RV_LCUT && !strcmp(PAGES[rv].l[2], "LOW CUT"), "low cut dial");
+                CHECK(pid[rv][2] == P_FX0 + FX_RV_HPF && !strcmp(PAGES[rv].l[2], "LO CUT") && pid[rv][3] < 0, "low cut dial (rc15: LO CUT is the send high-pass; RV_LCUT keeps its formatter, off the page)");
                 wui_value(b, P_RV_LCUT, WT_RV_LCUT_OFF); CHECK(!strcmp(b, "OFF"), "low cut off reads %s", b);
                 wui_value(b, P_RV_LCUT, WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN); CHECK(!strcmp(b, "1000Hz"), "low cut top reads %s", b);
                 ui_p[P_RV_LCUT] = (int16_t)(WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN); wui.page = (int8_t)rv; snap("w2_reverb_lowcut");
@@ -576,6 +580,116 @@ int main(int argc, char **argv)
                 CHECK(wui.toast_t && !strcmp(wui.toast, "EFFECTS") && !strcmp(wui.toast2, "RESET"), "reset toast %s %s", wui.toast, wui.toast2);
                 snap("w2_fx_reset_done");
                 wui.toast_t = 0;
+            }
+            {   /* rc15: cards #1050 #1051 #1052 #1056 #1058 */
+                char b[16];
+                int pg, k, ok, id, e, amp = page_named("AMP ENV");
+                int32_t xs[7], ys[7];
+                /* #1051: SUB and NOISE are on EDIT's ring and list, not on HOME's (FILTER) ring or list */
+                ok = 1;
+                for (pg = 0; pg < NPAGE; pg++) if (PAGES[pg].btn == B_HOME && (!strncmp(PAGES[pg].title, "SUB", 3) || !strncmp(PAGES[pg].title, "NOISE", 5))) ok = 0;
+                CHECK(ok, "rc15: a SUB / NOISE page is still on the FILTER button");
+                wui.page = (int8_t)page_named("FILTER"); for (k = 0; k < 8; k++) { press(B_HOME); if (!strncmp(PAGES[wui.page].title, "SUB", 3) || !strncmp(PAGES[wui.page].title, "NOISE", 5)) ok = 0; }
+                CHECK(ok, "rc15: FILTER's ring still reaches SUB / NOISE");
+                wui.page = (int8_t)page_named("B TUNE"); press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "SUB"), "rc15: EDIT after B TUNE is %s", PAGES[wui.page].title);
+                press(B_EDIT); press(B_EDIT); press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "NOISE 2"), "rc15: EDIT ring reaches %s", PAGES[wui.page].title);
+                CHECK(nav_count(nav_index(B_EDIT)) == 8 && !strcmp(NAV[nav_index(B_EDIT)].t[4], "SUB") && !strcmp(NAV[nav_index(B_EDIT)].t[7], "NOISE 2"), "rc15: EDIT's list has SUB .. NOISE 2");
+                CHECK(page_named("AMP ENV 2") < 0, "rc15: AMP ENV 2 is gone");
+                /* #1050: ALGORITHM = DELAY, SEL + ALGORITHM = HOLD on every envelope page; PRESETS still loads */
+                for (e = 0; e < 3; e++) {
+                    static const char *const EN[3] = {"AMP ENV", "ENV 2", "ENV 3"};
+                    int dl = P_ENV(e, E_DLY), hl = P_ENV(e, E_HLD), p0;
+                    pg = page_named(EN[e]);
+                    CHECK(pg >= 0 && PAGES[pg].kind == K_ENV && pid[pg][0] == P_ENV(e, E_ATK) && pid[pg][3] == P_ENV(e, E_REL), "rc15: %s is an envelope page", EN[e]);
+                    wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0; p0 = wui.patch; frame();
+                    turn(EN_ALGO, 1); CHECK(ui_p[dl] == 10 && wui.patch == p0 && wui.eseg == 1, "rc15: %s ALGORITHM delay %d (patch %d)", EN[e], ui_p[dl], wui.patch);
+                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s ALGORITHM back %d", EN[e], ui_p[dl]);
+                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s delay below 0 (%d)", EN[e], ui_p[dl]);
+                    sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1); sim_buttons = 0; frame();
+                    CHECK(ui_p[hl] == 20 && ui_p[dl] == 0 && wui.eseg == 3, "rc15: %s SEL + ALGORITHM hold %d", EN[e], ui_p[hl]);
+                    CHECK(wui.page == pg, "rc15: SEL + ALGORITHM changed the page");
+                    CHECK(synth.p[hl] == 20, "rc15: hold reached the synth (%d)", synth.p[hl]);
+                    turn(EN_PRESET, 1); CHECK(wui.patch != p0, "rc15: PRESETS on %s still loads", EN[e]); turn(EN_PRESET, -1);
+                    wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0;
+                }
+                wui.page = (int8_t)amp; turn(EN_K2, 1); CHECK(wui.eseg == 4 && wui.eseg_t, "rc15: K2 lights the D segment");
+                fm1_ms += 1600; frame(); CHECK(!wui.eseg, "rc15: the lit segment goes back after 1.5 s");
+                /* the graph: inside x 8..231, y 45..128 (2 px curve) at all 0, all max, and mixed */
+                for (k = 0; k < 3; k++) {
+                    int f;
+                    for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(0, f)] = (int16_t)(k == 0 ? 0 : k == 1 ? 1000 : (f * 170) % 1000);
+                    env_shape(0, xs, ys);
+                    ok = xs[0] == 8 && xs[6] <= 231 && xs[6] >= xs[0];
+                    for (f = 0; f < 7; f++) ok &= ys[f] >= 46 && ys[f] <= 128 && (f == 0 || xs[f] >= xs[f - 1]);
+                    CHECK(ok, "rc15: envelope graph case %d out of its box (end x %d)", k, xs[6]);
+                    if (k == 1) CHECK(xs[6] == 231 || xs[6] == 230, "rc15: a full graph fills to x 231 (%d)", xs[6]);
+                    if (k == 0) CHECK(xs[5] - xs[4] == 32 && xs[6] == 8 + 32, "rc15: all-zero graph is the SUS plateau only (%d)", xs[6]);
+                }
+                ui_p[P_ENV(0, E_DLY)] = 0; ui_p[P_ENV(0, E_ATK)] = 500; ui_p[P_ENV(0, E_HLD)] = 0; ui_p[P_ENV(0, E_DEC)] = 500; ui_p[P_ENV(0, E_SUS)] = 1000; ui_p[P_ENV(0, E_REL)] = 300;
+                env_shape(0, xs, ys);
+                CHECK(xs[2] - xs[1] == 32 && xs[4] - xs[3] == 32 && xs[6] - xs[5] == 19, "rc15: fixed scale, 64 px a full knob (%d %d %d)", xs[2] - xs[1], xs[4] - xs[3], xs[6] - xs[5]);
+                ui_p[P_ENV(0, E_ATK)] = 1; env_shape(0, xs, ys); CHECK(xs[2] - xs[1] == 2, "rc15: a non-zero time is 2 px at least");
+                ui_p[P_ENV(0, E_ATK)] = 0;
+                CHECK(m_cap_mid2() > 0 && m_cap_mid2() < 2 * (int)FONT_M.h, "rc15: FONT_M cap middle %d", m_cap_mid2());
+                /* #1052: the pill, on every effect page, by direction */
+                {   static const char *const FP[] = {"SYNTH FX", "SYNTH FX 2", "CHORUS", "COMPRESS", "DELAY", "DELAY 2", "TAPE", "REVERB", "REVERB 2", "EQ", "EQ 2"};
+                    for (k = 0; k < (int)(sizeof FP / sizeof FP[0]); k++) {
+                        int p0;
+                        pg = page_named(FP[k]); id = fx_flag_id(pg);
+                        CHECK(pg >= 0 && id >= 0, "rc15: %s has no pill", FP[k]);
+                        if (pg < 0 || id < 0) continue;
+                        wui.page = (int8_t)pg; p0 = wui.patch;
+                        ui_p[id] = id == P_EQ_ON ? 1 : id == P_SYN_DIST ? 3 : 70; frame();
+                        turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && wui.patch == p0, "rc15: %s clockwise stays ON", FP[k]);
+                        turn(EN_ALGO, -1); CHECK(!fx_flag_on(id) && (id == P_EQ_ON ? ui_p[id] == 0 : ui_p[id] < 0), "rc15: %s OFF (%d)", FP[k], ui_p[id]);
+                        CHECK(synth.p[id] == ui_p[id], "rc15: %s OFF reached the synth (%d)", FP[k], synth.p[id]);
+                        turn(EN_ALGO, -1); CHECK(!fx_flag_on(id), "rc15: %s counter-clockwise twice is still OFF", FP[k]);
+                        turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && (id == P_EQ_ON || ui_p[id] == (id == P_SYN_DIST ? 3 : 70)), "rc15: %s ON keeps the amount (%d)", FP[k], ui_p[id]);
+                        CHECK(wui.patch == p0, "rc15: ALGORITHM on %s loaded a preset", FP[k]);
+                    }
+                    CHECK(fx_flag_id(page_named("FX RESET")) < 0 && fx_flag_id(page_named("FILTER")) < 0 && fx_flag_id(amp) < 0, "rc15: a pill on a page without an effect");
+                    CHECK(fx_flag_id(page_named("DELAY")) == fx_flag_id(page_named("DELAY 2")) && fx_flag_id(page_named("REVERB")) == fx_flag_id(page_named("REVERB 2")), "rc15: one flag per effect");
+                    /* a knob turned while OFF changes the amount and stays OFF */
+                    wui.page = (int8_t)page_named("REVERB"); ui_p[P_FX_RVSEND] = -40; frame();
+                    turn(EN_K1, 1); CHECK(ui_p[P_FX_RVSEND] < 0 && ui_p[P_FX_RVSEND] != -40, "rc15: SYNTH SEND while OFF %d", ui_p[P_FX_RVSEND]);
+                    wui_value(b, P_FX_RVSEND, 40); CHECK(strcmp(b, "BYPASSED"), "rc15: knob text");
+                    CHECK(strcmp(wui_enum(P_FX_RVSEND, -40) ? wui_enum(P_FX_RVSEND, -40) : "", "BYPASSED"), "rc15: the pill's own knob does not read BYPASSED");
+                    /* ON from nothing kept: a usable amount */
+                    wui.page = (int8_t)page_named("CHORUS"); ui_p[P_CH_MIX] = 0; frame(); turn(EN_ALGO, 1); CHECK(ui_p[P_CH_MIX] == 500, "rc15: chorus ON from 0 %d", ui_p[P_CH_MIX]);
+                    wui.page = (int8_t)page_named("SYNTH FX"); ui_p[P_SYN_DIST] = 0; frame(); CHECK(!fx_flag_on(P_SYN_DIST), "rc15: DISTORT Off reads OFF");
+                    turn(EN_ALGO, 1); CHECK(ui_p[P_SYN_DIST] == 1, "rc15: SYNTH FX ON from Off is %d", ui_p[P_SYN_DIST]);
+                    ui_p[P_SYN_DIST] = 0; ui_p[P_CH_MIX] = 0; ui_p[P_FX_RVSEND] = 0;
+                    CHECK(pid[page_named("EQ")][3] < 0, "rc15: EQ K4 is free");
+                }
+                /* #1056 / #1058: the pages and their readouts */
+                pg = page_named("DELAY 2");
+                CHECK(pid[pg][0] == P_FX0 + FX_DL_HPF && pid[pg][1] == P_FX0 + FX_DL_TONE && pid[pg][2] == P_FX0 + FX_DL_LEVEL && pid[pg][3] == P_FX0 + FX_DL_TYPE, "rc15: DELAY 2 dials");
+                CHECK(!strcmp(PAGES[pg].l[0], "LO CUT") && !strcmp(PAGES[pg].l[1], "HI CUT"), "rc15: DELAY 2 labels");
+                wui_value(b, P_FX0 + FX_DL_HPF, 62); CHECK(!strcmp(b, "149Hz") || !strcmp(b, "150Hz") || !strcmp(b, "151Hz"), "rc15: LO CUT default %s", b);
+                wui_value(b, P_FX0 + FX_DL_HPF, 0); CHECK(!strcmp(b, "30Hz"), "rc15: LO CUT bottom %s", b);
+                wui_value(b, P_FX0 + FX_DL_HPF, 127); CHECK(!strcmp(b, "800Hz"), "rc15: LO CUT top %s", b);
+                ui_p[P_FX0 + FX_DL_TYPE] = 0;
+                wui_value(b, P_FX0 + FX_DL_TONE, 0); CHECK(!strcmp(b, "434Hz"), "rc15: HI CUT bottom %s", b);
+                wui_value(b, P_FX0 + FX_DL_TONE, 127); CHECK(!strcmp(b, "7.6k"), "rc15: HI CUT top %s", b);
+                pg = page_named("REVERB");
+                CHECK(pid[pg][0] == P_FX_RVSEND && pid[pg][1] == P_RV_SPACE && pid[pg][2] == P_FX0 + FX_RV_DECAY && pid[pg][3] == P_FX0 + FX_RV_LEVEL, "rc15: REVERB dials");
+                pg = page_named("REVERB 2");
+                CHECK(pid[pg][0] == P_RV_PRE && pid[pg][1] == P_FX0 + FX_RV_TONE && pid[pg][2] == P_FX0 + FX_RV_HPF && pid[pg][3] < 0, "rc15: REVERB 2 dials");
+                CHECK(!strcmp(PAGES[pg].l[0], "PRE-DELAY") && !strcmp(PAGES[pg].l[1], "TONE") && !strcmp(PAGES[pg].l[2], "LO CUT"), "rc15: REVERB 2 labels");
+                wui_value(b, P_RV_PRE, WT_RV_PRE0); CHECK(!strcmp(b, "0ms"), "rc15: PRE-DELAY 0 %s", b);
+                wui_value(b, P_RV_PRE, WT_RV_PRE0 + 200); CHECK(!strcmp(b, "200ms"), "rc15: PRE-DELAY top %s", b);
+                wui.page = (int8_t)pg; ui_p[P_RV_PRE] = WT_RV_PRE0; frame(); turn(EN_K1, 1); CHECK(ui_p[P_RV_PRE] == WT_RV_PRE0 + 2, "rc15: PRE-DELAY knob %d", ui_p[P_RV_PRE]);
+                turn(EN_K1, -1); turn(EN_K1, -1); CHECK(ui_p[P_RV_PRE] == WT_RV_PRE0, "rc15: PRE-DELAY bottom %d", ui_p[P_RV_PRE]);
+                /* old patches and the setup: the drum channel's byte is no pre-delay */
+                {   wt_synth_t *t = malloc(sizeof *t);
+                    wt_synth_init(t);
+                    CHECK(t->p[P_RV_PRE] == WT_RV_PRE0 && !t->fx.pl_on, "rc15: default pre-delay %d", t->p[P_RV_PRE]);
+                    for (k = 0; k <= 16; k++) { wt_synth_set_param(t, P_RV_PRE, k); CHECK(t->p[P_RV_PRE] == WT_RV_PRE0 && !t->fx.pl_on, "rc15: old drum channel %d gave pre-delay %d", k, t->p[P_RV_PRE] - WT_RV_PRE0); }
+                    wt_synth_set_param(t, P_RV_PRE, WT_RV_PRE0 + 50); CHECK(t->fx.pl_on && t->p[P_RV_PRE] == WT_RV_PRE0 + 50, "rc15: pre-delay 50 ms on");
+                    free(t);
+                }
+                CHECK(wt_param_find("RV_PRE") == P_RV_PRE && wt_param_find("MIDI_DRCH") < 0, "rc15: the slot's WT-2 name");
+                ui_p[P_RV_PRE] = WT_RV_PRE0;
             }
             {   /* rc13 (card 972): PRESETS cycles presets on every page, the sequencer's included; it never changes a wavetable */
                 int ta, tb, p0, pg, m;
@@ -1145,10 +1259,11 @@ int main(int argc, char **argv)
         press(B_ENV); CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "held step + ENV left STEPS (%s)", PAGES[wui.page].title);
         sim_keys = 0; frame(); wui.held = -1;
     }
-    {   /* rc10: a held page button wins over the sequencer's keys: HOME + white 3..6 reach SUB, SUB 2, NOISE, NOISE 2 from STEP EDIT */
-        static const char *const SN[4] = {"SUB", "SUB 2", "NOISE", "NOISE 2"};
+    {   /* rc10: a held page button wins over the sequencer's keys. rc15 (card #1051): HOME + white 3..5 reach FILTER 2, F2 SETUP,
+         * FLT ROUTE from STEP EDIT (SUB and NOISE left the FILTER list) */
+        static const char *const SN[3] = {"FILTER 2", "F2 SETUP", "FLT ROUTE"};
         int s4;
-        for (s4 = 0; s4 < 4; s4++) {
+        for (s4 = 0; s4 < 3; s4++) {
             wt_step_t was = cur_pat()->step[0];
             wui.rec = 0; wui.popup = 0; wui.navbtn = -1; sim_keys = 0; sim_buttons = 0;
             wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; frame(); press(B_EDIT);

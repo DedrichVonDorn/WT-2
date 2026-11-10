@@ -142,7 +142,12 @@ static void params_init(void)
 #else
         pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
 #endif
-        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
+#if WT_NODRUMS
+        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_RV_PRE, "RV_PRE", WT_RV_PRE0, WT_RV_PRE0 + WT_RV_PRE_MAX, WT_RV_PRE0);   /* rc15: the MIDI_DRCH slot */
+#else
+        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10);
+#endif
+        pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
         pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
         pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
         pd(P_LFO1_KEY, "LFO1_KEY", 0, 2, 0); pd(P_LFO2_KEY, "LFO2_KEY", 0, 2, 0);
@@ -500,6 +505,7 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
 #if WT_NODRUMS
     else if (id == P_RV_SPACE) fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
     else if (id == P_RV_LCUT) fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
+    else if (id == P_RV_PRE) fxbus_set_predelay(&s->fx, s->p[P_RV_PRE] - WT_RV_PRE0);
 #endif
 }
 
@@ -512,6 +518,7 @@ static void fx_reset(wt_synth_t *s)
 #if WT_NODRUMS
     fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
     fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
+    fxbus_set_predelay(&s->fx, s->p[P_RV_PRE] - WT_RV_PRE0);
 #endif
 }
 
@@ -587,6 +594,9 @@ static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *d
     if (!rr) rsv = 0;                    /* a bypassed send: nothing new goes in, the tail rings out */
     if (!dr2) dsv = 0;
     on = P[P_FX0 + FX_DIST] > 0 || P[P_FX0 + FX_COMP] > 0 || rsv || dsv || drev || fxbus_busy(&s->fx);
+#if WT_NODRUMS
+    if (s->fx.pl_on && s->fx.pl_quiet <= 2 * FX_PL_LEN + 8) on = 1;   /* rc15: the pre-delay still holds sound for the reverb */
+#endif
     if (!on && s->fx.rv_quiet >= FX_RV_QUIET_LEN && s->fx.dl_quiet >= s->fx.dlen) { s->fx_ran = 0; return; }
     rs = (float)rsv * (1.0f / 127.0f);
     ds = (float)dsv * (1.0f / 127.0f);
@@ -758,6 +768,8 @@ void wt_synth_set_param(wt_synth_t *s, int id, int value)
     if (id == P_RV_SPACE && (value < 0 || value >= FX_RV_NSPACES)) value = 0;   /* a patch from before the spaces held DR_RVSEND (127): CLASSIC */
     if (id == P_RV_LCUT && (value < WT_RV_LCUT_OFF || value > WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN))
         value = WT_RV_LCUT_OFF;   /* an old fader assignment outside the knob is still flat */
+    if (id == P_RV_PRE && (value < WT_RV_PRE0 || value > WT_RV_PRE0 + WT_RV_PRE_MAX))
+        value = WT_RV_PRE0;       /* rc15: an old patch's drum channel (0..16) is no pre-delay */
 #endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
     fx_push(s, id);

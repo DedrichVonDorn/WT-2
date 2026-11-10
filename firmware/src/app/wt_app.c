@@ -26,7 +26,7 @@ static wt_sample_t wsmp[3];
 
 /* parameters a patch change leaves alone: the setup and the song-level settings */
 #if WT_NODRUMS
-static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};   /* DR_MUTE's slot is DIST_THR: a patch's own */
+static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_MIDI_CH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};   /* DR_MUTE's slot is DIST_THR, MIDI_DRCH's is RV_PRE (rc15): a patch's own */
 #else
 static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
 #endif

@@ -145,6 +145,12 @@ enum {
     P_COUNT
 };
 #if WT_NODRUMS
+/* WT-2 rc15 (card #1058): the reverb's PRE-DELAY rides in the drums' MIDI channel slot (WT-2 has no drum channel: wt_midi_in
+ * sends every channel to the synth). Stored as ms + WT_RV_PRE0 (17), so every patch made before it, which holds a channel
+ * 0..16 there (10 by default), loads as 0 ms: the reverb exactly as before. 17..217 = 0..200 ms. Still 206 parameters. */
+#define P_RV_PRE P_MIDI_DRCH
+#define WT_RV_PRE0 17
+#define WT_RV_PRE_MAX 200
 #define P_RV_SPACE P_DR_RVSEND   /* WT-2: the reverb space rides in the drums' unused reverb send slot; still 206 parameters */
 #endif
 _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");

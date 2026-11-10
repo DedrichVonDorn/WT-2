@@ -42,6 +42,8 @@
 #define BT_MOD  B_LFO                      /* reached by a fast double tap on LFO */
 #define BT_PERF B_GLO
 #define BT_ARP  B_ARP
+#define BT_SRC  B_EDIT                     /* rc15 (card #1051): SUB and NOISE belong to EDIT's ring only, not to the FILTER button's */
+#define K_ENVP  K_ENV                      /* rc15 (card #1050): one page per envelope, its shape drawn */
 #else
 #define BT_OSCA B_EDIT
 #define BT_OSCB B_EDIT
@@ -49,6 +51,8 @@
 #define BT_MOD  B_LFO
 #define BT_PERF B_HOME
 #define BT_ARP  B_ARP
+#define BT_SRC  B_EDIT
+#define K_ENVP  K_DIALS
 #endif
 #if WT_NODRUMS
 #define WT_DTRACKS 11              /* only so the virtual-parameter ranges below stay the same numbers; no drum state is kept */
@@ -56,7 +60,7 @@
 #define WT_DSTEPS 64
 #endif
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT, K_BATT };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT, K_BATT, K_ENV };
 static const wpage_t PAGES[] = {
     {"PERFORM", BT_PERF, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
 #if !WT_NODRUMS
@@ -90,14 +94,20 @@ static const wpage_t PAGES[] = {
     {"B WARP", BT_OSCB, K_OSC_B, {"B_WARPMODE", "B_WARP", "B_FM", "B_PD"}, {"WARP", "AMOUNT", "FM FROM A", "PD FROM A"}},
     {"B TABLE", BT_OSCB, K_OSC_B, {"B_TABLE", "B_TABLE2", "B_MORPH", "B_DETUNE"}, {"TABLE", "MORPH TO", "MORPH", "DETUNE"}},
     {"B TUNE", BT_OSCB, K_OSC_B, {"B_OCT", "B_SEMI", "B_FINE", "B_PAN"}, {"OCTAVE", "SEMITONE", "FINE", "PAN"}},
-    {"SUB", BT_FILT, K_DIALS, {"SUB_ON", "SUB_WAVE", "SUB_PW", "SUB_LEVEL"}, {"ON", "WAVE", "PULSE W", "LEVEL"}},
-    {"SUB 2", BT_FILT, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
-    {"NOISE", BT_FILT, K_DIALS, {"NOI_ON", "NOI_TYPE", "NOI_LEVEL", "NOI_STEREO"}, {"ON", "COLOUR", "LEVEL", "STEREO"}},
-    {"NOISE 2", BT_FILT, K_DIALS, {"NOI_FILTER", "NOI_PAN", "NOI_SMP", "NOI_SMP_LEVEL"}, {"FILTER", "PAN", "SAMPLE", "SMP LEVEL"}},
+    {"SUB", BT_SRC, K_DIALS, {"SUB_ON", "SUB_WAVE", "SUB_PW", "SUB_LEVEL"}, {"ON", "WAVE", "PULSE W", "LEVEL"}},
+    {"SUB 2", BT_SRC, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
+    {"NOISE", BT_SRC, K_DIALS, {"NOI_ON", "NOI_TYPE", "NOI_LEVEL", "NOI_STEREO"}, {"ON", "COLOUR", "LEVEL", "STEREO"}},
+    {"NOISE 2", BT_SRC, K_DIALS, {"NOI_FILTER", "NOI_PAN", "NOI_SMP", "NOI_SMP_LEVEL"}, {"FILTER", "PAN", "SAMPLE", "SMP LEVEL"}},
+#if WT_W2   /* rc15 (card #1050, UI Designer's spec): A D S R on the knobs, DELAY on ALGORITHM, HOLD on SEL + ALGORITHM; AMP ENV 2 is gone */
+    {"AMP ENV", B_ENV, K_ENVP, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"A", "D", "S", "R"}},
+    {"ENV 2", B_ENV, K_ENVP, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"A", "D", "S", "R"}},
+    {"ENV 3", B_ENV, K_ENVP, {"ENV3_ATK", "ENV3_DEC", "ENV3_SUS", "ENV3_REL"}, {"A", "D", "S", "R"}},
+#else
     {"AMP ENV", B_ENV, K_DIALS, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"AMP ENV 2", B_ENV, K_DIALS, {"AMP_DLY", "AMP_HLD", 0, 0}, {"DELAY", "HOLD", 0, 0}},
     {"ENV 2", B_ENV, K_DIALS, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"ENV 3", B_ENV, K_DIALS, {"ENV3_ATK", "ENV3_DEC", "ENV3_SUS", "ENV3_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
+#endif
     {"ENV 2 GOES TO", B_ENV, K_DIALS, {"VP_MD2", "VP_MA2", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
     {"ENV 3 GOES TO", B_ENV, K_DIALS, {"VP_MD3", "VP_MA3", 0, 0}, {"GOES TO", "AMOUNT", 0, 0}},
     {"LFO 1", B_LFO, K_DIALS, {"LFO1_SHAPE", "LFO1_RATE", "LFO1_SYNC", "LFO1_KEY"}, {"SHAPE", "RATE", "SYNC TO TEMPO", "RESTART"}},
@@ -146,15 +156,28 @@ static const wpage_t PAGES[] = {
 #endif
 #endif
     {"DELAY", B_FX, K_DIALS, {"DL_SEND", "DL_TIME", "DL_FDBK", "BPM"}, {"SYNTH SEND", "TIME", "FEEDBACK", "TEMPO"}},
+#if WT_W2   /* rc15 (card #1056): LO CUT is the send's high-pass (was HI-PASS), HI CUT the loop's low-pass (was TONE): the same filters, renamed */
+    {"DELAY 2", B_FX, K_DIALS, {"DL_HPF", "DL_TONE", "DL_LEVEL", "DL_TYPE"}, {"LO CUT", "HI CUT", "RETURN", "TYPE"}},
+#else
     {"DELAY 2", B_FX, K_DIALS, {"DL_TONE", "DL_LEVEL", "DL_HPF", "DL_TYPE"}, {"TONE", "RETURN", "HI-PASS", "TYPE"}},
+#endif
     {"TAPE", B_FX, K_DIALS, {"DL_WEAR", "DL_PING", 0, 0}, {"WEAR", "PING-PONG", 0, 0}},
+#if WT_W2   /* rc15 (card #1058): SPACE on K2 of the first page; PRE-DELAY new; LO CUT is the send's high-pass; no reverb low-pass, so K4 is empty */
+    {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_SPACE", "RV_DECAY", "RV_LEVEL"}, {"SYNTH SEND", "SPACE", "DECAY", "RETURN"}},
+    {"REVERB 2", B_FX, K_DIALS, {"RV_PRE", "RV_TONE", "RV_HPF", 0}, {"PRE-DELAY", "TONE", "LO CUT", 0}},
+#else
     {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_DECAY", "RV_TONE", "RV_LEVEL"}, {"SYNTH SEND", "DECAY", "TONE", "RETURN"}},
 #if WT_NODRUMS
     {"REVERB 2", B_FX, K_DIALS, {"RV_SPACE", "RV_HPF", "RV_LCUT", 0}, {"SPACE", "HI-PASS", "LOW CUT", 0}},
 #else
     {"REVERB 2", B_FX, K_DIALS, {"RV_HPF", 0, 0, 0}, {"HI-PASS", 0, 0, 0}},
 #endif
+#endif
+#if WT_W2   /* rc15 (card #1052): the header's ON / OFF pill (ALGORITHM) is EQ ON now; K4 is free */
+    {"EQ", B_FX, K_DIALS, {"EQ_LOW", "EQ_MID", "EQ_HIGH", 0}, {"LOW", "MID", "HIGH", 0}},
+#else
     {"EQ", B_FX, K_DIALS, {"EQ_LOW", "EQ_MID", "EQ_HIGH", "EQ_ON"}, {"LOW", "MID", "HIGH", "EQ"}},
+#endif
     {"EQ 2", B_FX, K_DIALS, {"EQ_LOWF", "EQ_MIDF", "EQ_Q", "EQ_HIGHF"}, {"LOW FREQ", "MID FREQ", "MID Q", "HIGH FREQ"}},
 #if WT_NODRUMS
     {"FX RESET", B_FX, K_DIALS, {"VP_FXRST", 0, 0, 0}, {"RESET", 0, 0, 0}},
@@ -296,6 +319,9 @@ static struct {
     uint8_t batt_thr;                                       /* rc13 (card 970): LOW ALERT, % (0 = OFF, 5..30 step 5, default 10); in the setup object */
     uint8_t batt_dot; int8_t batt_back;                     /* the low-battery dot is showing; the page HOME returns to from BATTERY */
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
+#if WT_W2
+    uint8_t eseg; uint32_t eseg_t;              /* rc15 envelope pages: the segment the last knob touched (1 DLY, 2 A, 3 HLD, 4 D, 5 SUS, 6 R), white for 1.5 s */
+#endif
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
     uint8_t recst[NKEYS];                       /* REC live: the step a key wrote (+1), and when */
@@ -359,9 +385,44 @@ static const char *const E_ARATE[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1
 static const char *const E_RATE[4] = {"1/16", "1/16T", "1/32", "1/8T"};
 static const char *const E_DIR[4] = {"FORWARD", "REVERSE", "PING-PONG", "RANDOM"};
 
+#if WT_W2
+/* rc15 (card #1052, UI Designer's spec): every effect page has an ON / OFF pill in its header, worked by ALGORITHM (clockwise ON,
+ * counter-clockwise OFF). It is the effect's existing bypass (a negative amount keeps the amount; the engine fades over 10 ms), so
+ * the web editor's switches and the pill are one flag. Pages of one effect share it. -1: the page has no pill. */
+static int teq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return !*a && !*b; }
+static int fx_flag_id(int pg)
+{
+    const char *t;
+    if (pg < 0 || pg >= NPAGE || PAGES[pg].btn != B_FX) return -1;
+    t = PAGES[pg].title;
+    if (teq(t, "SYNTH FX") || teq(t, "SYNTH FX 2")) return P_SYN_DIST;
+    if (teq(t, "CHORUS")) return P_CH_MIX;
+    if (teq(t, "COMPRESS")) return P_FX0 + FX_COMP;
+    if (teq(t, "DELAY") || teq(t, "DELAY 2") || teq(t, "TAPE")) return P_FX_DLSEND;
+    if (teq(t, "REVERB") || teq(t, "REVERB 2")) return P_FX_RVSEND;
+    if (teq(t, "EQ") || teq(t, "EQ 2")) return P_EQ_ON;
+    return -1;
+}
+static int fx_flag_on(int id) { return id == P_EQ_ON ? ui_p[id] != 0 : ui_p[id] > 0; }   /* a type Off / an amount at 0 shows OFF too */
+static void fx_flag_set(int id, int on)
+{
+    int v = ui_p[id], nv;
+    if (id == P_EQ_ON) nv = on ? 1 : 0;
+    else if (on) nv = v < 0 ? -v : v ? v : id == P_SYN_DIST ? 1 : id == P_CH_MIX ? 500 : 64;   /* ON from nothing kept: Diode, a 50 % mix, a half amount */
+    else nv = v > 0 ? -v : v;
+    if (nv == v) return;
+    ui_p[id] = (int16_t)nv;
+    wq_put(WC_PARAM, (uint8_t)id, (int16_t)nv);
+    wui.dirty = 1;
+}
+#endif
 static const char *wui_enum(int id, int v)      /* the parameter's value as text, or 0 for a number */
 {
-    if (v < 0 && id >= 0 && id < P_COUNT && wt_param_byp(id)) return "BYPASSED";
+    if (v < 0 && id >= 0 && id < P_COUNT && wt_param_byp(id)
+#if WT_W2
+        && id != fx_flag_id(wui.page)           /* rc15: the pill shows it; the knob keeps showing the amount */
+#endif
+        ) return "BYPASSED";
     if (id == VP_RATE) return E_RATE[v & 3];
     if (id == VP_DIR) return E_DIR[v & 3];
     if (id == VP_WHAT) return E_WHAT[v > 4 ? 4 : v];
@@ -449,6 +510,15 @@ static void fmt_pct(char *b, int v)
     b[n] = '%'; b[n + 1] = 0;
 }
 
+#if WT_W2
+static void fmt_hz(char *b, int hz)             /* rc15: 120Hz, 8.0k */
+{
+    int n;
+    if (hz < 1000) { fmt_int(b, hz); n = (int)str_len(b); b[n++] = 'H'; b[n++] = 'z'; b[n] = 0; return; }
+    hz = (hz + 50) / 100;
+    fmt_int(b, hz / 10); n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + hz % 10); b[n++] = 'k'; b[n] = 0;
+}
+#endif
 static void wui_value(char *b, int id, int v)   /* the value as the screen shows it (b: 16 bytes) */
 {
     if (id == P_DR_ACCENT || id == P_DR_SOFT) {  /* an accent: a velocity it sets (FIX 100) or adds (+50 / -50) */
@@ -459,6 +529,11 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     }
     const char *s = wui_enum(id, v);
     if (s) { str_cpy(b, s, 15); return; }
+#if WT_W2
+    if (id == P_RV_PRE) { int n; fmt_int(b, v - WT_RV_PRE0); n = (int)str_len(b); b[n++] = 'm'; b[n++] = 's'; b[n] = 0; return; }   /* rc15: 20ms */
+    if (id == P_FX0 + FX_DL_HPF || id == P_FX0 + FX_RV_HPF) { fmt_hz(b, fxbus_hpf_hz(v)); return; }                              /* rc15 LO CUT */
+    if (id == P_FX0 + FX_DL_TONE) { fmt_hz(b, fxbus_dl_tone_hz(v, ui_p[P_FX0 + FX_DL_TYPE] == 1, ui_p[P_FX0 + FX_DL_WEAR])); return; }   /* rc15 HI CUT */
+#endif
 #if WT_LFOSHAPES
     if (id == P_CH_MIX || id == P_CH_DEPTH) { fmt_pct(b, v / 10); return; }
     if (id == P_CH_RATE) { int hz10 = 1 + v * 39 / 1000; fmt_int(b, hz10 / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + hz10 % 10); b[n++] = 'H'; b[n++] = 'z'; b[n] = 0; } return; }
@@ -951,7 +1026,8 @@ static int lfs_load(void)
 static void setup_take(const uint8_t *q, const uint8_t *end)
 {
     int i;
-    for (i = 0; i < NSETUP && q < end; i++, q++) wt_synth_set_param(&synth, SETUP_ID[i], *q);
+    for (i = 0; i < NSETUP && q < end; i++, q++)
+        if (SETUP_ID[i] != P_RV_PRE) wt_synth_set_param(&synth, SETUP_ID[i], *q);   /* rc15: that byte (the drum channel) is the patch's PRE-DELAY now */
 }
 static int drums_save(void)                     /* the name is historical: this stores the setup, not drums */
 {
@@ -959,7 +1035,7 @@ static int drums_save(void)                     /* the name is historical: this 
     uint8_t *q = sbuf + sizeof *h;
     int i;
     h->magic = WTS_MAGIC; h->nparams = (uint16_t)NSETUP; h->n = 0;
-    for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];
+    for (i = 0; i < NSETUP; i++) *q++ = SETUP_ID[i] == P_RV_PRE ? 10u : (uint8_t)ui_p[SETUP_ID[i]];   /* rc15: the drum channel's place keeps its old default */
     *q++ = 'M'; *q++ = 'T'; *q++ = 'R'; *q++ = '1';
     *q++ = wui.metro_on; *q++ = wui.metro_volume; *q++ = wui.metro_countin;
     *q++ = 'B'; *q++ = 'A'; *q++ = 'T'; *q++ = '1';    /* rc13: the low-battery threshold (older firmware reads MTR1 by place and the shapes from the end: it skips this) */
@@ -1326,7 +1402,7 @@ static int fx_effect_param(int id)
 #endif
     if (id >= P_EQ_ON && id <= P_EQ_HIGHF) return 1;
     if (id == P_CLIP_TYPE || id == P_CLIP_DRIVE || id == P_CLIP_THR || id == P_CLIP_MIX || id == P_CLIP_OUT) return 1;
-    if (id == P_RV_SPACE || id == P_RV_LCUT) return 1;
+    if (id == P_RV_SPACE || id == P_RV_LCUT || id == P_RV_PRE) return 1;
     return 0;
 }
 static void fx_reset_init(void)
@@ -1560,6 +1636,9 @@ static void wui_knob(int k, int32_t d)
     if (wui.sel_down) wui.sel_used = 1;         /* SEL is shift: a knob turn is not a tap, so releasing it must not also change page */
 #endif
     if (id < 0) return;
+#if WT_W2
+    if (PAGES[wui.page].kind == K_ENV) { static const uint8_t SEG[4] = {2, 4, 5, 6}; wui.eseg = SEG[k & 3]; wui.eseg_t = fm1_ms ? fm1_ms : 1; }   /* rc15: A D S R lit */
+#endif
     if (id == VP_LDBL || id == VP_LHALF || id == VP_RGO) {      /* the pattern edit dials act on every turn (clockwise; HALVE: either way, picking the half to keep) */
         if (id == VP_LHALF) wui_vset(id, d > 0 ? 1 : -1); else if (d > 0) wui_vset(id, 1);
         wui.dirty = 1;
@@ -1573,6 +1652,11 @@ static void wui_knob(int k, int32_t d)
     if (d > 1 || d < -1) d *= 2;
     v = ui_p[id] + (int)d * step;
     if (id < P_COUNT && ui_p[id] < 0 && wt_param_byp(id)) v = -ui_p[id] + (int)d * step;   /* a bypassed effect: turning it switches it back on from its kept amount */
+#if WT_W2
+    {   int keep_off = id < P_COUNT && ui_p[id] < 0 && id == fx_flag_id(wui.page);           /* rc15: unless the page's pill is the switch: the amount changes, OFF stays */
+        if (keep_off) { v = v < 1 ? 1 : v > pmax(id) ? pmax(id) : v; v = -v; if (v == ui_p[id]) return; ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); wui.dirty = 1; return; }
+    }
+#endif
     if (v < pmin(id)) v = pmin(id);
     if (v > pmax(id)) v = pmax(id);
     if (id == P_OSC(0, O_WTPOS) || id == P_OSC(1, O_WTPOS)) {   /* WT POS stops on each stored frame (a clean saw, square ...) when the knob passes it */
@@ -1596,8 +1680,8 @@ static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
 static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = {
 #if WT_W2
     {B_SEL, "OSC", {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", 0}},
-    {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", 0, 0, 0, 0}},
-    {B_HOME, "FILTER", {"FILTER", "F1 SETUP", "SUB", "SUB 2", "NOISE", "NOISE 2", "FILTER 2", "F2 SETUP", "FLT ROUTE"}},
+    {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2", 0}},     /* rc15: SUB and NOISE with the sources */
+    {B_HOME, "FILTER", {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE", 0, 0, 0, 0}},              /* rc15 (card #1051): no SUB / NOISE */
     {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
 #else
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
@@ -2724,6 +2808,15 @@ static void wui_input(void)
 #endif
 #if WT_W2
         if (wui.sel_down) wui.sel_used = 1;
+        if (PAGES[wui.page].kind == K_ENV && pid[wui.page][0] >= 0) {     /* rc15 (card #1050): ALGORITHM is DELAY, SEL + ALGORITHM HOLD (PRESETS still loads presets) */
+            int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, id = P_ENV(n, wui.sel_down ? E_HLD : E_DLY);
+            int v = ui_p[id] + (int)(d > 1 || d < -1 ? d * 2 : d) * 10;          /* the knobs' step: 1 % a detent, 2 % fast */
+            v = v < 0 ? 0 : v > 1000 ? 1000 : v;
+            if (v != ui_p[id]) { ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); }
+            wui.eseg = wui.sel_down ? 3 : 1; wui.eseg_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
+        } else if (fx_flag_id(wui.page) >= 0)                              /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker) */
+            fx_flag_set(fx_flag_id(wui.page), d > 0);
+        else
 #endif
         wui_step_patch(d > 0 ? 1 : -1);
     }
@@ -2756,6 +2849,9 @@ static void wui_input(void)
         wui.dirty = 1;
     }
     if (wui.toast_t && fm1_ms - wui.toast_t > 1500u) { wui.toast_t = 0; wui.dirty = 1; }
+#if WT_W2
+    if (wui.eseg_t && fm1_ms - wui.eseg_t > 1500u) { wui.eseg_t = 0; wui.eseg = 0; wui.dirty = 1; }   /* rc15: the lit envelope segment goes back to green */
+#endif
     if (wui.armed && fm1_ms - wui.armed_t > 5000u) { wui.armed = 0; wui.dirty = 1; }
     if (wui.msg && fm1_ms - wui.msg_t > 3000u) { wui.msg = 0; wui.dirty = 1; }
     if (wui.clear_msg && fm1_ms - wui.clear_t > 700u) { wui.clear_msg = 0; wui.dirty = 1; }
@@ -2857,10 +2953,18 @@ static void arc(int32_t cx, int32_t cy, int32_t r, int32_t d0, int32_t d1, int32
 static int32_t frac_deg(int32_t f) { return -135 + (f < 0 ? 0 : f > 1000 ? 1000 : f) * 270 / 1000; }     /* per mille -> degrees */
 
 /* one dial of the page: id, its label, the cell's centre */
+#if WT_W2
+static int dial_xs;                             /* rc15 envelope pages: the value and the label in XS, the label white with its top at cy + 19 */
+#else
+#define dial_xs 0
+#endif
 static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t r)
 {
     char b[16] = {0};
     int32_t span = pmax(id) - pmin(id), mn = pmin(id), v = ui_p[id], f, f0, lo = -1, hi = -1, now = -1;
+#if WT_W2
+    if (v < 0 && id == fx_flag_id(wui.page)) v = -v;      /* rc15: switched off by the pill: the knob still shows (and turns) the amount */
+#endif
     int dest = dest_of[id], i;
     int shown = v, modmode = wui.sel_down && !WT_W2;   /* WT-2 holds SEL as shift; it does not redraw the dial as a modulation amount */
     const char *e = wui_enum(id, v);
@@ -2905,10 +3009,11 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     if (!(modmode && dest)) wui_value(b, id, shown);
     if (modmode && !dest) { b[0] = '-'; b[1] = '-'; b[2] = 0; }
     {   int32_t mw = r * 3 / 2;              /* the value inside the dial, in the biggest face that fits */
-        const felucca_font_t *ft = r > 25 && text_w(&FONT_B, b) <= mw ? &FONT_B : text_w(&FONT_S, b) <= mw ? &FONT_S : &FONT_XS;
+        const felucca_font_t *ft = dial_xs ? &FONT_XS : r > 25 && text_w(&FONT_B, b) <= mw ? &FONT_B : text_w(&FONT_S, b) <= mw ? &FONT_S : &FONT_XS;
         cv_text(cx - text_w(ft, b) / 2, cy - ft->h / 2 + 1, ft, b, modmode && dest ? C_MODB : C_HI);
     }
     (void)e;
+    if (dial_xs) { cv_text(cx - text_w(&FONT_XS, label) / 2, cy + 19, &FONT_XS, label, C_WHITE); return; }
     {   const felucca_font_t *lf = text_w(&FONT_S, label) <= (r > 25 ? 110 : 58) ? &FONT_S : &FONT_XS;
         cv_text(cx - text_w(lf, label) / 2, cy + r + (r > 25 ? 6 : 8), lf, label, C_GRAY);
     }
@@ -3523,6 +3628,108 @@ static void wui_mixer(void)
 #if WT_P37
 static void wui_p37page(void);
 #endif
+#if WT_W2
+/* ---- rc15 (card #1050, UI Designer's rc15 spec): an envelope's page. Its shape across x 8..231, peak y 46, baseline y 128:
+ * DLY flat on the baseline, A up to the peak, HLD flat on it, D down to the sustain level, a fixed 32 px SUS plateau, R down.
+ * A time segment is its knob's share of the range x 64 px (2 px at least when not 0); past 223 px only the time segments
+ * shrink. 2 px bright green over a dim green fill, 4 x 4 white corners; the segment last turned white for 1.5 s.
+ * A D S R on four r18 knobs (cy 158), DELAY (ALGORITHM) and HOLD (SEL + ALGORITHM) read out on the hint rows. */
+#define EG_X0 8
+#define EG_X1 231
+#define EG_TOP 46
+#define EG_BASE 128
+static void eg_thick(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c)       /* a 2 px segment */
+{
+    int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y1 - y0 : y0 - y1;
+    cv_line(x0, y0, x1, y1, c);
+    if (dx >= dy) cv_line(x0, y0 - 1, x1, y1 - 1, c); else cv_line(x0 + 1, y0, x1 + 1, y1, c);
+}
+static void env_shape(int n, int32_t *xs, int32_t *ys)             /* the 7 points (start, after DLY, A, HLD, D, SUS, R) */
+{
+    static const int8_t T[6] = {E_DLY, E_ATK, E_HLD, E_DEC, -1, E_REL};
+    int32_t w[6], tot = 0, k, sus = ui_p[P_ENV(n, E_SUS)], lv[6];
+    for (k = 0; k < 6; k++) {
+        if (T[k] < 0) w[k] = 32;
+        else { int32_t v = ui_p[P_ENV(n, T[k])]; v = v < 0 ? 0 : v > 1000 ? 1000 : v; w[k] = v ? (v * 64 + 500) / 1000 : 0; if (v && w[k] < 2) w[k] = 2; }
+        tot += w[k];
+    }
+    if (tot > EG_X1 - EG_X0) {                                     /* full: only the time segments shrink, in proportion */
+        int32_t avail = EG_X1 - EG_X0 - 32, t = tot - 32, sum = 0;
+        for (k = 0; k < 6; k++) if (k != 4) { w[k] = (w[k] * avail * 2 + t) / (2 * t); sum += w[k]; }
+        for (k = 5; sum > avail && k >= 0; k--) if (k != 4 && w[k] > 0) { w[k]--; sum--; }     /* rounding never pushes R past x 231 */
+    }
+    sus = sus < 0 ? 0 : sus > 1000 ? 1000 : sus;
+    lv[0] = EG_BASE; lv[1] = EG_TOP; lv[2] = EG_TOP; lv[3] = EG_BASE - (sus * (EG_BASE - EG_TOP) + 500) / 1000; lv[4] = lv[3]; lv[5] = EG_BASE;
+    xs[0] = EG_X0; ys[0] = EG_BASE;
+    for (k = 0; k < 6; k++) { xs[k + 1] = xs[k] + w[k]; ys[k + 1] = lv[k]; }
+}
+static void wui_env(void)
+{
+    int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, k, i;
+    int32_t xs[7], ys[7], x;
+    char vb[16], a1[24], a2[24];
+    hint_t h;
+    env_shape(n, xs, ys);
+    for (k = 0; k < 6; k++)                                        /* the fill under the curve, column by column */
+        if (xs[k + 1] > xs[k])
+            for (x = xs[k]; x < xs[k + 1] || (k == 5 && x == xs[6]); x++) {
+                int32_t y = ys[k] + (ys[k + 1] - ys[k]) * (x - xs[k]) / (xs[k + 1] - xs[k]);
+                if (y < EG_BASE) cv_rect(x, y, 1, EG_BASE - y, C_TERM_TRACK);
+            }
+    cv_rect(EG_X0, EG_BASE, EG_X1 - EG_X0 + 1, 1, C_TERM_TRACK);      /* the baseline, the graph's full width */
+    for (k = 0; k < 6; k++) eg_thick(xs[k], ys[k], xs[k + 1], ys[k + 1], wui.eseg == k + 1 ? C_WHITE : C_TERM_FG);
+    for (k = 1; k < 6; k++) cv_rect(xs[k] - 2, ys[k] - 2, 4, 4, C_WHITE);
+    dial_xs = 1;
+    for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], PAGES[wui.page].l[i], 30 + i * 60, 158, 18);
+    dial_xs = 0;
+    cv_rect(0, 198, 240, 1, C_TERM_TRACK);
+    wui_value(vb, P_ENV(n, E_DLY), ui_p[P_ENV(n, E_DLY)]); str_cpy(a1, "DELAY ", 23); str_cpy(a1 + 6, vb, 17);
+    h.kind = H_KNOB; h.a = "ALG"; h.b = 0; h.act = a1; (void)hint_one(4, 204, &h, 1);
+    wui_value(vb, P_ENV(n, E_HLD), ui_p[P_ENV(n, E_HLD)]); str_cpy(a2, "HOLD ", 23); str_cpy(a2 + 5, vb, 18);
+    x = 4 + hint_chip(4, 222, "SEL", 1, 1);
+    cv_text(x, 223, &FONT_XS, "+", C_WHITE); x += text_w(&FONT_XS, "+");
+    h.act = a2; (void)hint_one(x, 222, &h, 1);
+}
+/* ---- rc15 (card #1052): the header's ON / OFF pill. 46 x 16, 8 px right of the title, centred on the title's capital letters
+ * (measured from FONT_M's 'H' ink: cap top and baseline, not the font box). ON: bright green, black power glyph and ON.
+ * OFF: a 1 px green outline on black, green glyph and OFF. ---- */
+static int32_t m_cap_mid2(void)                 /* 2 x the cap ink's middle row, from the text's top */
+{
+    static int32_t c = -1;
+    if (c < 0) {
+        uint32_t gi = glyph(&FONT_M, 'H'), w = FONT_M.bw[gi], bpr = (w + 1u) / 2u, gy, gx;
+        const uint8_t *gd = FONT_M.data + FONT_M.off[gi];
+        int32_t top = -1, bot = -1;
+        for (gy = 0; gy < FONT_M.h; gy++)
+            for (gx = 0; gx < w; gx++) {
+                uint32_t a = gd[gy * bpr + gx / 2u];
+                a = (gx & 1u) ? (a & 15u) : (a >> 4);
+                if (a >= 8u) { if (top < 0) top = (int32_t)gy; bot = (int32_t)gy; }     /* half coverage or more: the ink's edge */
+            }
+        c = top < 0 ? (int32_t)FONT_M.h : top + bot;
+    }
+    return c;
+}
+#define PILL_W 46
+#define PILL_H 16
+static int32_t pill_y(void) { return 3 + (m_cap_mid2() - (PILL_H - 1) + 1) / 2; }   /* the pill's middle (y + 7.5) on the caps' middle */
+static void fx_pill(int32_t x, int32_t y, int on)
+{
+    uint16_t ink = on ? C_BLACK : C_TERM_FG;
+    int32_t cx = x + 10, cy = y + 8, i, j;
+    cv_rect(x, y, PILL_W, PILL_H, on ? C_TERM_FG : C_BLACK);
+    if (!on) seq_box(x, y, PILL_W, PILL_H, 1, C_TERM_FG);
+    for (j = 0; j < 12; j++)                    /* the power glyph: a 2 px ring of r 5 open at the top (about 40 degrees each side) */
+        for (i = 0; i < 12; i++) {
+            int dx = 2 * i - 11, dy = 2 * j - 11, d2 = dx * dx + dy * dy, ax = dx < 0 ? -dx : dx;
+            if (d2 > 144 || d2 <= 64) continue;
+            if (dy < 0 && 5 * ax < 4 * -dy) continue;
+            cv_rect(cx - 6 + i, cy - 6 + j, 1, 1, ink);
+        }
+    cv_rect(cx - 1, cy - 7, 2, 7, ink);         /* and its stroke */
+    cv_text(x + 18, y + 1, &FONT_XS, on ? "ON" : "OFF", ink);
+}
+#endif
 #define HDR_R 226                               /* rc13 review: right-aligned header-band text ends here (ink at x 224), clear of the low-battery dot */
 static void wui_content_page(void)
 {
@@ -3530,6 +3737,7 @@ static void wui_content_page(void)
     const wpage_t *pg = &PAGES[wui.page];
     int i;
 #if WT_W2
+    static int pill_low;
     if (pg->kind == K_STEPS) { wui_seq(); if (synth.seq.run) wui.anim = 1; return; }       /* the sequencer draws its own header */
     if (pg->kind == K_BATT) { wui_batt(); return; }                                         /* rc13: so does BATTERY */
 #endif
@@ -3544,9 +3752,19 @@ static void wui_content_page(void)
 #endif
         cv_text(6, 3, &FONT_M, pg->title, C_HI);
         cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
+#if WT_W2
+        {   int fid = fx_flag_id(wui.page);
+            int32_t px = 6 + text_w(&FONT_M, pg->title) + 8;
+            pill_low = 0;
+            if (fid >= 0) {
+                if (px + PILL_W + 4 > 234 - text_w(&FONT_S, wui.pname)) pill_low = 1;       /* no room beside a long title and name: where the counter was */
+                fx_pill(pill_low ? 8 : px, pill_low ? 21 : pill_y(), fx_flag_on(fid));
+            }
+        }
+#endif
         if (!pop_showing) {
 #if WT_W2
-        if (osc_ring_at(wui.page) < 0) {        /* oscillator pages carry their own n/8 in the title */
+        if (osc_ring_at(wui.page) < 0 && !pill_low) {        /* oscillator pages carry their own n/8 in the title */
 #endif
         fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE);
         cv_text(6, 26, &FONT_XS, b, C_DIM);
@@ -3593,6 +3811,9 @@ static void wui_content_page(void)
             if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 184, 21);
         return;
     }
+#if WT_W2
+    if (pg->kind == K_ENV) { wui_env(); return; }
+#endif
     if (pg->btn == B_SAVE) {
         for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 112, 21);
     } else

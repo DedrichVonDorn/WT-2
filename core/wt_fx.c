@@ -13,6 +13,7 @@ static int16_t rv_comb[FX_RV_COMB_TOTAL] WT_POOL;
 static float rv_ap[FX_RV_AP_TOTAL] WT_POOL;
 static float rv_apr[FX_RV_APR_TOTAL] WT_POOL;
 static int16_t rv_pre[FX_RV_PRE_LEN] WT_POOL;   /* WT-2 spaces: the pre-delay */
+static int16_t rv_pl[FX_PL_LEN];                 /* WT-2 rc15 PRE-DELAY: the 96 KB RAM (the pool keeps its 8 KB headroom) */
 #endif
 
 static const int32_t fx_cl[4] = { 1116, 1188, 1277, 1356 };
@@ -240,6 +241,13 @@ void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len)
 #else
     f->rv_pre = f->rv_pre_buf;
 #endif
+#if WT_NODRUMS
+#if defined(WT_DEVICE)
+    f->pl_buf = rv_pl;
+#else
+    f->pl_buf = f->pl_mem;
+#endif
+#endif
     for (int c = 0; c < 4; ++c) f->rv_len[c] = fx_cl[c];
     f->rv_qmax = FX_RV_QUIET;
 
@@ -315,6 +323,87 @@ static void rv_lc_drain(fxbus_t *f, float *out, float *out_r, int n)
         if (out_r) out_r[i] += d9_biquad_tick(&f->rv_lc[1], 0.0f);
     }
 }
+
+#if WT_NODRUMS
+/* WT-2 rc15 PRE-DELAY (an addition to X0X / 9W9). See wt_fx.h. Half-rate samples: ms x 22.05. */
+#define PL_MIN 2.0f                       /* the shortest read-back (half samples): it never reads a slot not yet written */
+void fxbus_set_predelay(fxbus_t *f, int ms)
+{
+    if (ms < 0) ms = 0;
+    if (ms > 200) ms = 200;
+    if (ms && !f->pl_on) {                /* coming into the path: an empty line, the read point at the start of it */
+        for (int i = 0; i < FX_PL_LEN; ++i) f->pl_buf[i] = 0;
+        f->pl_w = 0; f->pl_ph = 0; f->pl_acc = 0.0f; f->pl_quiet = 0; f->pl_d = PL_MIN; f->pl_on = 1;
+    }
+    f->pl_tgt = (float)ms * (D9_SR * 0.0005f);
+}
+static void fx_predelay(fxbus_t *f, const float *in, float *out, int n)
+{
+    int16_t *buf = f->pl_buf;
+    const float tgt = f->pl_tgt > PL_MIN ? f->pl_tgt : PL_MIN;
+    int32_t w = f->pl_w, ph = f->pl_ph, quiet = f->pl_quiet;
+    float acc = f->pl_acc, d = f->pl_d;
+    for (int i = 0; i < n; ++i) {
+        const float x = in[i];
+        quiet = x == 0.0f ? quiet + 1 : 0;
+        if (quiet > 2 * FX_PL_LEN + 8) {  /* the line is all zeros: nothing to read */
+            out[i] = 0.0f; d = tgt; acc = 0.0f;
+            continue;
+        }
+        if (!ph) { acc = x; ph = 1; }
+        else {
+            int32_t k = (int32_t)((acc + x) * 1024.0f);   /* the pair's mean, 12 bits like the space's pre-delay */
+            if (k > 32767) k = 32767;
+            if (k < -32767) k = -32767;
+            buf[w] = (int16_t)k;
+            w = w + 1 >= FX_PL_LEN ? 0 : w + 1;
+            ph = 0;
+        }
+        d += (tgt - d) * 0.0008f;
+        float rp = (float)w - 1.0f + 0.5f * (float)ph - d;
+        while (rp < 0.0f) rp += (float)FX_PL_LEN;
+        int32_t i0 = (int32_t)rp;
+        const float fr = rp - (float)i0;
+        if (i0 >= FX_PL_LEN) i0 -= FX_PL_LEN;
+        const int32_t i1 = i0 + 1 >= FX_PL_LEN ? 0 : i0 + 1;
+        const float b0 = (float)buf[i0], b1 = (float)buf[i1];
+        out[i] = (b0 + (b1 - b0) * fr) * (1.0f / 2048.0f);
+    }
+    f->pl_w = w; f->pl_ph = ph; f->pl_quiet = quiet; f->pl_acc = acc; f->pl_d = d;
+    if (f->pl_tgt <= 0.0f && d - PL_MIN < 0.01f) f->pl_on = 0;   /* back to 0 ms and settled: out of the path */
+}
+/* the reverb's input: through the pre-delay while it is on (in chunks: no big stack buffer in the audio code) */
+static void fx_reverb(fxbus_t *f, const float *in, float *out, float *out_r, int n);
+static void fx_reverb_pl(fxbus_t *f, const float *in, float *out, float *out_r, int n)
+{
+    if (!f->pl_on) { fx_reverb(f, in, out, out_r, n); return; }
+    float t[64];
+    for (int o = 0; o < n; o += 64) {
+        const int m = n - o < 64 ? n - o : 64;
+        fx_predelay(f, in + o, t, m);
+        fx_reverb(f, t, out + o, out_r ? out_r + o : 0, m);
+    }
+}
+#else
+#define fx_reverb_pl fx_reverb
+#endif
+#if WT_NODRUMS
+int fxbus_hpf_hz(int pot)
+{
+    if (pot < 0) pot = 0;
+    if (pot > 127) pot = 127;
+    return (int)(x0x_pot_exp[WT_EXP_FX_HPF][pot] + 0.5f);
+}
+int fxbus_dl_tone_hz(int pot, int tape, int wear)
+{
+    if (pot < 0) pot = 0;
+    if (pot > 127) pot = 127;
+    float tc = 0.06f + ((float)pot / 127.0f) * 0.6f;                      /* fx_delay's loop coefficient */
+    if (tape) tc *= 0.6f - 0.3f * ((float)(wear < 0 ? 0 : wear > 127 ? 127 : wear) / 127.0f);
+    /* a one-pole y += (x - y) tc: -3 dB near fs / (2 pi) x -ln(1 - tc) */
+    return (int)(-(D9_SR / 6.2831853f) * 0.69314718f * fm_log2f(1.0f - tc) + 0.5f);
+}
+#endif
 
 /* WT-2 spaces (modified from er99_verb_tick): the same lines, the space's taps, feedback, pre-delay, diffusion and width */
 static void fx_reverb_space(fxbus_t *f, const float *in, float *out, float *out_r, int n)
@@ -657,7 +746,7 @@ void fxbus_process(fxbus_t *f, const float *dry, const float *rev, const float *
         n = 256;
     for (int i = 0; i < n; ++i)
         out[i] = dry[i];
-    fx_reverb(f, rev, out, 0, n);
+    fx_reverb_pl(f, rev, out, 0, n);
     fx_delay(f, dly, out, 0, n);
 
     if (f->dist_mode >= 1) {
@@ -704,7 +793,7 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
         out_l[i] = dry_l[i];
         out_r[i] = dry_r[i];
     }
-    fx_reverb(f, rev, out_l, out_r, n);
+    fx_reverb_pl(f, rev, out_l, out_r, n);
     fx_delay(f, dly, out_l, out_r, n);
     if (f->dist_mode >= 1) {
         /* WT-2 (modified from X0X / 9W9): bypass and onset fade. The drive's small-signal gain turns a slow attack out of

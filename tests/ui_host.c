@@ -393,31 +393,14 @@ int main(int argc, char **argv)
             sim_buttons &= ~(1u << B_SEL); frame();
             CHECK(!wui.sel_down && !strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL left %s", PAGES[wui.page].title);
             press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "EDIT from OSC B opens %s", PAGES[wui.page].title);
-            {   /* hold SEL: its shortcut list (8 oscillator pages, 7 rows shown). SELECT moves the cursor and the list scrolls with it */
-                int ni = nav_index(B_SEL), n = nav_count(ni), r, scrolled = 0, k;
+            {   /* rc17 (card #1187): SEL held opens no list (it is only a shift); SELECT with it held does what SELECT does there */
+                int ni, n, r, k;
                 wui.page = (int8_t)page_named("OSC A");
                 sim_buttons |= 1u << B_SEL; for (k = 0; k < 15; k++) frame();
-                CHECK(n == 8 && n > NAV_ROWS, "SEL list has %d rows", n);
-                {   /* rc13 review: the header band's right-aligned text (the CPU %, the list's n/8) ends at x 224, clear of the low-battery dot */
-                    int x, y, ok = 1; uint16_t fill = fb[42 * 240 + 225];
-                    for (y = 26; y < 38; y++) for (x = 225; x < 240; x++) if (fb[y * 240 + x] != C_BG) ok = 0;
-                    for (y = 42; y < 59; y++) for (x = 225; x < 240; x++) if (fb[y * 240 + x] != (x < 232 ? fill : C_BG)) ok = 0;
-                    CHECK(ok, "CPU %% and the list's n/8 end at x 224");
-                    for (y = 26, ok = 0; y < 38; y++) for (x = 200; x < 225; x++) if (fb[y * 240 + x] != C_BG) ok = 1;
-                    CHECK(ok, "the CPU %% is still there");
-                }
-                for (r = 1; r <= n + 2; r++) {
-                    int sl, top;
-                    turn(EN_SELECT, 1);
-                    sl = nav_sel(ni); top = nav_top(ni);
-                    CHECK(sl == r % n, "SELECT turn %d: cursor on row %d (%s)", r, sl, PAGES[wui.page].title);
-                    CHECK(sl >= top && sl < top + NAV_ROWS, "SELECT turn %d: cursor row %d off screen (rows %d..%d)", r, sl, top, top + NAV_ROWS - 1);
-                    if (top > 0) scrolled = 1;
-                }
-                CHECK(scrolled, "the SEL list never scrolled");
-                turn(EN_SELECT, -1); CHECK(nav_sel(ni) == 1, "SELECT back: row %d", nav_sel(ni));
+                CHECK(nav_index(B_SEL) < 0 && wui.navbtn < 0 && !wui.jl && !pop_showing, "rc17: SEL held opened a list (navbtn %d, jump list %d, pop-up %d)", wui.navbtn, wui.jl, pop_showing);
+                turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B") && !pop_showing, "rc17: SEL + SELECT on OSC A opens %s", PAGES[wui.page].title);
                 sim_buttons &= ~(1u << B_SEL); frame();
-                CHECK(!strcmp(PAGES[wui.page].title, "A WARP"), "releasing SEL after the list moved the page to %s", PAGES[wui.page].title);
+                CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL moved the page to %s", PAGES[wui.page].title);
                 ni = nav_index(B_LFO); n = nav_count(ni);           /* the 9-row LFO list fits too now */
                 wui.page = (int8_t)page_named("LFO 1");
                 sim_buttons |= 1u << B_LFO; for (k = 0; k < 15; k++) frame();
@@ -505,7 +488,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 68, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone */
+            CHECK(NPAGE == 69, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone; rc17: ENV HOLD */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -545,7 +528,11 @@ int main(int argc, char **argv)
             CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 2), "F2") && !strcmp(wui_enum(P_SUB_FLT, 3), "F1 + F2") && !strcmp(wui_enum(VP_F2_F1OUT, 2), "OUT + F2"), "four-way routing labels");
             ui_p[VP_F2_TYPE] = 6; wui_value(b, VP_F2_CUTOFF, 0); CHECK(!strcmp(b, "A>E 0%"), "F2 vowel cutoff %s", b);
             ui_p[VP_F2_TYPE] = 1; wui_value(b, VP_F2_CUTOFF, 1000); CHECK(!strcmp(b, "100%"), "F2 normal cutoff %s", b);
-            CHECK(nav_count(nav_index(B_HOME)) == 5, "all filter and routing pages reachable from HOME (rc15: no SUB / NOISE)");
+            {   int r, ok = nav_index(B_HOME) < 0;                 /* rc17: HOME's list is the jump list; the filter and routing pages are its first five rows */
+                static const char *const FR[5] = {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE"};
+                for (r = 0; r < 5; r++) ok &= !strcmp(HOME_SCREENS[0].row[r], FR[r]);
+                CHECK(ok, "rc17: all filter and routing pages first on HOME's list");
+            }
             wui_sync();
         }
         {   /* reverb SPACE (rc15: K2 of REVERB), and the per-source filter switches on FLT ROUTE */
@@ -595,7 +582,7 @@ int main(int argc, char **argv)
                 press(B_EDIT); press(B_EDIT); press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "NOISE 2"), "rc15: EDIT ring reaches %s", PAGES[wui.page].title);
                 CHECK(nav_count(nav_index(B_EDIT)) == 8 && !strcmp(NAV[nav_index(B_EDIT)].t[4], "SUB") && !strcmp(NAV[nav_index(B_EDIT)].t[7], "NOISE 2"), "rc15: EDIT's list has SUB .. NOISE 2");
                 CHECK(page_named("AMP ENV 2") < 0, "rc15: AMP ENV 2 is gone");
-                /* #1050: ALGORITHM = DELAY, SEL + ALGORITHM = HOLD on every envelope page; PRESETS still loads */
+                /* #1050: ALGORITHM = DELAY on every envelope page; PRESETS still loads. rc17 (#1187): SEL + ALGORITHM opens the jump list, HOLD untouched */
                 for (e = 0; e < 3; e++) {
                     static const char *const EN[3] = {"AMP ENV", "ENV 2", "ENV 3"};
                     int dl = P_ENV(e, E_DLY), hl = P_ENV(e, E_HLD), p0;
@@ -605,10 +592,10 @@ int main(int argc, char **argv)
                     turn(EN_ALGO, 1); CHECK(ui_p[dl] == 10 && wui.patch == p0 && wui.eseg == 1, "rc15: %s ALGORITHM delay %d (patch %d)", EN[e], ui_p[dl], wui.patch);
                     turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s ALGORITHM back %d", EN[e], ui_p[dl]);
                     turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s delay below 0 (%d)", EN[e], ui_p[dl]);
-                    sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1); sim_buttons = 0; frame();
-                    CHECK(ui_p[hl] == 20 && ui_p[dl] == 0 && wui.eseg == 3, "rc15: %s SEL + ALGORITHM hold %d", EN[e], ui_p[hl]);
-                    CHECK(wui.page == pg, "rc15: SEL + ALGORITHM changed the page");
-                    CHECK(synth.p[hl] == 20, "rc15: hold reached the synth (%d)", synth.p[hl]);
+                    sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1);
+                    CHECK(ui_p[hl] == 0 && ui_p[dl] == 0 && wui.jl == JL_ENV && wui.jl_r == 1 && wui.page == pg, "rc17: %s SEL + ALGORITHM: hold %d delay %d list %d row %d", EN[e], ui_p[hl], ui_p[dl], wui.jl, wui.jl_r);
+                    sim_buttons = 0; frame();
+                    CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && !wui.jl && synth.p[hl] == 0, "rc17: letting SEL go opened %s", PAGES[wui.page].title);
                     turn(EN_PRESET, 1); CHECK(wui.patch != p0, "rc15: PRESETS on %s still loads", EN[e]); turn(EN_PRESET, -1);
                     wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0;
                 }
@@ -1299,7 +1286,7 @@ int main(int argc, char **argv)
         int s4;
         for (s4 = 0; s4 < 3; s4++) {
             wt_step_t was = cur_pat()->step[0];
-            wui.rec = 0; wui.popup = 0; wui.navbtn = -1; sim_keys = 0; sim_buttons = 0;
+            wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.jl = 0; sim_keys = 0; sim_buttons = 0;
             wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; frame(); press(B_EDIT);
             CHECK(wui.smode == SM_EDIT, "STEP EDIT before HOME");
             sim_buttons = 1u << B_HOME; frame();
@@ -1323,6 +1310,162 @@ int main(int argc, char **argv)
         CHECK(NUSER == 18 && wui.slot == NUSER - 1 && ui_p[VP_SLOT] == NUSER, "SAVE slot knob reaches slot %d (NUSER %d)", wui.slot + 1, NUSER);
         wui_value(b, VP_SLOT, ui_p[VP_SLOT]); CHECK(!strcmp(b, "U18"), "last SAVE slot reads %s", b);
         turn(EN_K1, -40); CHECK(wui.slot == 0, "SAVE slot knob back to U1 (%d)", wui.slot + 1);
+    }
+    {   /* rc17 (card #1187): SEL only a shift, the HOME jump list, SEL + ALGORITHM pages the envelope jump list, ENV HOLD, the key lights */
+        static const char *const HR[13] = {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE", "OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE"};
+        static const char *const ER[17] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "B TUNE", "OSC B", "B WARP", "B TABLE", "SUB", "SUB 2", "NOISE", "NOISE 2", "FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE"};
+        static const int ES[17] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4}, EW[17] = {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 0, 1, 0, 1, 2, 3, 4};
+        static const char *const EN[3] = {"AMP ENV", "ENV 2", "ENV 3"}, *const SP[5] = {"OSC A", "AMP ENV", "FILTER", "LFO 1", "SYNTH FX"};
+        static int16_t before[NID];
+        uint32_t want;
+        int k, r, e, pg, p0, ok, i, sv, n;
+        wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.jl = 0; sim_keys = 0; sim_buttons = 0; wui.smode = 0; wui.held = -1; frame();
+        /* the tables: HOME one screen of 13, filters first; the envelope list 5 screens, 17 rows, keys per screen (16 white keys) */
+        CHECK(JLISTS[JL_HOME].ns == 1 && jl_n(&HOME_SCREENS[0]) == 13 && JLISTS[JL_HOME].abs_keys && !strcmp(HOME_SCREENS[0].name, "HOME"), "rc17: HOME list %d screen(s), %d rows", JLISTS[JL_HOME].ns, jl_n(&HOME_SCREENS[0]));
+        for (r = 0, ok = 1; r < 13; r++) ok &= !strcmp(HOME_SCREENS[0].row[r], HR[r]) && title_page(HR[r]) >= 0;
+        CHECK(ok, "rc17: HOME rows are FILTER .. FLT ROUTE, then OSC A .. B TUNE");
+        CHECK(JLISTS[JL_ENV].ns == 5 && jl_base(JL_ENV, 5) == 17 && !JLISTS[JL_ENV].abs_keys, "rc17: envelope list %d screens, %d rows", JLISTS[JL_ENV].ns, jl_base(JL_ENV, 5));
+        CHECK(!strcmp(ENV_SCREENS[0].name, "OSC A") && !strcmp(ENV_SCREENS[1].name, "OSC B TUNE") && !strcmp(ENV_SCREENS[2].name, "SUB") && !strcmp(ENV_SCREENS[3].name, "NOISE") && !strcmp(ENV_SCREENS[4].name, "FILTER"), "rc17: envelope screen names");
+        for (i = 0, ok = 1; i < 17; i++) ok &= !strcmp(ENV_SCREENS[ES[i]].row[EW[i]], ER[i]) && title_page(ER[i]) >= 0;
+        CHECK(ok, "rc17: envelope rows");
+        for (k = 0, n = 0; k < NKEYS; k++) n += white_slot[k] >= 0;
+        CHECK(NKEYS == 27 && n == 16, "rc17: the FM-1 has %d white keys (%d keys)", n, NKEYS);
+        CHECK(jl_pitch(JL_HOME) == 14 && jl_pitch(JL_ENV) == 20 && JL_Y0 + 13 * jl_pitch(JL_HOME) <= JL_Y1, "rc17: row pitch HOME %d, envelope %d (rows end at %d of %d)", jl_pitch(JL_HOME), jl_pitch(JL_ENV), JL_Y0 + 13 * jl_pitch(JL_HOME), JL_Y1);
+        /* SEL held anywhere: no list, no key lights, a white key plays, the page stays */
+        for (i = 0; i < 5; i++) {
+            pg = page_named(SP[i]); wui.page = (int8_t)pg;
+            sim_buttons = 1u << B_SEL; for (k = 0; k < 20; k++) frame();
+            CHECK(!wui.jl && wui.navbtn < 0 && !pop_showing && last_keys == 0, "rc17: SEL held on %s: list %d/%d pop-up %d keys %x", SP[i], wui.jl, wui.navbtn, pop_showing, last_keys);
+            sim_keys = 1u << slot_key[0]; frame();
+            CHECK(wui.keynote[slot_key[0]] && wui.page == pg, "rc17: SEL + a white key on %s did not play", SP[i]);
+            sim_keys = 0; frame(); sim_buttons = 0; frame();
+            CHECK(wui.page == pg, "rc17: SEL on %s changed the page", SP[i]);
+        }
+        /* HOME held: screen 1 row 1 (from OSC B as well: Manish), shown after 200 ms, keys 1..13 lit */
+        for (want = 0, r = 0; r < 13; r++) want |= 1u << slot_key[r];
+        wui.page = (int8_t)page_named("OSC B");
+        sim_buttons = 1u << B_HOME; frame();
+        CHECK(wui.jl == JL_HOME && wui.jl_s == 0 && wui.jl_r == 0 && !pop_showing, "rc17: HOME press: list %d %d/%d, pop-up %d", wui.jl, wui.jl_s, wui.jl_r, pop_showing);
+        for (k = 0; k < 13; k++) frame();             /* 13 x 17 ms */
+        CHECK(pop_showing == 4 && last_keys == want, "rc17: HOME held: pop-up %d, keys %x (want %x)", pop_showing, last_keys, want);
+        /* ALGORITHM and SELECT move it, row by row, and stop at 1 and 13; nothing else changes */
+        pg = wui.page; p0 = wui.patch; memcpy(before, ui_p, sizeof before);
+        for (r = 1, ok = 1; r <= 14; r++) { turn(EN_ALGO, 1); ok &= wui.jl_r == (r < 13 ? r : 12) && wui.jl_s == 0; }
+        CHECK(ok, "rc17: HOME list, ALGORITHM down: row %d", wui.jl_r + 1);
+        turn(EN_SELECT, -1); CHECK(wui.jl_r == 11, "rc17: HOME list, SELECT up: row %d", wui.jl_r + 1);
+        for (r = 0; r < 20; r++) turn(r & 1 ? EN_SELECT : EN_ALGO, -1);
+        CHECK(wui.jl_r == 0, "rc17: HOME list stops at row 1 (%d)", wui.jl_r + 1);
+        turn(EN_ALGO, 3); turn(EN_ALGO, -8); turn(EN_ALGO, 12); turn(EN_ALGO, 1);
+        CHECK(wui.jl_r == 12, "rc17: HOME list fast turns: row %d", wui.jl_r + 1);
+        CHECK(wui.page == pg && wui.patch == p0 && !memcmp(before, ui_p, sizeof before), "rc17: ALGORITHM / SELECT with HOME held changed the page, patch or a parameter");
+        turn(EN_ALGO, -9);                                          /* row 4: F2 SETUP */
+        sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "F2 SETUP") && !wui.jl && !pop_showing, "rc17: letting HOME go opened %s", PAGES[wui.page].title);
+        /* on an effect page and an envelope page too: ALGORITHM is the list's only */
+        for (i = 0; i < 2; i++) {
+            wui.page = (int8_t)page_named(i ? "AMP ENV" : "DELAY"); sim_buttons = 1u << B_HOME; frame();
+            pg = wui.page; p0 = wui.patch; memcpy(before, ui_p, sizeof before);
+            turn(EN_ALGO, 2); turn(EN_ALGO, -1); turn(EN_ALGO, -3);
+            CHECK(wui.page == pg && wui.patch == p0 && !memcmp(before, ui_p, sizeof before), "rc17: ALGORITHM with HOME held (from %s) edited something", i ? "AMP ENV" : "DELAY");
+            sim_buttons = 0; frame();
+        }
+        /* let go without turning: HOME's own page; a white key: at once, the list hides; keys past 13 do nothing */
+        wui.page = (int8_t)page_named("SAVE"); sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame(); sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && !wui.jl, "rc17: HOME held and let go opened %s", PAGES[wui.page].title);
+        wui.page = (int8_t)page_named("SAVE"); sim_buttons = 1u << B_HOME; frame();
+        sim_keys = 1u << slot_key[12]; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "B TUNE") && !wui.keynote[slot_key[12]], "rc17: HOME + white 13 opened %s", PAGES[wui.page].title);
+        sim_keys = 0; for (k = 0; k < 15; k++) frame();
+        CHECK(!pop_showing, "rc17: the HOME list still shows after a key");
+        sim_keys = 1u << slot_key[13]; frame(); sim_keys = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "rc17: HOME + white 14 opened %s", PAGES[wui.page].title);
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "rc17: HOME + white 1 opened %s", PAGES[wui.page].title);
+        sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && !wui.jl, "rc17: letting HOME go after a key moved to %s", PAGES[wui.page].title);
+        /* HOME on BATTERY still goes back, no list */
+        wui.page = (int8_t)page_named("FILTER"); frame(); wui.batt_back = (int8_t)wui.page; wui.page = (int8_t)page_named("BATTERY"); frame();
+        press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && !wui.jl, "rc17: HOME on BATTERY went to %s (list %d)", PAGES[wui.page].title, wui.jl);
+        /* the envelope pages: SEL + ALGORITHM opens 1/5 row 1, then steps all 17 rows across the 5 screens, stops, and back */
+        for (e = 0; e < 3; e++) {
+            int dl = P_ENV(e, E_DLY), hl = P_ENV(e, E_HLD), at = P_ENV(e, E_ATK);
+            pg = page_named(EN[e]); wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0; frame();
+            p0 = wui.patch; memcpy(before, ui_p, sizeof before);
+            sim_buttons = 1u << B_SEL; frame();
+            CHECK(!wui.jl && !pop_showing, "rc17: %s SEL alone opened the list", EN[e]);
+            turn(EN_ALGO, 1);
+            CHECK(wui.jl == JL_ENV && wui.jl_s == 0 && wui.jl_r == 0 && pop_showing == 4 && wui.page == pg, "rc17: %s SEL + ALGORITHM: list %d at %d/%d, pop-up %d", EN[e], wui.jl, wui.jl_s, wui.jl_r, pop_showing);
+            for (want = 0, r = 0; r < 4; r++) want |= 1u << slot_key[r];
+            CHECK(last_keys == want, "rc17: %s 1/5 keys %x (want %x)", EN[e], last_keys, want);
+            for (i = 1, ok = 1; i < 17; i++) {
+                turn(EN_ALGO, 1);
+                ok &= wui.jl_s == ES[i] && wui.jl_r == EW[i];
+                for (want = 0, r = 0; r < jl_n(&ENV_SCREENS[ES[i]]); r++) want |= 1u << slot_key[r];
+                ok &= last_keys == want;
+            }
+            CHECK(ok, "rc17: %s forward through the 17 rows (at %d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            turn(EN_ALGO, 1); turn(EN_ALGO, 3);
+            CHECK(wui.jl_s == 4 && wui.jl_r == 4, "rc17: %s stops at 5/5 row 5 (%d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            for (i = 15, ok = 1; i >= 0; i--) { turn(EN_ALGO, -1); ok &= wui.jl_s == ES[i] && wui.jl_r == EW[i]; }
+            CHECK(ok, "rc17: %s backwards past row 1 to the previous screen's last row (at %d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            turn(EN_ALGO, -1); turn(EN_SELECT, -2);
+            CHECK(wui.jl_s == 0 && wui.jl_r == 0 && wui.page == pg, "rc17: %s stops at 1/5 row 1 (%d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            CHECK(wui.patch == p0 && !memcmp(before, ui_p, sizeof before), "rc17: %s SEL + ALGORITHM edited something (HOLD %d, DELAY %d)", EN[e], ui_p[hl], ui_p[dl]);
+            sv = ui_p[at]; turn(EN_K1, 2);
+            CHECK(ui_p[at] > sv && wui.jl == JL_ENV, "rc17: %s K1 with SEL held: attack %d -> %d", EN[e], sv, ui_p[at]);
+            ui_p[at] = (int16_t)sv; wq_put(WC_PARAM, (uint8_t)at, (int16_t)sv);
+            turn(EN_ALGO, 5);                                       /* 2/5 row 2: OSC B */
+            sim_buttons = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC B") && !wui.jl, "rc17: %s letting SEL go opened %s", EN[e], PAGES[wui.page].title);
+            /* hold again: back to 1/5 row 1 */
+            wui.page = (int8_t)pg; sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
+            CHECK(wui.jl_s == 0 && wui.jl_r == 0, "rc17: %s re-hold starts at %d/%d", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            /* keys count per screen: on SUB (3/5) white 2 is SUB 2; white 3 there is not lit and does nothing */
+            turn(EN_ALGO, 8);
+            CHECK(wui.jl_s == 2 && last_keys == ((1u << slot_key[0]) | (1u << slot_key[1])), "rc17: %s SUB screen keys %x", EN[e], last_keys);
+            sim_keys = 1u << slot_key[2]; frame(); sim_keys = 0; frame();
+            CHECK(wui.page == pg && wui.jl == JL_ENV, "rc17: %s an unlit key acted (%s)", EN[e], PAGES[wui.page].title);
+            sim_keys = 1u << slot_key[1]; frame(); sim_keys = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "SUB 2") && !wui.jl, "rc17: %s SUB screen white 2 opened %s", EN[e], PAGES[wui.page].title);
+            sim_buttons = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "SUB 2"), "rc17: letting SEL go after a key moved to %s", PAGES[wui.page].title);
+            /* ALGORITHM alone is still DELAY */
+            wui.page = (int8_t)pg; ui_p[dl] = 0; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1);
+            CHECK(ui_p[dl] == 20 && ui_p[hl] == 0 && !wui.jl, "rc17: %s ALGORITHM alone: delay %d hold %d", EN[e], ui_p[dl], ui_p[hl]);
+            ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+        }
+        /* SEL + ALGORITHM off the envelope pages is what it was (OSC A: the patch); no list */
+        wui.page = (int8_t)page_named("OSC A"); p0 = wui.patch; sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
+        CHECK(!wui.jl && wui.patch != p0, "rc17: SEL + ALGORITHM on OSC A: list %d, patch %d -> %d", wui.jl, p0, wui.patch);
+        sim_buttons = 0; frame(); turn(EN_ALGO, -1);
+        /* the metronome pop-up: no jump list under it */
+        wui.page = (int8_t)page_named("AMP ENV"); wui.popup = 1; sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame();
+        CHECK(!wui.jl && pop_showing != 4, "rc17: HOME under the metronome pop-up opened the list");
+        sim_buttons = 0; frame(); wui.popup = 0; frame();
+        /* ENV HOLD: after ENV 3, in the ENV ring and list, K1..K3 the three HOLDs, K4 empty, 69 pages */
+        pg = page_named("ENV HOLD");
+        CHECK(pg >= 0 && pg == page_named("ENV 3") + 1 && PAGES[pg].kind == K_DIALS && PAGES[pg].btn == B_ENV, "rc17: ENV HOLD page");
+        CHECK(pg >= 0 && pid[pg][0] == P_ENV(0, E_HLD) && pid[pg][1] == P_ENV(1, E_HLD) && pid[pg][2] == P_ENV(2, E_HLD) && pid[pg][3] < 0, "rc17: ENV HOLD knobs");
+        CHECK(pg >= 0 && !strcmp(PAGES[pg].l[0], "AMP HOLD") && !strcmp(PAGES[pg].l[1], "ENV 2 HOLD") && !strcmp(PAGES[pg].l[2], "ENV 3 HOLD") && !PAGES[pg].l[3], "rc17: ENV HOLD labels");
+        CHECK(NPAGE == 69 && P_COUNT == 206, "rc17: %d pages, %d parameters", NPAGE, P_COUNT);
+        {   static const char *const RG[6] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV 2 GOES TO", "ENV 3 GOES TO"};
+            wui.page = (int8_t)page_named("SAVE");
+            for (r = 0, ok = 1; r < 6; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }
+            CHECK(ok, "rc17: ENV ring (stopped at %s)", PAGES[wui.page].title);
+            CHECK(!strcmp(NAV[nav_index(B_ENV)].t[3], "ENV HOLD") && !strcmp(NAV[nav_index(B_ENV)].t[4], "ENV 2 GOES TO") && nav_count(nav_index(B_ENV)) == 5, "rc17: ENV list");
+        }
+        for (e = 0; e < 3; e++) {
+            int hl = P_ENV(e, E_HLD);
+            wui.page = (int8_t)pg; ui_p[hl] = 0; wq_put(WC_PARAM, (uint8_t)hl, 0); frame();
+            for (k = 0; k < 5; k++) turn(EN_K1 + e, 1);
+            CHECK(ui_p[hl] == 50 && synth.p[hl] == 50, "rc17: ENV HOLD K%d: hold %d (synth %d)", e + 1, ui_p[hl], synth.p[hl]);
+            { int32_t xs[7], ys[7]; env_shape(e, xs, ys); CHECK(xs[3] - xs[2] == 3, "rc17: the HLD segment of envelope %d is %d px", e + 1, xs[3] - xs[2]); }
+            ui_p[hl] = 0; wq_put(WC_PARAM, (uint8_t)hl, 0); frame();
+        }
+        { int16_t v4 = ui_p[P_MASTER]; wui.page = (int8_t)pg; turn(EN_K4, 3); CHECK(ui_p[P_MASTER] == v4 && wui.page == pg, "rc17: ENV HOLD K4 did something"); }
+        wui.page = (int8_t)pg; snap("rc17_env_hold");
+        wui.page = (int8_t)page_named("AMP ENV"); snap("rc17_amp_env");
+        sim_buttons = 0; sim_keys = 0; wui.jl = 0; frame();
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

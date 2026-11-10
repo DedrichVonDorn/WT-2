@@ -40,6 +40,7 @@ static void clear_ui_state(void)
 {
     wui.held = -1; wui.rec = 0; wui.armed = 0; wui.msg = 0; wui.toast_t = 0; wui.navbtn = -1; wui.sel_down = 0; wui.sel_latched = 0;
 #if WT_W2
+    wui.jl = 0;
     wui.smode = 0; wui.kpage = 0; wui.ch_step = -1;
 #endif
     sim_buttons = 0; sim_keys = 0; frame();
@@ -213,12 +214,12 @@ int main(int argc, char **argv)
 
     /* ---- 3. states within pages ---- */
     clear_ui_state();
-    {   /* hold SEL and turn SELECT: the shortcut list scrolls so the cursor stays on screen */
-        wui.page = (int8_t)page_named("OSC A");
-        sim_buttons = 1u << B_SEL; for (k = 0; k < 15; k++) frame();
-        shot("States", "sel_list_top", "Hold SEL", "SEL's shortcut list: the eight oscillator pages, seven rows at a time.");
-        for (k = 0; k < 7; k++) { sim_enc[EN_SELECT] += 1; frame(); }
-        shot("States", "sel_list_scrolled", "Hold SEL, turn SELECT seven clicks", "The list has scrolled: B TUNE (8/8) is highlighted and still on screen.");
+    {   /* rc17 (card #1187): SEL held opens no list any more; HOME held is the 13-row HOME list (ALGORITHM or SELECT move it) */
+        wui.page = (int8_t)page_named("PERFORM");
+        sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame();
+        shot("States", "home_list_top", "Hold HOME", "rc17: HOME's list, all 13 rows on one screen: the filter pages first, then the oscillator pages; row 1 highlighted.");
+        for (k = 0; k < 12; k++) { sim_enc[EN_ALGO] += 1; frame(); }
+        shot("States", "home_list_bottom", "Hold HOME, turn ALGORITHM twelve clicks", "rc17: the highlight stops on row 13 (B TUNE); the page and patch do not change while HOME is held.");
         clear_ui_state();
     }
     /* the header with a scale on */
@@ -263,7 +264,7 @@ int main(int argc, char **argv)
     synth.clk.seen = 0; ui_p[P_CLK_SRC] = 0; wq_put(WC_PARAM, P_CLK_SRC, 0); drain();
 
     /* overlays: shortcut lists (hold a page button) */
-    {   static const int NB2[] = {B_SEL, B_EDIT, B_HOME, B_ARP, B_FX, B_ENV, B_LFO, B_SEQ, B_GLO};
+    {   static const int NB2[] = {B_EDIT, B_HOME, B_ARP, B_FX, B_ENV, B_LFO, B_SEQ, B_GLO};     /* rc17: SEL has no list */
         for (k = 0; k < (int)(sizeof NB2 / sizeof NB2[0]); k++) {
             clear_ui_state(); wui.page = (int8_t)page_named("PERFORM");
             sim_buttons = 1u << NB2[k]; frame(); for (i = 0; i < 16; i++) frame();
@@ -432,10 +433,10 @@ int main(int argc, char **argv)
     ui_p[P_OSC(0, O_FLT)] = 0; ui_p[P_OSC(1, O_FLT)] = 1; ui_p[P_SUB_FLT] = 2; ui_p[P_NOI_FLT] = 3;
     wui.page = (int8_t)page_named("FLT ROUTE");
     shot("rc8", "rc8_filter_routes", "HOME hold + white 5", "The four source destinations: DIRECT, F1, F2 and F1 + F2.");
-    { static const int buttons[] = {B_SEL,B_EDIT,B_HOME,B_ARP,B_FX,B_ENV,B_LFO,B_SEQ,B_GLO};
-      for (i = 0; i < 9; i++) {
+    { static const int buttons[] = {B_EDIT,B_ARP,B_FX,B_ENV,B_LFO,B_SEQ,B_GLO};          /* rc17: SEL has no list; HOME's is the jump list (rc17 screens) */
+      for (i = 0; i < 7; i++) {
         clear_ui_state(); sim_buttons = 1u << buttons[i]; frame();
-        int ni = nav_index(buttons[i]); wui.page = (int8_t)title_page(NAV[ni].t[buttons[i] == B_HOME ? 3 : 0]);   /* rc15: F2 SETUP is HOME's 4th now */
+        int ni = nav_index(buttons[i]); wui.page = (int8_t)title_page(NAV[ni].t[0]);
         for (k = 0; k < 16; k++) frame();
         snprintf(nm, sizeof nm, "rc8_list_%s", BTN_NAME[buttons[i]]);
         shot("rc8", nm, "Hold page button; SELECT scrolls", "Opaque green/black list; selected row green with black text; old shortcut keys retained.");
@@ -532,10 +533,10 @@ int main(int argc, char **argv)
                 static const char *const CASE[4] = {"zero", "max", "delay_hold", "lit"};
                 for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(e, f)] = (int16_t)(j == 0 ? 0 : j == 1 ? 1000 : f == E_DLY ? 200 : f == E_ATK ? 400 : f == E_HLD ? 250 : f == E_DEC ? 500 : f == E_SUS ? 600 : 500);
                 wui.page = (int8_t)pg; wui.eseg = 0; wui.eseg_t = 0;
-                if (j == 3) { sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); sim_buttons = 0; }
+                if (j == 3) turn(EN_ALGO, 1);          /* rc17: ALGORITHM (DELAY) lights its segment; SEL + ALGORITHM is the jump list now */
                 snprintf(nm2, sizeof nm2, "rc15_%s_%s", e == 0 ? "amp_env" : e == 1 ? "env_2" : "env_3", CASE[j]);
-                snprintf(hw, sizeof hw, "%s: %s", EN[e], j == 0 ? "every knob at 0" : j == 1 ? "every knob at 100 %" : j == 2 ? "DELAY 20 %, HOLD 25 % (ALGORITHM, SEL + ALGORITHM)" : "SEL + ALGORITHM just turned: HOLD lit white");
-                shot("rc15", nm2, hw, "One page per envelope: the shape (DLY A HLD D SUS R) over x 8..231, A D S R on r18 knobs, DELAY / HOLD read out on the hint rows.");
+                snprintf(hw, sizeof hw, "%s: %s", EN[e], j == 0 ? "every knob at 0" : j == 1 ? "every knob at 100 %" : j == 2 ? "DELAY 20 %, HOLD 25 % (ALGORITHM, ENV HOLD page)" : "ALGORITHM just turned: DELAY lit white");
+                shot("rc15", nm2, hw, "One page per envelope: the shape (DLY A HLD D SUS R) over x 8..231, A D S R on r18 knobs; hints ALG DELAY n% and [SEL]+ALG JUMP LIST (rc17).");
             }
             for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(e, f)] = keep[P_ENV(e, f)];
         }
@@ -567,6 +568,39 @@ int main(int argc, char **argv)
             shot("rc16", nm2, j ? "REVERB 2, K4 all the way down" : "REVERB 2, K4 turned down to about 4 kHz",
                  "HI CUT: a low-pass on the reverb's wet return, OPEN (knob at the top) down to 1.0k; PRE-DELAY keeps its 20ms.");
         }
+        memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
+    }
+    /* rc17 (card #1187, UI Designer's review; appended): the HOME list, the envelope jump list, the ENV HOLD page */
+    {   int16_t keep[P_COUNT];
+        static const int AT[7] = {0, 4, 8, 10, 12, 16, 20};         /* detents after the first: 1/5 row 1, 2/5 row 1, 3/5, 4/5, 5/5 row 1, 5/5 row 5, past the end */
+        static const char *const NM[7] = {"1of5", "2of5", "3of5", "4of5", "5of5", "5of5_row5", "5of5_clamp"};
+        int j, f;
+        clear_ui_state(); wui.popup = 0; wui.jl = 0; memcpy(keep, ui_p, sizeof keep);
+        wui.page = (int8_t)page_named("OSC B"); sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame();
+        shot("rc17", "rc17_home_list", "Hold HOME (here from OSC B: HOME opens FILTER, the list starts on row 1)", "13 rows on one screen, 14 px apart: FILTER .. FLT ROUTE (keys 1-5), OSC A .. B TUNE (keys 6-13). Sub-header HOME / PRESS A WHITE KEY:.");
+        for (k = 0; k < 9; k++) { sim_enc[EN_ALGO] += 1; frame(); }
+        shot("rc17", "rc17_home_list_row10", "Hold HOME, turn ALGORITHM nine clicks", "Row 10 (OSC B) highlighted; letting HOME go opens it.");
+        for (k = 0; k < 5; k++) { sim_enc[EN_ALGO] += 1; frame(); }
+        shot("rc17", "rc17_home_list_row13", "Hold HOME, keep turning ALGORITHM", "The highlight stops on row 13 (B TUNE).");
+        clear_ui_state(); wui.jl = 0;
+        for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(0, f)] = (int16_t)(f == E_DLY ? 200 : f == E_ATK ? 400 : f == E_HLD ? 250 : f == E_DEC ? 500 : f == E_SUS ? 600 : 500);
+        wui.page = (int8_t)page_named("AMP ENV");
+        shot("rc17", "rc17_amp_env_hints", "EDIT .. ENV: AMP ENV (DELAY 20 %, HOLD 25 % set on ENV HOLD)", "Hint rows: ALG DELAY 20% (y 204) and [SEL] + ALG JUMP LIST (y 222); the HLD segment still drawn.");
+        for (j = 0; j < 7; j++) {
+            char hw[96];
+            clear_ui_state(); wui.jl = 0; wui.page = (int8_t)page_named("AMP ENV");
+            sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
+            for (k = 0; k < AT[j]; k++) turn(EN_ALGO, 1);
+            snprintf(hw, sizeof hw, "AMP ENV: hold SEL, turn ALGORITHM %d click%s", AT[j] + 1, AT[j] ? "s" : "");
+            snprintf(nm, sizeof nm, "rc17_env_jump_%s", NM[j]);
+            shot("rc17", nm, hw, j < 6 ? "The envelope jump list: the screen's name, PRESS A WHITE KEY:, s/5; keys 1..n for this screen, 20 px rows." : "Past the last row of 5/5: it stops.");
+            sim_buttons = 0; wui.jl = 0; frame();
+        }
+        clear_ui_state(); wui.jl = 0;
+        ui_p[P_ENV(0, E_HLD)] = 0; ui_p[P_ENV(1, E_HLD)] = 250; ui_p[P_ENV(2, E_HLD)] = 0;
+        for (j = 0; j < 3; j++) wq_put(WC_PARAM, (uint8_t)P_ENV(j, E_HLD), ui_p[P_ENV(j, E_HLD)]);
+        drain(); wui.page = (int8_t)page_named("ENV HOLD");
+        shot("rc17", "rc17_env_hold", "ENV, four presses: ENV HOLD", "K1 AMP HOLD, K2 ENV 2 HOLD, K3 ENV 3 HOLD (standard dials), K4 empty, no hint rows.");
         memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
     }
 #endif

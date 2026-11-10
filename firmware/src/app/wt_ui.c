@@ -98,10 +98,12 @@ static const wpage_t PAGES[] = {
     {"SUB 2", BT_SRC, K_DIALS, {"SUB_OCT", "SUB_CRS", "SUB_PAN", 0}, {"OCTAVE", "COARSE", "PAN", 0}},
     {"NOISE", BT_SRC, K_DIALS, {"NOI_ON", "NOI_TYPE", "NOI_LEVEL", "NOI_STEREO"}, {"ON", "COLOUR", "LEVEL", "STEREO"}},
     {"NOISE 2", BT_SRC, K_DIALS, {"NOI_FILTER", "NOI_PAN", "NOI_SMP", "NOI_SMP_LEVEL"}, {"FILTER", "PAN", "SAMPLE", "SMP LEVEL"}},
-#if WT_W2   /* rc15 (card #1050, UI Designer's spec): A D S R on the knobs, DELAY on ALGORITHM, HOLD on SEL + ALGORITHM; AMP ENV 2 is gone */
+#if WT_W2   /* rc15 (card #1050, UI Designer's spec): A D S R on the knobs, DELAY on ALGORITHM; AMP ENV 2 is gone.
+             * rc17 (card #1187): SEL + ALGORITHM is the jump list now; HOLD has its own page, ENV HOLD (the same three parameters) */
     {"AMP ENV", B_ENV, K_ENVP, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"A", "D", "S", "R"}},
     {"ENV 2", B_ENV, K_ENVP, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"A", "D", "S", "R"}},
     {"ENV 3", B_ENV, K_ENVP, {"ENV3_ATK", "ENV3_DEC", "ENV3_SUS", "ENV3_REL"}, {"A", "D", "S", "R"}},
+    {"ENV HOLD", B_ENV, K_DIALS, {"AMP_HLD", "ENV2_HLD", "ENV3_HLD", 0}, {"AMP HOLD", "ENV 2 HOLD", "ENV 3 HOLD", 0}},
 #else
     {"AMP ENV", B_ENV, K_DIALS, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"AMP ENV 2", B_ENV, K_DIALS, {"AMP_DLY", "AMP_HLD", 0, 0}, {"DELAY", "HOLD", 0, 0}},
@@ -314,6 +316,10 @@ static struct {
     uint8_t rfrom, rcnt, opf;                                                      /* the remove-bars settings; flashes of the edit dials (bit 0 double, 1 first half, 2 second half, 3 remove) */
     uint8_t gdens, grange, gspice, groll, dgstyle, dgdens, dgroll;     /* the generators' settings and the "rolled" flashes */
     int8_t navbtn; uint8_t nav_used; uint32_t nav_t;                  /* a page button being held: its keys jump to its pages */
+#if WT_W2
+    int8_t jl, jl_s, jl_r; uint8_t jl_moved, jl_used; uint32_t jl_t;  /* rc17 (card #1187): the jump list open (JL_HOME, JL_ENV; 0 none), its screen and row,
+                                                                       * the highlight moved, a key already jumped (the list hides), when it opened */
+#endif
     uint8_t dtrack, dsp, dclear, mch;           /* ... mch: the mixer channel (0 synth, 1 drums, 2.. the drum tracks) */                /* the drum track edited, the drum grid's 16-step page, the "cleared" flash */
     int8_t dheld;                               /* the drum step key held, -1 none */
     uint8_t dheld_used, dhits;
@@ -1706,10 +1712,8 @@ static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
 
 /* hold a page button and press a white key: jump straight to one of its pages (the keys light, the screen lists them) */
 static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = {
-#if WT_W2
-    {B_SEL, "OSC", {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", 0}},
+#if WT_W2     /* rc17 (card #1187): no SEL list (SEL is only a shift) and no HOME row here: HOME's list is HOME_SCREENS (the jump lists, below) */
     {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2", 0}},     /* rc15: SUB and NOISE with the sources */
-    {B_HOME, "FILTER", {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE", 0, 0, 0, 0}},              /* rc15 (card #1051): no SUB / NOISE */
     {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
 #else
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
@@ -1723,7 +1727,11 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #else
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
 #endif
+#if WT_W2
+    {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV 2 GOES TO", 0, 0, 0}},                  /* rc17: ENV HOLD after ENV 3 */
+#else
     {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
+#endif
 #if WT_W2
     {B_LFO, "LFO", {"LFO 1", "LFO 1 GOES TO", "LFO 2", "LFO 2 GOES TO", "SHAPE DRAW", "SHAPE CURVE", "MOD 1", "MOD 2", "MOD 3"}},
 #else
@@ -1814,6 +1822,84 @@ static void nav_jump(int slot)
     if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
     wui.nav_used = 1;
 }
+#if WT_W2
+/* ---- rc17 (card #1187): the jump lists. A list is one or more screens of rows; a row is a page title, reached by a white key.
+ *  JL_HOME: HOME held. ITS LAYOUT IS HOME_SCREENS, AND ONLY THAT: change its rows, their order, or split it into more screens
+ *           ({"NAME", {rows}}, ...), and everything else (keys, lights, the pop-up, the row pitch, the s/n counter) follows.
+ *           Manish, Nov 10 8:43 AM: all 13 rows on one screen, the filters first, then the oscillator pages.
+ *           HOME_ABS_KEYS 1: key n is row n of the whole list, across screens (16 white keys at most).
+ *  JL_ENV:  SEL + ALGORITHM on AMP ENV / ENV 2 / ENV 3: OSC A, OSC B TUNE, SUB, NOISE, FILTER. Its 17 rows are more than the
+ *           FM-1's 16 white keys (plat.h NKEYS 27, F3..G5), so its keys count from 1 on each screen and only the shown screen's act.
+ * ALGORITHM (and SELECT) move the highlight a row a detent: past a screen's last row to the next screen's first, back past row 1 to
+ * the previous screen's last; it stops at both ends. Both lists open on screen 1, row 1, every time (Manish, 8:41 AM).
+ * Letting go of HOME / SEL goes to the highlighted page once the highlight has moved (the envelope list: once it is open);
+ * a white key goes at once. While a list is open ALGORITHM and SELECT are its cursor only: no patch, no FX pill, no DELAY. */
+#define JL_HOME 1
+#define JL_ENV 2
+static int pop_showing;                         /* (the pop-up drawn last frame; defined with the drawing below) */
+#define JL_MAXROWS 13                           /* the most rows a screen can have; the pop-up's rows get closer to fit them */
+typedef struct { const char *name; const char *row[JL_MAXROWS]; } jl_screen_t;
+typedef struct { const jl_screen_t *scr; uint8_t ns, abs_keys; } jl_list_t;
+static const jl_screen_t HOME_SCREENS[] = {
+    {"HOME", {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE", "OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE"}},
+};
+#define HOME_ABS_KEYS 1
+static const jl_screen_t ENV_SCREENS[] = {
+    {"OSC A", {"OSC A", "A WARP", "A TABLE", "A TUNE"}},
+    {"OSC B TUNE", {"B TUNE", "OSC B", "B WARP", "B TABLE"}},          /* Manish: the name stays OSC B TUNE, B TUNE first */
+    {"SUB", {"SUB", "SUB 2"}},
+    {"NOISE", {"NOISE", "NOISE 2"}},
+    {"FILTER", {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE"}},
+};
+static const jl_list_t JLISTS[3] = {
+    {0, 0, 0},
+    {HOME_SCREENS, (uint8_t)(sizeof HOME_SCREENS / sizeof HOME_SCREENS[0]), HOME_ABS_KEYS},
+    {ENV_SCREENS, (uint8_t)(sizeof ENV_SCREENS / sizeof ENV_SCREENS[0]), 0},
+};
+static int jl_n(const jl_screen_t *sc) { int n = 0; while (n < JL_MAXROWS && sc->row[n]) n++; return n; }
+static int jl_base(int l, int s) { int i, b = 0; for (i = 0; i < s; i++) b += jl_n(&JLISTS[l].scr[i]); return b; }     /* rows before screen s */
+static int jl_key0(void) { return JLISTS[wui.jl].abs_keys ? jl_base(wui.jl, wui.jl_s) : 0; }     /* the white key of the shown screen's row 1 */
+static int jl_maxn(int l) { int s, m = 1; for (s = 0; s < JLISTS[l].ns; s++) if (jl_n(&JLISTS[l].scr[s]) > m) m = jl_n(&JLISTS[l].scr[s]); return m; }
+static void jl_open(int l) { wui.jl = (int8_t)l; wui.jl_s = 0; wui.jl_r = 0; wui.jl_moved = 0; wui.jl_used = 0; wui.jl_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1; }
+static void jl_close(void) { wui.jl = 0; wui.dirty = 1; }
+static int jl_shown(void) { return wui.jl && !wui.jl_used && (wui.jl == JL_ENV || wui.jl_moved || fm1_ms - wui.jl_t > 200u); }
+static void jl_move(int d)
+{
+    const jl_list_t *L = &JLISTS[wui.jl];
+    int k = d > 0 ? d : -d;
+    while (k-- > 0) {
+        if (d > 0) {
+            if (wui.jl_r + 1 < jl_n(&L->scr[wui.jl_s])) wui.jl_r++;
+            else if (wui.jl_s + 1 < L->ns) { wui.jl_s++; wui.jl_r = 0; }
+        } else {
+            if (wui.jl_r > 0) wui.jl_r--;
+            else if (wui.jl_s > 0) { wui.jl_s--; wui.jl_r = (int8_t)(jl_n(&L->scr[wui.jl_s]) - 1); }
+        }
+    }
+    wui.jl_moved = 1; wui.jl_used = 0; wui.dirty = 1;
+}
+static void jl_go(void)
+{
+    int pg = title_page(JLISTS[wui.jl].scr[wui.jl_s].row[wui.jl_r]);
+    if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; }
+}
+static void jl_key(int slot)                    /* white key slot (0 = the lowest white key) */
+{
+    const jl_list_t *L = &JLISTS[wui.jl];
+    int s;
+    if (L->abs_keys) {
+        for (s = 0; s < L->ns && slot >= jl_n(&L->scr[s]); s++) slot -= jl_n(&L->scr[s]);
+        if (s >= L->ns) return;
+    } else {
+        s = wui.jl_s;
+        if (slot >= jl_n(&L->scr[s])) return;   /* only the lit keys act */
+    }
+    wui.jl_s = (int8_t)s; wui.jl_r = (int8_t)slot;
+    jl_go();
+    wui.jl_moved = 0; wui.jl_used = 1;          /* gone there: the list hides, letting go does nothing more */
+    if (wui.jl == JL_ENV) jl_close();           /* (off the envelope pages: SEL + ALGORITHM is that page's again) */
+}
+#endif
 
 #if WT_W2
 static int is_mod_page(int pg) { const char *t = PAGES[pg].title; return t[0] == 'M' && t[1] == 'O' && t[2] == 'D'; }
@@ -2517,6 +2603,9 @@ static void wui_input(void)
             if (wui.recst[j] || wui.rpk == j) rec_release(j);
         }
         wui.keys = k; wui.bprev = b; wui.sel_down = (b >> B_SEL) & 1u; wui.navbtn = -1;
+#if WT_W2
+        wui.jl = 0;                            /* rc17: and no jump list under it */
+#endif
         wui.seq_arm = 0; wui.seq_used = 0;     /* a modal consumes Sel release too: never leave shift armed */
         goto ui_leds;
     }
@@ -2559,6 +2648,9 @@ static void wui_input(void)
                 if (wui.keynote[i]) { wq_put(WC_OFF, wui.keynote[i], 0); wui.keynote[i] = 0; }
                 if (wui.recst[i] || wui.rpk == (int)i) rec_release((int)i);
             }
+#if WT_W2
+            if (wui.jl && white_slot[i] >= 0) { if (down) jl_key(white_slot[i]); continue; }     /* rc17: a jump list open: the white keys are its rows */
+#endif
             if (down && wui.navbtn >= 0 && white_slot[i] >= 0 && nav_index(wui.navbtn) >= 0) { nav_jump(white_slot[i]); continue; }       /* a page button held: this key is a shortcut to one of its pages */
 #if WT_W2
             if (steps && wui.smode != SM_GRID && !wui.rec) {        /* STEP EDIT / ENTRY: any key is a note at the cursor; ACCENT: a white key toggles its step's accent */
@@ -2686,8 +2778,7 @@ static void wui_input(void)
         else { wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms; }
 #elif WT_W2                                     /* SEL is shift. The page change waits for release, so SEL+EDIT can open OSC B */
         else {
-            wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms ? fm1_ms : 1;
-            if (nav_index(B_SEL) >= 0) { wui.navbtn = B_SEL; wui.nav_t = wui.sel_t0; wui.nav_used = 0; }
+            wui.sel_down = 1; wui.sel_used = 0; wui.sel_t0 = fm1_ms ? fm1_ms : 1;      /* rc17 (card #1187): held, it opens no list: only a shift */
         }
 #endif
         wui.dirty = 1;
@@ -2731,9 +2822,18 @@ static void wui_input(void)
             }
 #endif
             wui_button((int)i);
+#if WT_W2
+            if (i == (uint32_t)B_HOME) jl_open(JL_HOME);            /* rc17 (card #1187): HOME held is the HOME jump list (HOME_SCREENS) */
+#endif
             if (nav_index((int)i) >= 0) { wui.navbtn = (int8_t)i; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
         }
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
+#if WT_W2
+    if ((wui.jl == JL_HOME && !((b >> B_HOME) & 1u)) || (wui.jl == JL_ENV && !((b >> B_SEL) & 1u))) {    /* rc17: let go: to the highlighted page */
+        if (wui.jl_moved) jl_go();
+        jl_close();
+    }
+#endif
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
 #if WT_W2
         if (wui.seq_arm) {                      /* SEL is a shift on the sequence pages; a tap in STEP EDIT flips its knob page (1/2, 2/2) */
@@ -2808,7 +2908,8 @@ static void wui_input(void)
     if (d) {
 #if WT_W2
         if (wui.sel_down) wui.sel_used = 1;
-        if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {     /* a page button held: SELECT moves the cursor in its list */
+        if (wui.jl) jl_move((int)d);                    /* rc17: a jump list open: SELECT moves its highlight, nothing else */
+        else if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {     /* a page button held: SELECT moves the cursor in its list */
             int ni = nav_index(wui.navbtn), n = nav_count(ni), at = nav_sel(ni), pg;
             at = at < 0 ? (d > 0 ? 0 : n - 1) : (at + (d > 0 ? 1 : n - 1)) % n;
             pg = title_page(NAV[ni].t[at]);
@@ -2836,12 +2937,14 @@ static void wui_input(void)
 #endif
 #if WT_W2
         if (wui.sel_down) wui.sel_used = 1;
-        if (PAGES[wui.page].kind == K_ENV && pid[wui.page][0] >= 0) {     /* rc15 (card #1050): ALGORITHM is DELAY, SEL + ALGORITHM HOLD (PRESETS still loads presets) */
-            int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, id = P_ENV(n, wui.sel_down ? E_HLD : E_DLY);
+        if (wui.jl) jl_move((int)d);                    /* rc17 (card #1187): a jump list open (HOME held, or SEL + ALGORITHM here): ALGORITHM is its cursor only */
+        else if (wui.sel_down && PAGES[wui.page].kind == K_ENV) { jl_open(JL_ENV); wui.jl_moved = 1; }    /* rc17: SEL + ALGORITHM opens the envelope jump list, 1/5 row 1 */
+        else if (PAGES[wui.page].kind == K_ENV && pid[wui.page][0] >= 0) {     /* rc15 (card #1050): ALGORITHM is DELAY (PRESETS still loads presets); rc17: HOLD is the ENV HOLD page */
+            int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, id = P_ENV(n, E_DLY);
             int v = ui_p[id] + (int)(d > 1 || d < -1 ? d * 2 : d) * 10;          /* the knobs' step: 1 % a detent, 2 % fast */
             v = v < 0 ? 0 : v > 1000 ? 1000 : v;
             if (v != ui_p[id]) { ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); }
-            wui.eseg = wui.sel_down ? 3 : 1; wui.eseg_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
+            wui.eseg = 1; wui.eseg_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
         } else if (fx_flag_id(wui.page) >= 0)                              /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker) */
             fx_flag_set(fx_flag_id(wui.page), d > 0);
         else
@@ -2879,6 +2982,7 @@ static void wui_input(void)
     if (wui.toast_t && fm1_ms - wui.toast_t > 1500u) { wui.toast_t = 0; wui.dirty = 1; }
 #if WT_W2
     if (wui.eseg_t && fm1_ms - wui.eseg_t > 1500u) { wui.eseg_t = 0; wui.eseg = 0; wui.dirty = 1; }   /* rc15: the lit envelope segment goes back to green */
+    if (jl_shown() && pop_showing != 4 && !wui.popup) wui.dirty = 1;      /* rc17: HOME held 200 ms: its list shows now, not at the next idle redraw */
 #endif
     if (wui.armed && fm1_ms - wui.armed_t > 5000u) { wui.armed = 0; wui.dirty = 1; }
     if (wui.msg && fm1_ms - wui.msg_t > 3000u) { wui.msg = 0; wui.dirty = 1; }
@@ -2953,6 +3057,13 @@ ui_leds:
                 kl = 0; kd = 0;
                 for (j = 0; j < nav_count(ni); j++) kl |= 1u << slot_key[j];
             }
+#if WT_W2
+            if (wui.jl) {                                               /* rc17: a jump list open: the keys of the screen shown light */
+                int j, n = jl_n(&JLISTS[wui.jl].scr[wui.jl_s]), k0 = jl_key0();
+                kl = 0; kd = 0;
+                for (j = 0; j < n && k0 + j < 16; j++) kl |= 1u << slot_key[k0 + j];
+            }
+#endif
             plat_keys_dim(kd);
             plat_leds(lit, kl);
         }
@@ -3661,7 +3772,8 @@ static void wui_p37page(void);
  * DLY flat on the baseline, A up to the peak, HLD flat on it, D down to the sustain level, a fixed 32 px SUS plateau, R down.
  * A time segment is its knob's share of the range x 64 px (2 px at least when not 0); past 223 px only the time segments
  * shrink. 2 px bright green over a dim green fill, 4 x 4 white corners; the segment last turned white for 1.5 s.
- * A D S R on four r18 knobs (cy 158), DELAY (ALGORITHM) and HOLD (SEL + ALGORITHM) read out on the hint rows. */
+ * A D S R on four r18 knobs (cy 158), DELAY (ALGORITHM) read out on the hint rows. rc17 (card #1187): the second hint row is
+ * [SEL] + ALG JUMP LIST (UI Designer); HOLD is set on the ENV HOLD page and still drawn here (the HLD segment). */
 #define EG_X0 8
 #define EG_X1 231
 #define EG_TOP 46
@@ -3695,7 +3807,7 @@ static void wui_env(void)
 {
     int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, k, i;
     int32_t xs[7], ys[7], x;
-    char vb[16], a1[24], a2[24];
+    char vb[16], a1[24];
     hint_t h;
     env_shape(n, xs, ys);
     for (k = 0; k < 6; k++)                                        /* the fill under the curve, column by column */
@@ -3713,10 +3825,9 @@ static void wui_env(void)
     cv_rect(0, 198, 240, 1, C_TERM_TRACK);
     wui_value(vb, P_ENV(n, E_DLY), ui_p[P_ENV(n, E_DLY)]); str_cpy(a1, "DELAY ", 23); str_cpy(a1 + 6, vb, 17);
     h.kind = H_KNOB; h.a = "ALG"; h.b = 0; h.act = a1; (void)hint_one(4, 204, &h, 1);
-    wui_value(vb, P_ENV(n, E_HLD), ui_p[P_ENV(n, E_HLD)]); str_cpy(a2, "HOLD ", 23); str_cpy(a2 + 5, vb, 18);
     x = 4 + hint_chip(4, 222, "SEL", 1, 1);
     cv_text(x, 223, &FONT_XS, "+", C_WHITE); x += text_w(&FONT_XS, "+");
-    h.act = a2; (void)hint_one(x, 222, &h, 1);
+    h.act = "JUMP LIST"; (void)hint_one(x, 222, &h, 1);
 }
 /* ---- rc15 (card #1052): the header's ON / OFF pill. 46 x 16, 8 px right of the title, centred on the title's capital letters
  * (measured from FONT_M's 'H' ink: cap top and baseline, not the font box). ON: bright green, black power glyph and ON.
@@ -4200,6 +4311,49 @@ static void pop_nav(void)
     }
     pop_list(rows, j, sel, "WHITE KEY  RELEASE");
 }
+#if WT_W2
+/* rc17 (card #1187, UI Designer's review): a jump list's pop-up. The rc12 green-terminal sheet; under its top edge one sub-header
+ * line (the screen's name on the left, PRESS A WHITE KEY: in the middle, s/n on the right when there is more than one screen;
+ * right-aligned ink at x 224, clear of the low-battery dot), a dim green rule, then the rows: key number, name; the highlighted
+ * row a solid bright green bar with black type, the others green on black. The row pitch is 20 px, closer when a screen of the
+ * list has more rows than fit (HOME's 13: 14 px), so a list never scrolls. */
+#define JL_HY (POP_TOP + POP_FRAME + 3)         /* the sub-header's text */
+#define JL_RULE (JL_HY + (int)FONT_XS.h + 2)
+#define JL_Y0 (JL_RULE + 2)                     /* the first row */
+#define JL_Y1 (240 - POP_FRAME - 1)             /* under the last row */
+static int jl_pitch(int l) { int p = (JL_Y1 - JL_Y0) / jl_maxn(l); return p > 20 ? 20 : p; }
+static void pop_jl(void)
+{
+    const jl_list_t *L = &JLISTS[wui.jl];
+    const jl_screen_t *sc = &L->scr[wui.jl_s];
+    int n = jl_n(sc), pitch = jl_pitch(wui.jl), k0 = jl_key0(), j, x0, x1, w;
+    const char *ask = "PRESS A WHITE KEY:";
+    char pos[8];
+    pop_sheet();
+    cv_text(POP_FRAME + 7, JL_HY, &FONT_XS, sc->name, POP_GREEN);
+    x0 = POP_FRAME + 7 + text_w(&FONT_XS, sc->name);
+    x1 = HDR_R;
+    if (L->ns > 1) {
+        fmt_int(pos, wui.jl_s + 1); j = (int)str_len(pos); pos[j++] = '/'; pos[j] = 0; fmt_int(pos + j, L->ns);
+        x1 = HDR_R - text_w(&FONT_XS, pos);
+        cv_text(x1, JL_HY, &FONT_XS, pos, C_WHITE);
+    }
+    w = text_w(&FONT_XS, ask);
+    if (x1 - x0 < w + 12) ask = "WHITE KEY:", w = text_w(&FONT_XS, ask);     /* a long name: the short prompt */
+    if (x1 - x0 >= w + 12) cv_text(x0 + (x1 - x0 - w) / 2, JL_HY, &FONT_XS, ask, POP_GREEN);
+    cv_rect(POP_FRAME, JL_RULE, 240 - 2 * POP_FRAME, 1, POP_DIMG);
+    for (j = 0; j < n; j++) {
+        int y = JL_Y0 + j * pitch, on = j == wui.jl_r, ty = y + (pitch - (int)FONT_XS.h + 1) / 2;
+        char num[6];
+        uint16_t c = on ? C_BLACK : POP_GREEN;
+        if (on) cv_rect(POP_FRAME + 3, y, 240 - 2 * POP_FRAME - 6, pitch, POP_GREEN);
+        fmt_int(num, k0 + j + 1);
+        cv_text(POP_FRAME + 9, ty, &FONT_XS, num, c);
+        cv_text(POP_FRAME + 33, ty, &FONT_XS, sc->row[j], c);
+    }
+    wui.anim = 1;
+}
+#endif
 #if WT_P37
 static void pop_faders(void)
 {
@@ -4233,6 +4387,7 @@ static void wui_content(void)
     else if (wui.fb_down && fm1_ms - wui.fb_t0 > 450u) kind = 3;
 #endif
 #if WT_W2
+    if (jl_shown()) kind = 4;                   /* rc17: a jump list */
     if (wui.popup) kind = 0;                    /* rc14: the metronome / transpose pop-up owns the screen (rc13: no shortcut list under it) */
 #endif
     pop_showing = kind;
@@ -4243,6 +4398,9 @@ static void wui_content(void)
     if (kind) pop_dim();
     if (kind == 1) pop_nav();
     else if (kind == 2) pop_save();
+#if WT_W2
+    else if (kind == 4) pop_jl();
+#endif
 #if WT_P37
     else if (kind == 3) pop_faders();
 #endif

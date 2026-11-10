@@ -4,6 +4,13 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Pop-ups: confirms and list pickers (rc14, firmware only)
+- **Commits** on `cursor/wt2j-rc14` (2026-11-09 CT), on top of rc13 `94d53ef`: PR #10 (`cursor/wt2-popup-style-169d`: 3b9c6f2, 5c5d982, landed 2026-11-07) merged in, with the rc13 screens kept. Built as `out/wt2j-rc14.fwsc` (identity FM-1_922). Not flashed.
+- **Panel:** The SAVE confirm and the shortcut lists are a black sheet with green text, the same greens as the Metronome pop-up (bright green RGB(64, 255, 96), dim green RGB(0, 80, 16), black fill). The sheet runs from under the page title to the bottom of the screen, with a 2px green margin, a 1px green border and 8px of padding. The page title above it is dimmed with the same black checkerboard as the Metronome, Transpose and Count-in pop-ups, so every WT-2 pop-up dims the same way and the screen stays black. The fonts are unchanged: XS 12px, S 15px, M 23px. M can now draw a question mark, so a title can end in ?.
+- **Confirm:** The SAVE page, once armed, asks in M: SAVE PATCH?, SAVE PATTERNS?, SAVE SETUP?, SAVE ALL? or ERASE SLOT?. One or two lines in XS say what will happen (and the name in the slot). NO is on the left and YES is on the right. A small XS hint above each names the key: K1-K4 cancels (turning those knobs already did) and SAVE confirms. YES is a solid green bar with black text. The bottom row reads K1-K4  SAVE. It still cancels itself after 5 seconds. This replaces PRESS SAVE AGAIN.
+- **List picker:** Hold a page button and its shortcut list uses the same sheet. All rows of the list show at once (up to 9, so the rc13 scrolling is no longer needed). The current page is a solid green bar with black text. The other rows are dim green bars. Under the list, XS shows n / total (for example 5 / 9). The bottom row reads WHITE KEY  RELEASE. A white key still jumps, SELECT still moves through the list, and letting go still closes it. The list does not open while the Metronome or Transpose pop-up is up.
+- **Not changed:** the Metronome, Transpose, Count-in and PRESET pop-ups, the low-battery dot (still drawn last, over every pop-up), 206 parameters, the patch format, SysEx and the wasm.
+
 ### Sequencer hints, Battery page, knob colours, PRESETS knob (rc13, firmware only)
 - **Commits** on `cursor/wt2j-rc13` (2026-11-09 CT), on top of rc12 `541b6f5`: first pass `998f18c` / `665130a` / `f83cf9c` / `85255db` / `d9a3e25`, then the final pass to UI Designer's rc13 spec (see the commits after `d9a3e25`), then UI Designer's review fixes `6884552` / `4aae594`, then review3 (the empty battery outline on USB). Kanban cards 970 / 971 / 972 / 973 on "App - WT-2 FM-1".
 - **Sequencer (card 973):**

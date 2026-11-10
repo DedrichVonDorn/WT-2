@@ -166,7 +166,7 @@ def render(ttf, px, scale, pixel, first, last):
 
 # X0X: the characters a face is ever drawn with, where that is fewer than its range: the others are
 # empty (no width, no bitmap). M shows knob values that are words (OFF, C#3, FWD, 1/16, LP 40%).
-KEEP = {"M": " #%+-./0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+KEEP = {"M": " #%+-./0123456789:?ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
 
 
 def main(out):

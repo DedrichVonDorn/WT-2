@@ -20,6 +20,8 @@
  *
  * SAVE: the SAVE button opens the SAVE page: K1 picks a user slot (U1..U18: NUSER, as many as the two patch objects hold), K2 what to store (the patch, the 16 patterns, both, or erase the slot);
  * press SAVE again to do it. ALGORITHM steps through the factory patches and the saved ones. Stored in the flash store (plat_store_*).
+ * The armed confirm, and the list that appears while a page button is held, are green-on-black pop-ups (pop_panel): the page behind them is dimmed,
+ * and the keys that already did the job still do it.
  *
  * MODULATION BY HAND: hold SEL, choose the source with ALGORITHM, and turn the knob of the parameter you want it on
  * (on any page): the dial then shows that source's amount on it. SEL tapped (not held) opens the list pages MOD 1-8. */
@@ -2835,6 +2837,7 @@ ui_leds:
 
 /* ---- drawing: the screen is drawn in four 240 x 60 bands (the canvas is small: the pool holds the wavetables and the effects);
  * every band draws the whole picture and what falls outside it is clipped ---- */
+static int pop_showing;             /* a confirm or list picker is up: the sub-header is left off so the sheet does not cut it */
 #define C_MODB RGB(90, 170, 255)                /* modulation: blue (the marker and the amount) */
 #define C_MODD RGB(40, 100, 200)                /* the range ring */
 
@@ -3533,7 +3536,7 @@ static void wui_content_page(void)
     if (wui.sel_down && !WT_W2) {               /* modulation by hand: the source is on show (WT-2 uses SEL as shift, so this stays off) */
         cv_text(6, 3, &FONT_M, "MOD", C_MODB);
         cv_text(66, 3, &FONT_M, wt_src_names[wui.mod_src], C_HI);
-        cv_text(6, 26, &FONT_XS, wui.sel_latched ? "TURN ANY KNOB  SEL ENDS" : "TURN ANY KNOB WHILE HOLDING SEL", C_GRAY);
+        if (!pop_showing) cv_text(6, 26, &FONT_XS, wui.sel_latched ? "TURN ANY KNOB  SEL ENDS" : "TURN ANY KNOB WHILE HOLDING SEL", C_GRAY);
     } else {
 #if WT_W2
         if (osc_ring_at(wui.page) >= 0) { char ht[20]; osc_header(ht); cv_text(6, 3, &FONT_M, ht, C_HI); }
@@ -3541,6 +3544,7 @@ static void wui_content_page(void)
 #endif
         cv_text(6, 3, &FONT_M, pg->title, C_HI);
         cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
+        if (!pop_showing) {
 #if WT_W2
         if (osc_ring_at(wui.page) < 0) {        /* oscillator pages carry their own n/8 in the title */
 #endif
@@ -3557,6 +3561,7 @@ static void wui_content_page(void)
             int32_t px = HDR_R - text_w(&FONT_XS, "100%"), cx = px - 4 - text_w(&FONT_XS, "CPU");
             cv_text(cx - 4 - text_w(&FONT_XS, cm), 26, &FONT_XS, cm, C_AMB);
             cv_text(cx, 26, &FONT_XS, "CPU", C_DIM); cv_text(HDR_R - text_w(&FONT_XS, b), 26, &FONT_XS, b, C_GRAY);
+        }
         }
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
@@ -3655,7 +3660,7 @@ static void wui_content_page(void)
 #endif
             : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
         if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 160, &FONT_XS, nm, C_HI);
-        if (wui.armed) { if (WT_W2) cv_rect(0, 174, 240, 26, C_TERM_BG); cv_text(6, 176, &FONT_M, "PRESS SAVE AGAIN", WT_W2 ? C_TERM_FG : C_AMB); }
+        if (wui.armed) { /* the confirm pop-up is drawn over the page */ }
         else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? C_WARN : C_HI);
         else cv_text(6, 176, &FONT_S, "SAVE TWICE TO CONFIRM", C_DIM);
         if (wui.armed || wui.msg) wui.anim = 1;
@@ -3688,20 +3693,8 @@ static void wui_p37page(void)                   /* what the controls report: the
 static void wui_p37overlay(void)                 /* the fader assignment while FADER BANK is held, or the readout of a fader / cutoff knob just moved */
 {
     char b[16];
-    int i;
-    if (wui.fb_down && fm1_ms - wui.fb_t0 > 450u) {
-        cv_rect(8, 60, 224, 140, RGB(10, 10, 16)); cv_rect(8, 60, 224, 2, C_HI); cv_rect(8, 198, 224, 2, C_HI);
-        fmt_int(b, wui.fbank + 1);
-        cv_text(14, 66, &FONT_S, "FADER BANK", C_HI); cv_text(104, 66, &FONT_S, b, C_AMB);
-        cv_text(124, 70, &FONT_XS, "TURN K5-K8", C_GRAY);
-        for (i = 0; i < 4; i++) {
-            int id = fdr_get(wui.fbank, i);
-            fmt_int(b, i + 1);
-            cv_text(14, 92 + i * 24, &FONT_S, "F", C_GRAY); cv_text(24, 92 + i * 24, &FONT_S, b, C_GRAY);
-            cv_text(44, 92 + i * 24, &FONT_S, id >= 0 ? pname(id) : "-", C_WHITE);
-        }
-        wui.anim = 1;
-    } else if (wui.ft_t) {
+    if (wui.fb_down && fm1_ms - wui.fb_t0 > 450u) wui.anim = 1;   /* the fader list is the shared pop-up, drawn with the others */
+    else if (wui.ft_t) {
         if (wui.ft_id >= 0 && wui.ft_id < P_COUNT) {
             wui_value(b, wui.ft_id, ui_p[wui.ft_id]);
             cv_rect(0, 214, 240, 26, RGB(10, 10, 16)); cv_rect(0, 214, 240, 2, C_HI);
@@ -3774,33 +3767,236 @@ static void wui_popup(void)
 }
 #endif
 
+/* ---- pop-ups. One chrome for every confirm and every list picker. A pattern-number pop-up or an effects-reset
+ * pop-up can call pop_dim, pop_panel, pop_confirm or pop_list: the behaviour of those screens lives with them.
+ * The FM-1 panel is RGB565 (lcd.c COLMOD 0x55), so the page behind a pop-up is mixed with grey. A 1-bit panel
+ * would checkerboard every other pixel instead (pop_grey returns 0).
+ * From the outside of the panel: 2px margin, 1px border, 8px padding. The bottom row is the keys
+ * that already work while the pop-up is open.
+ * Colours are the metronome pop-up on origin/cursor/wt2j-rc3 (commit 36d602d and later): black fill,
+ * green ink RGB(64, 255, 96), and the dim track green RGB(0, 80, 16) for unselected rows. */
+#define POP_PAD 8
+#define POP_FRAME 3                 /* 2px margin + 1px border */
+#define POP_IN (POP_FRAME + POP_PAD)
+#define POP_TOP 27                  /* under the page title, so that line is dimmed and not cut */
+#define POP_FOOT_Y 213              /* S, then 8px pad, then the 3px edge at the bottom of the screen */
+#define POP_CX POP_IN
+#define POP_CW (240 - 2 * POP_IN)
+#define POP_CY (POP_TOP + POP_IN)
+#define POP_FILL 1                  /* selected choice: solid bar, inverted text. 0 draws a 2px underline instead */
+#define POP_GREEN RGB(64, 255, 96)  /* metronome ink */
+#define POP_DIMG RGB(0, 80, 16)     /* metronome dim track: unselected rows */
+
+static int pop_grey(void)
+{
+    /* RGB565. A 1-bit framebuffer returns 0 and gets the checkerboard.
+     * rc14: WT-2 keeps its solid-black pages, so its pop-ups dim with the same black checkerboard as the metronome,
+     * transpose and count-in pop-ups (modal_panel) instead of the grey wash. */
+    return !WT_W2;
+}
+/* three parts grey (176) to one part of the pixel: a dark page lands near RGB(140), light enough for black type */
+static uint16_t pop_mix(uint16_t c)
+{
+    uint32_t r = c >> 11, g = (c >> 5) & 63u, b = c & 31u;
+    r = (r + 22u * 3u) >> 2;
+    g = (g + 44u * 3u) >> 2;
+    b = (b + 22u * 3u) >> 2;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+static void pop_dim(void)
+{
+    uint32_t i, n = cv_w * cv_h;
+    for (i = 0; i < n; i++) {
+        if (pop_grey()) cv_px[i] = swap16(pop_mix(swap16(cv_px[i])));
+        else if (((int)(i % cv_w) + (int)(i / cv_w) - cv_oy) & 1) cv_px[i] = 0;     /* the modal_panel checker: same phase in every band */
+    }
+}
+/* The sheet starts under the title and runs to the bottom edge, so body text is covered whole and the title stays.
+ * x,y,w,h are the outer box, including the 2px margin and the 1px border. */
+static void pop_panel(int x, int y, int w, int h)
+{
+    cv_rect(x, y, w, h, POP_GREEN);
+    cv_rect(x + POP_FRAME, y + POP_FRAME, w - 2 * POP_FRAME, h - 2 * POP_FRAME, C_BLACK);
+}
+static void pop_sheet(void)
+{
+    pop_panel(0, POP_TOP, 240, 240 - POP_TOP);
+}
+/* room for a block centred above the footer, on a 4px grid */
+static int pop_place(int block_h)
+{
+    int room = POP_FOOT_Y - 8 - POP_CY, cy;
+    if (block_h > room) block_h = room;
+    cy = POP_CY + (room - block_h) / 2;
+    cy &= ~3;
+    if (cy < POP_CY) cy = POP_CY;
+    return cy;
+}
+static void pop_center(int x, int y, int w, const felucca_font_t *f, const char *s, uint16_t c)
+{
+    int tw = text_w(f, s), tx = x + (w - tw) / 2;
+    if (tx < 2) tx = 2;
+    cv_text(tx, y, f, s, c);
+}
+static void pop_footer(const char *s)
+{
+    pop_center(POP_CX, POP_FOOT_Y, POP_CW, &FONT_S, s, POP_GREEN);
+}
+/* key hint in XS, then NO or YES in S. on: the choice that the keys will do. */
+static void pop_choice(int x, int y, int w, const char *key, const char *label, int on)
+{
+    int lw = text_w(&FONT_S, label), bw = lw + 16, bx, tx;
+    if (bw < 48) bw = 48;
+    if (bw > w) bw = w;
+    bx = x + (w - bw) / 2;
+    tx = bx + (bw - lw) / 2;
+    if (key && key[0]) pop_center(x, y, w, &FONT_XS, key, POP_GREEN);
+    y += (int)FONT_XS.h + 4;
+#if POP_FILL
+    if (on) { cv_rect(bx, y, bw, 24, POP_GREEN); cv_text(tx, y + 4, &FONT_S, label, C_BLACK); }
+    else cv_text(tx, y + 4, &FONT_S, label, POP_GREEN);
+#else
+    cv_text(tx, y + 4, &FONT_S, label, POP_GREEN);
+    if (on) cv_rect(tx, y + 4 + (int)FONT_S.h, lw, 2, POP_GREEN);
+#endif
+}
+static int pop_body_h(const char *b)
+{
+    return (int)FONT_M.h + 8 + (int)FONT_XS.h + (b && b[0] ? 4 + (int)FONT_XS.h : 0) + 16 + (int)FONT_XS.h + 4 + 24;
+}
+static void pop_confirm(const char *title, const char *a, const char *b, const char *lk, const char *rk,
+                        const char *left, const char *right, int sel, const char *foot)
+{
+    int cx = POP_CX, cw = POP_CW, cy = pop_place(pop_body_h(b)), col;
+    pop_sheet();
+    pop_center(cx, cy, cw, &FONT_M, title, POP_GREEN); cy += (int)FONT_M.h + 8;
+    if (a && a[0]) { pop_center(cx, cy, cw, &FONT_XS, a, POP_GREEN); cy += (int)FONT_XS.h; }
+    if (b && b[0]) { cy += 4; pop_center(cx, cy, cw, &FONT_XS, b, POP_GREEN); cy += (int)FONT_XS.h; }
+    cy += 16;
+    col = (cw - 16) / 2;
+    pop_choice(cx, cy, col, lk, left, sel == 0);
+    pop_choice(cx + col + 16, cy, col, rk, right, sel == 1);
+    pop_footer(foot);
+    wui.anim = 1;
+}
+static void pop_num_name(char *d, int n, int num, const char *name)
+{
+    int k;
+    fmt_int(d, num);
+    k = (int)str_len(d);
+    if (k + 2 < n) { d[k++] = ' '; d[k++] = ' '; d[k] = 0; }
+    str_cpy(d + k, name ? name : "-", (unsigned)(n - k));
+}
+static void pop_save(void)
+{
+    const char *title = "SAVE PATCH?", *a = "SLOT IS EMPTY", *b = 0;
+    const char *nm = uname[wui.slot % NUSER];
+    if (wui.what == 1) { title = "SAVE PATTERNS?"; a = "STORES ALL 16 PATTERNS"; }
+    else if (wui.what == 2) {
+        title = "SAVE SETUP?";
+#if WT_NODRUMS
+        a = "STORES MIDI, SCALE, CLOCK, SHAPES";
+#else
+        a = "STORES DRUMS, KITS, MIDI SETUP";
+#endif
+    } else if (wui.what == 3) title = "SAVE ALL?";
+    else if (wui.what == 4) { title = "ERASE SLOT?"; a = "EMPTIES THE SLOT"; }
+    if (wui.what == 0 || wui.what == 3) a = nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY";
+    if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) b = nm;
+    /* K1-K4 already drop the arm; SAVE does the thing. YES is that key. */
+    pop_confirm(title, a, b, "K1-K4", "SAVE", "NO", "YES", 1, "K1-K4  SAVE");
+}
+/* rows of S. More than nine keeps the selected row in the middle and shows the ones next to it.
+ * sel < 0: nothing is the current row, so every row is the dim green bar. */
+static void pop_list(const char *const *rows, int n, int sel, const char *foot)
+{
+    int cx = POP_CX, cw = POP_CW, cy, vis, start, i, k, block;
+    char ctr[16];
+    if (n < 1) return;
+    vis = n > 9 ? 9 : n;
+    start = 0;
+    if (n > vis) {
+        start = (sel < 0 ? 0 : sel) - vis / 2;
+        if (start < 0) start = 0;
+        if (start > n - vis) start = n - vis;
+    }
+    block = vis * (int)FONT_S.h + 8 + (int)FONT_XS.h;
+    pop_sheet();
+    cy = pop_place(block);
+    for (i = 0; i < vis; i++) {
+        int idx = start + i, on = idx == sel;
+        if (idx < 0 || idx >= n || !rows[idx]) { cy += (int)FONT_S.h; continue; }
+        cv_rect(cx, cy, cw, (int)FONT_S.h, on ? POP_GREEN : POP_DIMG);
+        pop_center(cx, cy, cw, &FONT_S, rows[idx], on ? C_BLACK : POP_GREEN);
+        cy += (int)FONT_S.h;
+    }
+    cy += 8;
+    if (sel >= 0) fmt_int(ctr, sel + 1); else { ctr[0] = '0'; ctr[1] = 0; }
+    k = (int)str_len(ctr);
+    ctr[k++] = ' '; ctr[k++] = '/'; ctr[k++] = ' '; ctr[k] = 0;
+    fmt_int(ctr + k, n);
+    pop_center(cx, cy, cw, &FONT_XS, ctr, POP_GREEN);
+    pop_footer(foot);
+    wui.anim = 1;
+}
+static void pop_nav(void)
+{
+    int ni = nav_index(wui.navbtn), n = nav_count(ni), j, sel = -1;
+    char store[9][28];
+    const char *rows[9];
+    for (j = 0; j < n && j < 9; j++) {
+        pop_num_name(store[j], 28, j + 1, NAV[ni].t[j]);
+        rows[j] = store[j];
+        if (title_page(NAV[ni].t[j]) == wui.page) sel = j;
+    }
+    pop_list(rows, j, sel, "WHITE KEY  RELEASE");
+}
+#if WT_P37
+static void pop_faders(void)
+{
+    int i, k, cx = POP_CX, cw = POP_CW, cy;
+    char store[4][24], title[16];
+    str_cpy(title, "FADER BANK ", 16);
+    k = (int)str_len(title);
+    fmt_int(title + k, wui.fbank + 1);
+    pop_sheet();
+    cy = pop_place((int)FONT_M.h + 8 + 4 * 20);
+    pop_center(cx, cy, cw, &FONT_M, title, POP_GREEN);
+    cy += (int)FONT_M.h + 8;
+    for (i = 0; i < 4; i++) {
+        int id = fdr_get(wui.fbank, i);
+        pop_num_name(store[i], 24, i + 1, id >= 0 ? pname(id) : "-");
+        cv_rect(cx, cy + 2, cw, (int)FONT_S.h, POP_DIMG);
+        pop_center(cx, cy + 2, cw, &FONT_S, store[i], POP_GREEN);
+        cy += 20;
+    }
+    pop_footer("K5-K8  RELEASE");
+    wui.anim = 1;
+}
+#endif
+
 static void wui_content(void)
 {
+    int kind = 0;
+    if (wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) kind = 1;
+    else if (wui.armed && PAGES[wui.page].btn == B_SAVE) kind = 2;
+#if WT_P37
+    else if (wui.fb_down && fm1_ms - wui.fb_t0 > 450u) kind = 3;
+#endif
+#if WT_W2
+    if (wui.popup) kind = 0;                    /* rc14: the metronome / transpose pop-up owns the screen (rc13: no shortcut list under it) */
+#endif
+    pop_showing = kind;
     wui_content_page();
 #if WT_P37
     wui_p37overlay();
 #endif
-    if (!wui.popup && wui.navbtn >= 0 && !wui.nav_used && fm1_ms - wui.nav_t > 200u && nav_index(wui.navbtn) >= 0) {       /* the shortcut list */
-        int ni = nav_index(wui.navbtn), n = nav_count(ni), j, top = nav_top(ni), vis = n < NAV_ROWS ? n : NAV_ROWS, sl = nav_sel(ni);
-        char nb[8];
-        cv_rect(8, 38, 224, 24 + vis * 20, (WT_W2 ? C_TERM_BG : RGB(10, 10, 16))); cv_rect(8, 38, 224, 2, (WT_W2 ? C_TERM_FG : C_HI)); cv_rect(8, 60 + vis * 20, 224, 2, (WT_W2 ? C_TERM_FG : C_HI));
-        cv_text(14, 44, &FONT_XS, NAV[ni].name, (WT_W2 ? C_TERM_FG : C_HI)); cv_text(60, 44, &FONT_XS, "PRESS A WHITE KEY:", (WT_W2 ? C_TERM_FG : C_GRAY));
-        if (n > NAV_ROWS) {                     /* a long list: where the cursor is, and which way there is more */
-            int k;
-            fmt_int(nb, sl < 0 ? top + 1 : sl + 1); k = (int)str_len(nb); nb[k++] = '/'; nb[k] = 0; fmt_int(nb + k, n);
-            cv_text(HDR_R - 1 - text_w(&FONT_XS, nb), 44, &FONT_XS, nb, (WT_W2 ? C_TERM_FG : C_GRAY));   /* rc13 review: ink ends at x 224, as the CPU % (a digit inks 1 px further than %) */
-            if (top > 0) cv_rect(118, 60, 4, 2, (WT_W2 ? C_TERM_FG : C_AMB));
-            if (top + vis < n) cv_rect(118, 58 + vis * 20, 4, 2, (WT_W2 ? C_TERM_FG : C_AMB));
-        }
-        for (j = top; j < top + vis; j++) {
-            int y = 62 + (j - top) * 20;
-            fmt_int(nb, j + 1);
-            if (j == sl) cv_rect(10, y - 2, 220, 20, (WT_W2 ? C_TERM_FG : RGB(40, 40, 52)));
-            cv_text(16, y, &FONT_S, nb, WT_W2 ? (j == sl ? C_TERM_BG : C_TERM_FG) : C_AMB);
-            cv_text(40, y, &FONT_S, NAV[ni].t[j], WT_W2 ? (j == sl ? C_TERM_BG : C_TERM_FG) : (j == sl ? C_HI : C_WHITE));
-        }
-        wui.anim = 1;
-    }
+    if (kind) pop_dim();
+    if (kind == 1) pop_nav();
+    else if (kind == 2) pop_save();
+#if WT_P37
+    else if (kind == 3) pop_faders();
+#endif
     if (wui.toast_t) {                          /* the table PRESETS just chose, over the picture */
         const char *tn = wui.toast2;
         cv_rect(10, 84, 220, 66, (WT_W2 ? C_TERM_BG : RGB(10, 10, 16))); cv_rect(10, 84, 220, 2, (WT_W2 ? C_TERM_FG : C_HI)); cv_rect(10, 148, 220, 2, (WT_W2 ? C_TERM_FG : C_HI));

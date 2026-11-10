@@ -394,6 +394,14 @@ int main(int argc, char **argv)
                 wui.page = (int8_t)page_named("OSC A");
                 sim_buttons |= 1u << B_SEL; for (k = 0; k < 15; k++) frame();
                 CHECK(n == 8 && n > NAV_ROWS, "SEL list has %d rows", n);
+                {   /* rc13 review: the header band's right-aligned text (the CPU %, the list's n/8) ends at x 224, clear of the low-battery dot */
+                    int x, y, ok = 1; uint16_t fill = fb[42 * 240 + 225];
+                    for (y = 26; y < 38; y++) for (x = 225; x < 240; x++) if (fb[y * 240 + x] != C_BG) ok = 0;
+                    for (y = 42; y < 59; y++) for (x = 225; x < 240; x++) if (fb[y * 240 + x] != (x < 232 ? fill : C_BG)) ok = 0;
+                    CHECK(ok, "CPU %% and the list's n/8 end at x 224");
+                    for (y = 26, ok = 0; y < 38; y++) for (x = 200; x < 225; x++) if (fb[y * 240 + x] != C_BG) ok = 1;
+                    CHECK(ok, "the CPU %% is still there");
+                }
                 for (r = 1; r <= n + 2; r++) {
                     int sl, top;
                     turn(EN_SELECT, 1);
@@ -646,6 +654,14 @@ int main(int argc, char **argv)
                     CHECK(fb[84 * 240 + 56] == 0xF986, "low: the fill is red (%04x)", fb[84 * 240 + 56]);
                     sim_usb_power = 1; frame(); frame(); CHECK(!wui.batt_dot && fb[36 * 240 + 231] != 0xF986, "USB power: no dot");
                     CHECK(fb[84 * 240 + 56] == C_TERM_FG, "USB power: the fill is green (%04x)", fb[84 * 240 + 56]);
+                    {   /* rc13 review: on USB the level is --% (the reading is the charging voltage), drawn as with no reading at all */
+                        static uint16_t num[34 * 240]; int same;
+                        memcpy(num, fb + 114 * 240, sizeof num);
+                        sim_batt_raw = -1; frame(); frame();
+                        same = !memcmp(num, fb + 114 * 240, sizeof num);
+                        CHECK(same && batt_usb_power(), "USB power: --%% not a number");
+                        sim_batt_raw = 520; frame(); frame();
+                    }
                     sim_usb_power = 0; frame();
                     press(B_HOME); CHECK(wui.page == sp, "HOME goes back to the page before BATTERY (%s)", PAGES[wui.page].title);
                     frame(); CHECK(wui.batt_dot && fb[36 * 240 + 231] == 0xF986, "the dot on the GRID too");
@@ -826,6 +842,15 @@ int main(int argc, char **argv)
         turn(EN_K2, 1); CHECK(st->flags & SF_SLIDE, "page 2 K2 slide on");
         turn(EN_K3, 1); turn(EN_K3, -1); CHECK(!(st->flags & SF_TIE) && (st->flags & SF_ON), "page 2 K3 tie on/off");
         snap("rc10_step_edit_page2");
+        {   /* rc13 review: the knob page is in header line 2 ("S02  ...  2/2"), not on the knob row by the COND / LOCK ring */
+            static uint16_t hl[15 * 240]; int x, y, lit = 0;
+            for (y = 18; y < 33; y++) for (x = 200; x < 233; x++) lit += fb[y * 240 + x] != C_BG;
+            CHECK(lit, "STEP EDIT header line 2 ends with the knob page");
+            memcpy(hl, fb + 18 * 240, sizeof hl);
+            press(B_SEL); frame();
+            CHECK(memcmp(hl, fb + 18 * 240, sizeof hl), "header line 2 shows 1/2 after 2/2");
+            press(B_SEL); frame(); CHECK(wui.kpage == 1, "back on page 2 (%d)", wui.kpage);
+        }
         sim_buttons |= 1u << B_SEL; frame(); turn(EN_K1, 1); sim_buttons &= ~(1u << B_SEL); frame();
         CHECK(wui.kpage == 1, "SEL used with a knob is not a tap (%d)", wui.kpage);
         press(B_SEL); CHECK(wui.kpage == 0, "SEL tap back to page 1");

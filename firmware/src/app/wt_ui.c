@@ -3219,6 +3219,7 @@ static void wui_seq(void)
         const wt_step_t *st = &q->step[cur % WT_NSTEP];
         b[0] = 'S'; fmt2(b + 1, cur + 1); b[3] = ' '; b[4] = ' ';
         if (st->note[0]) seq_note_label(b + 5, st, (int)q->trans - 24); else str_cpy(b + 5, "---", 4);
+        n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n++] = (char)('1' + (wui.kpage & 1)); b[n++] = '/'; b[n++] = '2'; b[n] = 0;   /* rc13 review: the knob page here, "S05  C4  1/2", not on the knob row */
     }
     else if (m == SM_ENTRY) { str_cpy(b, "INC ", 8); fmt_int(b + 4, E_INC[wui.e_inc & 3]); n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n++] = 'S'; fmt2(b + n, cur + 1); }
     else { int a = 0; for (j = 0; j < 16; j++) { int si = sp * 16 + j; if (si < len && q->step[si].note[0] && (q->step[si].flags & SF_ACCENT)) a++; } fmt_int(b, a); str_cpy(b + str_len(b), " ON", 4); }
@@ -3269,8 +3270,6 @@ static void wui_seq(void)
                 else { str_cpy(lb, "LOCK ", 12); str_cpy(lb + 5, LKP[ls].tag, 6); seq_dial(204, lb, t + k2, f); }
             }
         }
-        b[0] = (char)('1' + (wui.kpage & 1)); b[1] = '/'; b[2] = '2'; b[3] = 0;
-        seq_rtext(232, 148, &FONT_XS, b, C_WHITE);                     /* the knob page, on the knob row */
         if (wui.kpage == 0) hint_rows(HE1, NH(HE1), HE2, NH(HE2), 8);
         else hint_rows(HL1, NH(HL1), HL2, NH(HL2), 8);
     } else if (m == SM_ENTRY) {
@@ -3319,11 +3318,11 @@ static void wui_batt(void)
     rr_outline(48, 56, 128, 56, 8, 3, C_WHITE);                         /* the body 128 x 56, 3 px, radius 8; the nub */
     cv_rect(176, 72, 6, 24, C_WHITE);
     if (pct > 0) { int32_t fw = (116 * pct + 50) / 100; cv_rect(54, 62, fw, 44, low ? C_SEQ_RED : C_TERM_FG); }   /* the fill, inset 6 px */
-    if (pct >= 0) fmt_int(b, pct); else str_cpy(b, "--", 4);
+    if (pct >= 0 && !usb) fmt_int(b, pct); else str_cpy(b, "--", 4);   /* rc13 review: on USB the reading is the charging voltage, so --% */
     lw = text_w(&FONT_L, b); pw = text_w(&FONT_M, "%"); lx = 120 - (lw + 2 + pw) / 2;
     cv_text(lx, 114, &FONT_L, b, C_WHITE);                              /* L digits and an M %, on one baseline */
     cv_text(lx + lw + 2, 114 + FONT_L.h - FONT_M.h - 2, &FONT_M, "%", C_WHITE);
-    seq_ctext(120, 154, &FONT_S, usb ? "USB POWER" : pct < 0 ? "NO READING" : "ON BATTERY", C_WHITE);   /* (charging cannot be detected: no bolt, no CHARGING / FULL) */
+    seq_ctext(120, 154, &FONT_S, usb ? "ON USB POWER" : pct < 0 ? "NO READING" : "ON BATTERY", C_WHITE);   /* (charging cannot be detected: no bolt, no CHARGING / FULL) */
     if (thr) fmt_pct(b, thr); else str_cpy(b, "OFF", 4);
     seq_dial(36, "LOW ALERT", b, thr * 1000 / BATT_THR_MAX);
     hint_rows(HB1, NH(HB1), 0, 0, 8);
@@ -3520,6 +3519,7 @@ static void wui_mixer(void)
 #if WT_P37
 static void wui_p37page(void);
 #endif
+#define HDR_R 226                               /* rc13 review: right-aligned header-band text ends here (ink at x 224), clear of the low-battery dot */
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -3550,8 +3550,13 @@ static void wui_content_page(void)
 #endif
         if (ui_p[P_SCALE]) { str_cpy(b, E_ROOT[ui_p[P_ROOT] % 12], 3); { int ln = (int)str_len(b); b[ln++] = ' '; str_cpy(b + ln, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], 14 - ln); } cv_text(60, 26, &FONT_XS, b, C_AMB); }
         fmt_pct(b, (int32_t)plat_cpu_pct());
-        cv_text(176, 26, &FONT_XS, ui_p[P_CPUMODE] == 2 ? "SAVE" : synth.lane_budget < WT_NVOICES * 2 * WT_MAXUNI ? "LIMIT" : "", C_AMB);
-        cv_text(190, 26, &FONT_XS, "CPU", C_DIM); cv_text(212, 26, &FONT_XS, b, C_GRAY);
+        {   /* rc13 review: the readout ends at x 224 on every page (clear of the low-battery dot at 229..234); the % right-aligned,
+             * CPU left of the widest "100%", SAVE / LIMIT left of CPU, so nothing jumps and nothing overlaps */
+            const char *cm = ui_p[P_CPUMODE] == 2 ? "SAVE" : synth.lane_budget < WT_NVOICES * 2 * WT_MAXUNI ? "LIMIT" : "";
+            int32_t px = HDR_R - text_w(&FONT_XS, "100%"), cx = px - 4 - text_w(&FONT_XS, "CPU");
+            cv_text(cx - 4 - text_w(&FONT_XS, cm), 26, &FONT_XS, cm, C_AMB);
+            cv_text(cx, 26, &FONT_XS, "CPU", C_DIM); cv_text(HDR_R - text_w(&FONT_XS, b), 26, &FONT_XS, b, C_GRAY);
+        }
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
     if (pg->kind == K_PERF) { wui_perf(); return; }
@@ -3782,7 +3787,7 @@ static void wui_content(void)
         if (n > NAV_ROWS) {                     /* a long list: where the cursor is, and which way there is more */
             int k;
             fmt_int(nb, sl < 0 ? top + 1 : sl + 1); k = (int)str_len(nb); nb[k++] = '/'; nb[k] = 0; fmt_int(nb + k, n);
-            cv_text(226 - text_w(&FONT_XS, nb), 44, &FONT_XS, nb, (WT_W2 ? C_TERM_FG : C_GRAY));
+            cv_text(HDR_R - 1 - text_w(&FONT_XS, nb), 44, &FONT_XS, nb, (WT_W2 ? C_TERM_FG : C_GRAY));   /* rc13 review: ink ends at x 224, as the CPU % (a digit inks 1 px further than %) */
             if (top > 0) cv_rect(118, 60, 4, 2, (WT_W2 ? C_TERM_FG : C_AMB));
             if (top + vis < n) cv_rect(118, 58 + vis * 20, 4, 2, (WT_W2 ? C_TERM_FG : C_AMB));
         }

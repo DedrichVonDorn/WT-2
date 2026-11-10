@@ -401,7 +401,7 @@ int main(int argc, char **argv)
     press(B_EDIT); turn(EN_SELECT, 4);
     shot("rc10", "rc10_step_edit", "STEPS: press EDIT, SELECT to step 5", "STEP EDIT: white cursor; K1 NOTE K2 VEL K3 GATE K4 COND (5-100 %, then the trig conditions); a key replaces the note, keys within 50 ms a chord.");
     press(B_SEL);
-    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: tap SEL", "Page 2/2: K1 LEN, K2 SLIDE, K3 TIE, K4 LOCK (rc12: the chosen parameter's lock on this step, OFF here).");
+    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: tap SEL", "Page 2/2 (shown at the end of header line 2): K1 LEN, K2 SLIDE, K3 TIE, K4 LOCK (rc12: the chosen parameter's lock on this step, OFF here).");
     press(B_SEL); turn(EN_SELECT, 3); turn(EN_K4, 5); turn(EN_K4, 8);
     shot("rc10", "rc10_step_edit_cond", "STEP EDIT on step 8: K4 past 100 %", "A trig condition by name (here 1:3); the cond mark on the step.");
     press(B_SEQ); wui.sp = 0;
@@ -501,7 +501,7 @@ int main(int argc, char **argv)
         sim_batt_raw = raw8; frame(); frame();
         shot("rc13", "rc13_battery_low", "BATTERY at 8 % (LOW ALERT 10 %)", "At or below LOW ALERT the fill turns red and the red dot shows at the top right of every screen.");
         sim_usb_power = 1; frame(); frame();
-        shot("rc13", "rc13_battery_usb", "BATTERY with a USB host", "USB POWER: no dot. The level reads the (higher) charging voltage; the FM-1 has no charge-status line, so no CHARGING / FULL.");
+        shot("rc13", "rc13_battery_usb", "BATTERY with a USB host", "ON USB POWER and --%: no dot, the fill stays green. The level reads the (higher) charging voltage, so no number; the FM-1 has no charge-status line, so no CHARGING / FULL.");
         sim_usb_power = 0; turn(EN_K1, -2); frame();
         shot("rc13", "rc13_battery_alert_off", "BATTERY: K1 LOW ALERT to OFF", "LOW ALERT OFF: no red fill, no dot.");
         turn(EN_K1, 2); seq_demo(); wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.dirty = 1; frame(); frame();
@@ -509,7 +509,7 @@ int main(int argc, char **argv)
         wui.page = (int8_t)page_named("FILTER"); wui.popup = 1; wui.dirty = 1; frame(); frame();
         shot("rc13", "rc13_low_dot_popup", "Sel + Seq at 8 %", "The dot stays on top of pop-ups.");
         wui.popup = 0; wui.dirty = 1; frame(); frame();
-        shot("rc13", "rc13_low_dot_page", "FILTER at 8 %", "On the synth pages the dot sits over the lower right of the CPU readout's % (x 228-232, y 33-37).");
+        shot("rc13", "rc13_low_dot_page", "FILTER at 8 %", "On the synth pages the dot sits clear of the CPU readout, which ends at x 224 on every page.");
         sim_batt_raw = -1; frame(); clear_ui_state();
     }
 #endif

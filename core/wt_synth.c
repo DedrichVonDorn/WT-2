@@ -143,7 +143,7 @@ static void params_init(void)
         pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
 #endif
 #if WT_NODRUMS
-        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_RV_PRE, "RV_PRE", WT_RV_PRE0, WT_RV_PRE0 + WT_RV_PRE_MAX, WT_RV_PRE0);   /* rc15: the MIDI_DRCH slot */
+        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_RV_PRE, "RV_PRE", WT_RV_PRE0, WT_RV_PRE_WMAX, WT_RV_PRE0);   /* rc15: the MIDI_DRCH slot; rc16: + HI CUT << 8 */
 #else
         pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10);
 #endif
@@ -505,7 +505,7 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
 #if WT_NODRUMS
     else if (id == P_RV_SPACE) fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
     else if (id == P_RV_LCUT) fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
-    else if (id == P_RV_PRE) fxbus_set_predelay(&s->fx, s->p[P_RV_PRE] - WT_RV_PRE0);
+    else if (id == P_RV_PRE) { fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE])); fxbus_set_hicut(&s->fx, wt_rv_hc(s->p[P_RV_PRE])); }
 #endif
 }
 
@@ -518,7 +518,8 @@ static void fx_reset(wt_synth_t *s)
 #if WT_NODRUMS
     fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
     fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
-    fxbus_set_predelay(&s->fx, s->p[P_RV_PRE] - WT_RV_PRE0);
+    fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE]));
+    fxbus_set_hicut(&s->fx, wt_rv_hc(s->p[P_RV_PRE]));
 #endif
 }
 
@@ -768,8 +769,8 @@ void wt_synth_set_param(wt_synth_t *s, int id, int value)
     if (id == P_RV_SPACE && (value < 0 || value >= FX_RV_NSPACES)) value = 0;   /* a patch from before the spaces held DR_RVSEND (127): CLASSIC */
     if (id == P_RV_LCUT && (value < WT_RV_LCUT_OFF || value > WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN))
         value = WT_RV_LCUT_OFF;   /* an old fader assignment outside the knob is still flat */
-    if (id == P_RV_PRE && (value < WT_RV_PRE0 || value > WT_RV_PRE0 + WT_RV_PRE_MAX))
-        value = WT_RV_PRE0;       /* rc15: an old patch's drum channel (0..16) is no pre-delay */
+    if (id == P_RV_PRE)           /* rc15: an old patch's drum channel (0..16) is no pre-delay; rc16: HI CUT in bits 8..14 */
+        value = wt_rv_pack(wt_rv_pre_ms(value), wt_rv_hc(value));
 #endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
     fx_push(s, id);

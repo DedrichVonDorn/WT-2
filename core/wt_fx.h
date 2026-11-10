@@ -85,6 +85,11 @@ struct fxbus {
 #if !defined(WT_DEVICE)
     int16_t pl_mem[FX_PL_LEN];
 #endif
+    /* WT-2 rc16 (card #1099): HI CUT, a 12 dB/oct low-pass (two one-poles) on the reverb's wet return, after its low cut.
+     * hc_on == 0 (HI CUT open, settled): not in the path, the return is added exactly as in rc15. The coefficient glides
+     * (about 15 ms) towards its target; open is a coefficient of 1 (y = x), and the stage leaves the path once it is there. */
+    int32_t hc_on, hc_open;
+    float hc_a, hc_at, hc_y[2][2];
 #endif
     /* delay */
     float dl_time_ms, dl_fdbk, dl_tone, dl_level, bpm, wear;
@@ -129,6 +134,10 @@ int wt_rv_lcut_hz(int raw);
 void fxbus_set_lcut(fxbus_t *f, int raw);
 /* WT-2 rc15 PRE-DELAY: ms 0..200 (0 = out of the path once the read point has glided home) */
 void fxbus_set_predelay(fxbus_t *f, int ms);
+/* WT-2 rc16 HI CUT: 0 = open, 1..127 = 18 kHz .. 1 kHz (wt_rv_hc of the RV_PRE word); fxbus_rv_hc_hz gives the corner (0 = open) */
+#define WT_RV_HC_MAX 127
+void fxbus_set_hicut(fxbus_t *f, int hc);
+int fxbus_rv_hc_hz(int hc);
 /* WT-2 rc15 screen helpers (no DSP change): the corner of DL_HPF / RV_HPF's high-pass and of the delay's TONE low-pass
  * (the one-pole in the feedback loop; TAPE darkens it by WEAR) for a pot value, in Hz */
 int fxbus_hpf_hz(int pot);

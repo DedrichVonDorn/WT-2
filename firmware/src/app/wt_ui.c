@@ -164,7 +164,7 @@ static const wpage_t PAGES[] = {
     {"TAPE", B_FX, K_DIALS, {"DL_WEAR", "DL_PING", 0, 0}, {"WEAR", "PING-PONG", 0, 0}},
 #if WT_W2   /* rc15 (card #1058): SPACE on K2 of the first page; PRE-DELAY new; LO CUT is the send's high-pass; no reverb low-pass, so K4 is empty */
     {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_SPACE", "RV_DECAY", "RV_LEVEL"}, {"SYNTH SEND", "SPACE", "DECAY", "RETURN"}},
-    {"REVERB 2", B_FX, K_DIALS, {"RV_PRE", "RV_TONE", "RV_HPF", 0}, {"PRE-DELAY", "TONE", "LO CUT", 0}},
+    {"REVERB 2", B_FX, K_DIALS, {"VP_RV_PREDLY", "RV_TONE", "RV_HPF", "VP_RV_HICUT"}, {"PRE-DELAY", "TONE", "LO CUT", "HI CUT"}},
 #else
     {"REVERB", B_FX, K_DIALS, {"RV_SEND", "RV_DECAY", "RV_TONE", "RV_LEVEL"}, {"SYNTH SEND", "DECAY", "TONE", "RETURN"}},
 #if WT_NODRUMS
@@ -270,11 +270,27 @@ static const char NCHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 /* the flash store's user patch slots: as many as fit two store objects (9 each now, so U1..U18) */
 #define UPER ((int)((PLAT_STORE_MAX - 8) / (12 + 2 * P_COUNT)))      /* patches per store object */
 #define NUSER (2 * UPER)
-enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_F2_TYPE, VP_F2_CUTOFF, VP_F2_RESO, VP_F2_DRIVE, VP_F2_KEYTRK, VP_F2_MIX, VP_F2_ENV, VP_F2_F1OUT, VP_END };
+enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_F2_TYPE, VP_F2_CUTOFF, VP_F2_RESO, VP_F2_DRIVE, VP_F2_KEYTRK, VP_F2_MIX, VP_F2_ENV, VP_F2_F1OUT,
+#if WT_W2
+       VP_RV_PREDLY, VP_RV_HICUT,            /* rc16: REVERB 2 K1 / K4, the two halves of the RV_PRE word */
+#endif
+       VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
-static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST", "VP_F2_TYPE", "VP_F2_CUTOFF", "VP_F2_RESO", "VP_F2_DRIVE", "VP_F2_KEYTRK", "VP_F2_MIX", "VP_F2_ENV", "VP_F2_F1OUT"};
-static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1000, 0}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, NUSER, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3};
+static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST", "VP_F2_TYPE", "VP_F2_CUTOFF", "VP_F2_RESO", "VP_F2_DRIVE", "VP_F2_KEYTRK", "VP_F2_MIX", "VP_F2_ENV", "VP_F2_F1OUT",
+#if WT_W2
+    "VP_RV_PREDLY", "VP_RV_HICUT",
+#endif
+};
+static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1000, 0,
+#if WT_W2
+    0, 0,
+#endif
+}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, NUSER, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3,
+#if WT_W2
+    WT_RV_PRE_MAX, WT_RV_HC_MAX,              /* HI CUT on the knob: 127 = OPEN (stored 0) .. 0 = 1 kHz (stored 127) */
+#endif
+};
 static int pmin(int id) { return id < P_COUNT ? wt_param_kmin(id) : VP_MIN[id - P_COUNT]; }   /* bypassable: the knob's range, not the stored negative one */
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
@@ -530,7 +546,9 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     const char *s = wui_enum(id, v);
     if (s) { str_cpy(b, s, 15); return; }
 #if WT_W2
-    if (id == P_RV_PRE) { int n; fmt_int(b, v - WT_RV_PRE0); n = (int)str_len(b); b[n++] = 'm'; b[n++] = 's'; b[n] = 0; return; }   /* rc15: 20ms */
+    if (id == P_RV_PRE) v = wt_rv_pre_ms(v), id = VP_RV_PREDLY;
+    if (id == VP_RV_PREDLY) { int n; fmt_int(b, v); n = (int)str_len(b); b[n++] = 'm'; b[n++] = 's'; b[n] = 0; return; }   /* rc15: 20ms */
+    if (id == VP_RV_HICUT) { if (v >= WT_RV_HC_MAX) str_cpy(b, "OPEN", 15); else fmt_hz(b, fxbus_rv_hc_hz(WT_RV_HC_MAX - v)); return; }   /* rc16 HI CUT */
     if (id == P_FX0 + FX_DL_HPF || id == P_FX0 + FX_RV_HPF) { fmt_hz(b, fxbus_hpf_hz(v)); return; }                              /* rc15 LO CUT */
     if (id == P_FX0 + FX_DL_TONE) { fmt_hz(b, fxbus_dl_tone_hz(v, ui_p[P_FX0 + FX_DL_TYPE] == 1, ui_p[P_FX0 + FX_DL_WEAR])); return; }   /* rc15 HI CUT */
 #endif
@@ -676,6 +694,10 @@ static void wui_vsync(void)
         v[i - P_COUNT] = 0;
 #endif
     }
+#if WT_W2
+    v[VP_RV_PREDLY - P_COUNT] = (int16_t)wt_rv_pre_ms(ui_p[P_RV_PRE]);
+    v[VP_RV_HICUT - P_COUNT] = (int16_t)(WT_RV_HC_MAX - wt_rv_hc(ui_p[P_RV_PRE]));
+#endif
     for (i = 0; i < NVP; i++)
         if (fm1_ms - vp_t[i] > 250u && ui_p[P_COUNT + i] != v[i]) { ui_p[P_COUNT + i] = v[i]; wui.dirty = 1; }
 }
@@ -1430,6 +1452,12 @@ static void wui_vset(int id, int v)
         for (i = 1; i < 7; i++) if (before[i] != ui_p[P_F2_CFG + i])
             wq_put(WC_PARAM, (uint8_t)(P_F2_CFG + i), ui_p[P_F2_CFG + i]);
         if (before[0] != ui_p[P_F2_CFG]) wq_put(WC_PARAM, P_F2_CFG, ui_p[P_F2_CFG]);
+        return;
+    }
+    if (id == VP_RV_PREDLY || id == VP_RV_HICUT) {   /* rc16: one word, PRE-DELAY low, HI CUT high; the other half is kept */
+        int w = ui_p[P_RV_PRE];
+        w = id == VP_RV_PREDLY ? wt_rv_pack(v, wt_rv_hc(w)) : wt_rv_pack(wt_rv_pre_ms(w), WT_RV_HC_MAX - v);
+        if (w != ui_p[P_RV_PRE]) { ui_p[P_RV_PRE] = (int16_t)w; wq_put(WC_PARAM, P_RV_PRE, (int16_t)w); }
         return;
     }
 #endif

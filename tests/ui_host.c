@@ -563,7 +563,7 @@ int main(int argc, char **argv)
             {   /* LOW CUT on REVERB 2, in Hz, flat at the old FDR7 word */
                 char b[16];
                 int rst;
-                CHECK(pid[rv][2] == P_FX0 + FX_RV_HPF && !strcmp(PAGES[rv].l[2], "LO CUT") && pid[rv][3] < 0, "low cut dial (rc15: LO CUT is the send high-pass; RV_LCUT keeps its formatter, off the page)");
+                CHECK(pid[rv][2] == P_FX0 + FX_RV_HPF && !strcmp(PAGES[rv].l[2], "LO CUT") && pid[rv][3] == VP_RV_HICUT, "low cut dial (rc15: LO CUT is the send high-pass; RV_LCUT keeps its formatter, off the page)");
                 wui_value(b, P_RV_LCUT, WT_RV_LCUT_OFF); CHECK(!strcmp(b, "OFF"), "low cut off reads %s", b);
                 wui_value(b, P_RV_LCUT, WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN); CHECK(!strcmp(b, "1000Hz"), "low cut top reads %s", b);
                 ui_p[P_RV_LCUT] = (int16_t)(WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN); wui.page = (int8_t)rv; snap("w2_reverb_lowcut");
@@ -674,7 +674,7 @@ int main(int argc, char **argv)
                 pg = page_named("REVERB");
                 CHECK(pid[pg][0] == P_FX_RVSEND && pid[pg][1] == P_RV_SPACE && pid[pg][2] == P_FX0 + FX_RV_DECAY && pid[pg][3] == P_FX0 + FX_RV_LEVEL, "rc15: REVERB dials");
                 pg = page_named("REVERB 2");
-                CHECK(pid[pg][0] == P_RV_PRE && pid[pg][1] == P_FX0 + FX_RV_TONE && pid[pg][2] == P_FX0 + FX_RV_HPF && pid[pg][3] < 0, "rc15: REVERB 2 dials");
+                CHECK(pid[pg][0] == VP_RV_PREDLY && pid[pg][1] == P_FX0 + FX_RV_TONE && pid[pg][2] == P_FX0 + FX_RV_HPF && pid[pg][3] == VP_RV_HICUT, "rc16: REVERB 2 dials");
                 CHECK(!strcmp(PAGES[pg].l[0], "PRE-DELAY") && !strcmp(PAGES[pg].l[1], "TONE") && !strcmp(PAGES[pg].l[2], "LO CUT"), "rc15: REVERB 2 labels");
                 wui_value(b, P_RV_PRE, WT_RV_PRE0); CHECK(!strcmp(b, "0ms"), "rc15: PRE-DELAY 0 %s", b);
                 wui_value(b, P_RV_PRE, WT_RV_PRE0 + 200); CHECK(!strcmp(b, "200ms"), "rc15: PRE-DELAY top %s", b);
@@ -689,6 +689,40 @@ int main(int argc, char **argv)
                     free(t);
                 }
                 CHECK(wt_param_find("RV_PRE") == P_RV_PRE && wt_param_find("MIDI_DRCH") < 0, "rc15: the slot's WT-2 name");
+                {   /* rc16 (card #1099): HI CUT on REVERB 2 K4, in bits 8..14 of the RV_PRE word; 0 = open */
+                    wt_synth_t *t = malloc(sizeof *t);
+                    int w, k2;
+                    CHECK(!strcmp(PAGES[pg].l[3], "HI CUT"), "rc16: K4 label %s", PAGES[pg].l[3]);
+                    wui_value(b, VP_RV_HICUT, WT_RV_HC_MAX); CHECK(!strcmp(b, "OPEN"), "rc16: HI CUT open reads %s", b);
+                    wui_value(b, VP_RV_HICUT, 0); CHECK(!strcmp(b, "1.0k"), "rc16: HI CUT bottom reads %s", b);
+                    wui_value(b, VP_RV_HICUT, WT_RV_HC_MAX - 1); CHECK(!strcmp(b, "18k") || !strcmp(b, "18.0k"), "rc16: HI CUT first step reads %s", b);
+                    CHECK(fxbus_rv_hc_hz(0) == 0 && fxbus_rv_hc_hz(1) == 18000 && fxbus_rv_hc_hz(127) == 1000, "rc16: HI CUT range %d..%d", fxbus_rv_hc_hz(1), fxbus_rv_hc_hz(127));
+                    for (k2 = 2; k2 <= 127; k2++) if (fxbus_rv_hc_hz(k2) >= fxbus_rv_hc_hz(k2 - 1)) break;
+                    CHECK(k2 == 128, "rc16: HI CUT falls with every step (%d)", k2);
+                    CHECK(WT_RV_PRE_WMAX == 32729 && wt_param_desc[P_RV_PRE].max == WT_RV_PRE_WMAX && wt_param_desc[P_RV_PRE].min == WT_RV_PRE0 && wt_param_desc[P_RV_PRE].def == WT_RV_PRE0, "rc16: RV_PRE word range");
+                    CHECK(wt_rv_pack(20, 0) == WT_RV_PRE0 + 20 && wt_rv_pack(200, 127) == WT_RV_PRE_WMAX && wt_rv_pre_ms(wt_rv_pack(77, 33)) == 77 && wt_rv_hc(wt_rv_pack(77, 33)) == 33, "rc16: pack / unpack");
+                    for (k2 = 0; k2 <= WT_RV_PRE0 + WT_RV_PRE_MAX; k2++) if (wt_rv_hc(k2) != 0) break;
+                    CHECK(k2 == WT_RV_PRE0 + WT_RV_PRE_MAX + 1, "rc16: every rc15 word (0..217) is HI CUT open");
+                    /* the screen: K4 changes only the high half, K1 only the low half */
+                    wui.page = (int8_t)pg; ui_p[P_RV_PRE] = WT_RV_PRE0 + 20; fm1_ms += 300; frame();   /* the knobs re-read the word once they have been still 250 ms */
+                    CHECK(ui_p[VP_RV_HICUT] == WT_RV_HC_MAX && ui_p[VP_RV_PREDLY] == 20, "rc16: knobs read the word (%d, %d)", ui_p[VP_RV_PREDLY], ui_p[VP_RV_HICUT]);
+                    turn(EN_K4, 1); CHECK(ui_p[P_RV_PRE] == WT_RV_PRE0 + 20, "rc16: HI CUT stops at OPEN %d", ui_p[P_RV_PRE]);
+                    turn(EN_K4, -1); CHECK(ui_p[P_RV_PRE] == wt_rv_pack(20, 1), "rc16: HI CUT one step %d", ui_p[P_RV_PRE]);
+                    turn(EN_K1, 1); CHECK(ui_p[P_RV_PRE] == wt_rv_pack(22, 1), "rc16: PRE-DELAY keeps HI CUT %d", ui_p[P_RV_PRE]);
+                    for (k2 = 0; k2 < 200; k2++) turn(EN_K4, -1);
+                    CHECK(ui_p[P_RV_PRE] == wt_rv_pack(22, 127), "rc16: HI CUT bottom %d", ui_p[P_RV_PRE]);
+                    drain(); CHECK(synth.p[P_RV_PRE] == wt_rv_pack(22, 127) && synth.fx.hc_on && synth.fx.pl_on, "rc16: the synth has the word %d", synth.p[P_RV_PRE]);
+                    wui_value(b, VP_RV_HICUT, ui_p[VP_RV_HICUT]); CHECK(!strcmp(b, "1.0k"), "rc16: K4 reads %s", b);
+                    snap("w2_reverb2_hicut");
+                    /* the engine: the halves are independent; garbage in the low byte is no pre-delay, the HI CUT kept */
+                    wt_synth_init(t);
+                    CHECK(!t->fx.hc_on, "rc16: init patch HI CUT open");
+                    w = wt_rv_pack(50, 64); wt_synth_set_param(t, P_RV_PRE, w); CHECK(t->p[P_RV_PRE] == w && t->fx.pl_on && t->fx.hc_on, "rc16: both on");
+                    wt_synth_set_param(t, P_RV_PRE, (64 << WT_RV_HC_SHIFT) | 5); CHECK(t->p[P_RV_PRE] == wt_rv_pack(0, 64), "rc16: bad low byte %d", t->p[P_RV_PRE]);
+                    wt_synth_set_param(t, P_RV_PRE, -5); CHECK(t->p[P_RV_PRE] == WT_RV_PRE0, "rc16: negative word %d", t->p[P_RV_PRE]);
+                    free(t);
+                    wq_put(WC_PARAM, P_RV_PRE, WT_RV_PRE0); drain();
+                }
                 ui_p[P_RV_PRE] = WT_RV_PRE0;
             }
             {   /* rc13 (card 972): PRESETS cycles presets on every page, the sequencer's included; it never changes a wavetable */

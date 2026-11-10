@@ -151,6 +151,27 @@ enum {
 #define P_RV_PRE P_MIDI_DRCH
 #define WT_RV_PRE0 17
 #define WT_RV_PRE_MAX 200
+/* WT-2 rc16 (card #1099): REVERB 2's HI CUT shares that word. Bits 0..7: PRE-DELAY ms + WT_RV_PRE0 (17..217, as rc15);
+ * bits 8..14: HI CUT 0..127, 0 = fully open (the filter is not in the path), 1..127 = 18 kHz down to 1 kHz. Every patch
+ * before rc16 has 0 there (its word is 0..217), so it loads open. Bit 15 stays 0: the word is never negative.
+ * Downgrade: rc15 firmware reads a word above 217 as "no pre-delay" (0 ms), and its text-patch loader clamps it to 217
+ * (200 ms). So an rc16 patch with HI CUT set loses its pre-delay on rc15. */
+#define WT_RV_HC_SHIFT 8
+#define WT_RV_PRE_WMAX (WT_RV_PRE0 + WT_RV_PRE_MAX + (WT_RV_HC_MAX << WT_RV_HC_SHIFT))   /* 32729 */
+static inline int wt_rv_pre_ms(int w)          /* the word's PRE-DELAY in ms (an old drum channel 0..16: 0) */
+{
+    int lo = w & 255;
+    return w < 0 || lo < WT_RV_PRE0 || lo > WT_RV_PRE0 + WT_RV_PRE_MAX ? 0 : lo - WT_RV_PRE0;
+}
+static inline int wt_rv_hc(int w) { return w < 0 ? 0 : (w >> WT_RV_HC_SHIFT) & WT_RV_HC_MAX; }   /* the word's HI CUT, 0 = open */
+static inline int wt_rv_pack(int ms, int hc)
+{
+    if (ms < 0) ms = 0;
+    if (ms > WT_RV_PRE_MAX) ms = WT_RV_PRE_MAX;
+    if (hc < 0) hc = 0;
+    if (hc > WT_RV_HC_MAX) hc = WT_RV_HC_MAX;
+    return (hc << WT_RV_HC_SHIFT) | (ms + WT_RV_PRE0);
+}
 #define P_RV_SPACE P_DR_RVSEND   /* WT-2: the reverb space rides in the drums' unused reverb send slot; still 206 parameters */
 #endif
 _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");

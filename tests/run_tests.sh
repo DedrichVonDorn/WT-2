@@ -35,6 +35,9 @@ cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-rec
 ./build/filter2_test
 cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/filter2_bench tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
 ./build/filter2_bench --bench
+# rc16: the reverb's HI CUT on the device code path; open = rc15 bit for bit (tests/rv_hicut_golden.txt, rendered by the rc15 core)
+cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/rv_hicut_test tests/rv_hicut_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+./build/rv_hicut_test
 # rc6 metronome: dry stereo click, timing, accent, count-in and external clock hold.
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/metronome_test tests/metronome_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/metronome_test

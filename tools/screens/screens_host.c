@@ -554,6 +554,21 @@ int main(int argc, char **argv)
         }
         memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
     }
+    /* rc16 (card #1099): REVERB 2 K4 HI CUT, sharing the RV_PRE word with PRE-DELAY (appended: earlier screens keep their numbers) */
+    {   int16_t keep[P_COUNT];
+        static const int HC[2] = {67, WT_RV_HC_MAX};
+        int j;
+        clear_ui_state(); wui.popup = 0; memcpy(keep, ui_p, sizeof keep);
+        for (j = 0; j < 2; j++) {
+            char nm2[48];
+            ui_p[P_FX_RVSEND] = 64; ui_p[P_RV_SPACE] = 7; ui_p[P_RV_PRE] = (int16_t)wt_rv_pack(20, HC[j]);
+            wui.page = (int8_t)page_named("REVERB 2"); wui_vsync();
+            snprintf(nm2, sizeof nm2, "rc16_reverb_2_hicut_%s", j ? "1k" : "4k");
+            shot("rc16", nm2, j ? "REVERB 2, K4 all the way down" : "REVERB 2, K4 turned down to about 4 kHz",
+                 "HI CUT: a low-pass on the reverb's wet return, OPEN (knob at the top) down to 1.0k; PRE-DELAY keeps its 20ms.");
+        }
+        memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
+    }
 #endif
 
     fclose(meta);

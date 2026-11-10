@@ -247,6 +247,8 @@ void fxbus_init(fxbus_t *f, int16_t *dly_buf, int dly_len)
 #else
     f->pl_buf = f->pl_mem;
 #endif
+    f->hc_on = 0; f->hc_open = 1; f->hc_a = f->hc_at = 1.0f;
+    f->hc_y[0][0] = f->hc_y[0][1] = f->hc_y[1][0] = f->hc_y[1][1] = 0.0f;
 #endif
     for (int c = 0; c < 4; ++c) f->rv_len[c] = fx_cl[c];
     f->rv_qmax = FX_RV_QUIET;
@@ -374,7 +376,7 @@ static void fx_predelay(fxbus_t *f, const float *in, float *out, int n)
 }
 /* the reverb's input: through the pre-delay while it is on (in chunks: no big stack buffer in the audio code) */
 static void fx_reverb(fxbus_t *f, const float *in, float *out, float *out_r, int n);
-static void fx_reverb_pl(fxbus_t *f, const float *in, float *out, float *out_r, int n)
+static void fx_reverb_pd(fxbus_t *f, const float *in, float *out, float *out_r, int n)
 {
     if (!f->pl_on) { fx_reverb(f, in, out, out_r, n); return; }
     float t[64];
@@ -383,6 +385,46 @@ static void fx_reverb_pl(fxbus_t *f, const float *in, float *out, float *out_r, 
         fx_predelay(f, in + o, t, m);
         fx_reverb(f, t, out + o, out_r ? out_r + o : 0, m);
     }
+}
+/* WT-2 rc16 HI CUT (an addition to X0X / 9W9). 1 kHz x 18^((127 - hc) / 126): hc 127 = 1 kHz, hc 1 = 18 kHz. */
+int fxbus_rv_hc_hz(int hc)
+{
+    if (hc <= 0) return 0;
+    if (hc > WT_RV_HC_MAX) hc = WT_RV_HC_MAX;
+    return (int)(1000.0f * fm_expf((float)(WT_RV_HC_MAX - hc) * (2.89037175790f / 126.0f)) + 0.5f);
+}
+#define HC_GLIDE 0.0015f                  /* the coefficient's glide per sample: ~15 ms */
+#define HC_DONE 0.9999f                   /* open and this close to y = x (within -80 dB at the top): out of the path */
+void fxbus_set_hicut(fxbus_t *f, int hc)
+{
+    if (hc <= 0) { f->hc_open = 1; f->hc_at = 1.0f; return; }
+    if (!f->hc_on) {                      /* coming into the path at y = x: the first sample out is the return itself */
+        f->hc_y[0][0] = f->hc_y[0][1] = f->hc_y[1][0] = f->hc_y[1][1] = 0.0f;
+        f->hc_a = 1.0f; f->hc_on = 1;
+    }
+    f->hc_open = 0;
+    f->hc_at = 1.0f - fm_expf(-6.28318531f * (float)fxbus_rv_hc_hz(hc) / D9_SR);   /* one-pole y += a (x - y) */
+}
+/* the reverb's return: through HI CUT while it is on (in chunks: no big stack buffer in the audio code) */
+static void fx_reverb_pl(fxbus_t *f, const float *in, float *out, float *out_r, int n)
+{
+    if (!f->hc_on) { fx_reverb_pd(f, in, out, out_r, n); return; }
+    float wl[32], wr[32];
+    float a = f->hc_a, at = f->hc_at;
+    float l1 = f->hc_y[0][0], l2 = f->hc_y[0][1], r1 = f->hc_y[1][0], r2 = f->hc_y[1][1];
+    for (int o = 0; o < n; o += 32) {
+        const int m = n - o < 32 ? n - o : 32;
+        for (int i = 0; i < m; ++i) wl[i] = wr[i] = 0.0f;
+        fx_reverb_pd(f, in + o, wl, out_r ? wr : 0, m);
+        for (int i = 0; i < m; ++i) {
+            a += (at - a) * HC_GLIDE;
+            l1 += a * (wl[i] - l1); l2 += a * (l1 - l2);
+            out[o + i] += l2;
+            if (out_r) { r1 += a * (wr[i] - r1); r2 += a * (r1 - r2); out_r[o + i] += r2; }
+        }
+    }
+    f->hc_a = a; f->hc_y[0][0] = l1; f->hc_y[0][1] = l2; f->hc_y[1][0] = r1; f->hc_y[1][1] = r2;
+    if (f->hc_open && a >= HC_DONE) f->hc_on = 0;   /* open and settled: the return goes straight in again */
 }
 #else
 #define fx_reverb_pl fx_reverb

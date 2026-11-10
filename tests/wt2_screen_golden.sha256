@@ -10,6 +10,7 @@
 # rc13 UI review3: BATTERY on USB draws the outline empty (no fill; the level is unknown); 175 changed only.
 # rc14 (PR #10 pop-ups on rc13): SAVE confirm and shortcut lists are the green-on-black sheet (title checker-dimmed like the metronome pop-up); 22 changed, 2 new (107_shortcuts_glo_mid, 132_save_erase_confirm), the shots after each new one renumbered byte-identical (see tests/wt2-screen-rc14-changes.md).
 # rc15: one page per envelope (AMP ENV 2 gone), FX on/off pill, DELAY 2 / REVERB / REVERB 2 relaid, SUB / NOISE under EDIT; page counter /68; 34 rc15 screens appended (181..214).
+# rc16: REVERB 2 K4 HI CUT (072, 209, 210 changed; 215, 216 appended). Nothing else changed.
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 a010f0beaadafe74459f60a83c357dd5ccedfa745c2abbd2182aab6d62c40bf2  002_boot_after_crash.ppm
@@ -82,7 +83,7 @@ bb2e0cf80f9be27b3beea68719786ddb3606a6df2b7b13e942728522a43f673e  065_page_synth
 0c9d16a975bb43388fb4d21a7e0ec7fb714a5fa19b2a35654c897b801c4adf08  069_page_delay_2.ppm
 ead0739283ecf38f72651fcb876d7cb156e51522822fb036651e5ce57cc03f78  070_page_tape.ppm
 d649126dcbd26b107ef47be3a1e266c769342616a99c640edb4f5dc948477d02  071_page_reverb.ppm
-620ea2d9a83e8970449ded2cadfcbdd55af52e367a9db319f40043cf83122e25  072_page_reverb_2.ppm
+e30a0ea8b6ed9917e3debaab13c6bb6640842cfc550074f3e4cef32546ceb66b  072_page_reverb_2.ppm
 6357185fdfd3f4fe9867245789ed47ff6e61299ddd1e74216bde9cea893a5fbb  073_page_eq.ppm
 005089367ea59887661f3719542b16bfd61253dbdd077ca27aaf3647a3778dfc  074_page_eq_2.ppm
 d1aab6978a7a5ee30dea089e09e23dfccf8862b202832b57f0bfcba0f9cb9f3e  075_page_fx_reset.ppm
@@ -219,9 +220,11 @@ cd73c5f3d960786cfc1245f45554024a740ae5dad3774015a06bee9b2c1ce3ba  204_rc15_delay
 cdfb00cccc1a801c9e2c1c70704f22eda5648836071afd4b39f3a6e0f3a78f65  206_rc15_tape_off.ppm
 45ad85f6a01410b48ce3ad4f04d43ebd1bbc56eace2e52468cb3a6d5a2d79756  207_rc15_reverb_on.ppm
 a1252670a81a082d381e276b708720e8271ea25b5b5187930586a18bd1260227  208_rc15_reverb_off.ppm
-25a8f89f7c31243274d57920af514d7e41e81e042bceec227ed2acc39a1032e0  209_rc15_reverb_2_on.ppm
-5c90c2b9de7f9b64f33e4cd7d5fe6fe88b2756f29d80b695b8e5d7cda46445d8  210_rc15_reverb_2_off.ppm
+22333257017db71a099f7ecb516fb5dfdbad5e44abe8ef2ff6c445749800ab96  209_rc15_reverb_2_on.ppm
+47235d4b6ae5de49e12b9e31f2224c3c47357141cb7a1ed187eec9b272fea6ad  210_rc15_reverb_2_off.ppm
 4bd42f72ddb332fe6364f603d4ff3307470f371db8ba8f054b4ff760a944572e  211_rc15_eq_on.ppm
 2bfdf73792c48cdd864dfa387fa610693be1b748081b813624d2635839d4443b  212_rc15_eq_off.ppm
 a95c6c749fe4b6c0667bb2b663c9424768fa1862c761816f512ee5c80f5ffbbb  213_rc15_eq_2_on.ppm
 2368909f0b9af4c5e601f5cc4e1aa83deecb2d571d374d16e26360222381c42a  214_rc15_eq_2_off.ppm
+2d617f6aee7043eccc2e7567826910dd88d156f5442e9adab9c30e494f620446  215_rc16_reverb_2_hicut_4k.ppm
+f08e6ea041e2f7dc8dc438386dc4f709331d1561872b3b43f3431fd25374bd69  216_rc16_reverb_2_hicut_1k.ppm

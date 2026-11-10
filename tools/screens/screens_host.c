@@ -274,12 +274,31 @@ int main(int argc, char **argv)
     }
     clear_ui_state();
     /* toasts */
+#if WT_W2
+    {   /* rc13 (card 972): PRESETS loads the next / previous preset on every page (no table toast any more). The sound is put
+         * back afterwards so every later screen is drawn from the same state as before. */
+        static int16_t sv[P_COUNT];
+        int sv_patch = wui.patch, id;
+        char sv_pname[sizeof wui.pname], sv_sname[sizeof wui.sname];
+        memcpy(sv, ui_p, sizeof sv); memcpy(sv_pname, wui.pname, sizeof sv_pname); memcpy(sv_sname, wui.sname, sizeof sv_sname);
+        wui.page = (int8_t)page_named("OSC A"); turn(EN_PRESET, 1); drain(); frame();
+        shot("States", "presets_next_osc_a", "Turn PRESETS clockwise (OSC A shown)", "The next preset is loaded; its name shows top right. PRESETS no longer changes a wavetable (A TABLE / B TABLE do).");
+        for (k = 0; k < 100; k++) frame();
+        wui.page = (int8_t)page_named("STEPS"); turn(EN_PRESET, 1); drain(); frame();
+        shot("States", "presets_next_steps", "Turn PRESETS on the step sequencer", "The sequencer page stays; PRESETS loads the next preset here too (it used to change OSC A's table).");
+        for (k = 0; k < 100; k++) frame();
+        for (id = 0; id < P_COUNT; id++) if (ui_p[id] != sv[id]) { ui_p[id] = sv[id]; wq_put(WC_PARAM, (uint8_t)id, sv[id]); drain(); }
+        wui.patch = (int8_t)sv_patch; memcpy(wui.pname, sv_pname, sizeof sv_pname); memcpy(wui.sname, sv_sname, sizeof sv_sname);
+        for (k = 0; k < 30; k++) frame();
+    }
+#else
     wui.page = (int8_t)page_named("OSC A"); turn(EN_PRESET, 1); frame();
     shot("Overlays", "toast_table_osc_a", "Turn PRESETS on any page except OSC B", "Oscillator A's wavetable changed (BASIC SHP / FOLD-SINE / ODD-EVEN), shown 1.5 s.");
     for (k = 0; k < 100; k++) frame();
     wui.page = (int8_t)page_named("OSC B"); turn(EN_PRESET, 1); frame();
     shot("Overlays", "toast_table_osc_b", "Turn PRESETS on an OSC B page", "Oscillator B's wavetable changed.");
     for (k = 0; k < 100; k++) frame();
+#endif
     wui.page = (int8_t)page_named("FILTER"); press(B_PLAY); press(B_PLAY);
     shot("Overlays", "toast_panic", "Press PLAY twice within half a second", "Panic: sequencer stopped and every voice cut.");
     for (k = 0; k < 100; k++) frame();

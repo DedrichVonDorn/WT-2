@@ -501,7 +501,7 @@ int main(int argc, char **argv)
         sim_batt_raw = raw8; frame(); frame();
         shot("rc13", "rc13_battery_low", "BATTERY at 8 % (LOW ALERT 10 %)", "At or below LOW ALERT the fill turns red and the red dot shows at the top right of every screen.");
         sim_usb_power = 1; frame(); frame();
-        shot("rc13", "rc13_battery_usb", "BATTERY with a USB host", "ON USB POWER and --%: no dot, the fill stays green. The level reads the (higher) charging voltage, so no number; the FM-1 has no charge-status line, so no CHARGING / FULL.");
+        shot("rc13", "rc13_battery_usb", "BATTERY with a USB host", "ON USB POWER and --%: no dot, the outline empty (no fill). The level reads the (higher) charging voltage, so no number; the FM-1 has no charge-status line, so no CHARGING / FULL.");
         sim_usb_power = 0; turn(EN_K1, -2); frame();
         shot("rc13", "rc13_battery_alert_off", "BATTERY: K1 LOW ALERT to OFF", "LOW ALERT OFF: no red fill, no dot.");
         turn(EN_K1, 2); seq_demo(); wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.dirty = 1; frame(); frame();

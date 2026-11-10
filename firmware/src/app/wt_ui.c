@@ -3317,7 +3317,8 @@ static void wui_batt(void)
     cv_rect(0, 36, 240, 2, C_TERM_FG);
     rr_outline(48, 56, 128, 56, 8, 3, C_WHITE);                         /* the body 128 x 56, 3 px, radius 8; the nub */
     cv_rect(176, 72, 6, 24, C_WHITE);
-    if (pct > 0) { int32_t fw = (116 * pct + 50) / 100; cv_rect(54, 62, fw, 44, low ? C_SEQ_RED : C_TERM_FG); }   /* the fill, inset 6 px */
+    if (pct > 0 && !usb) { int32_t fw = (116 * pct + 50) / 100;   /* rc13 review3: on USB the level is unknown, so the outline stays empty */
+        cv_rect(54, 62, fw, 44, low ? C_SEQ_RED : C_TERM_FG); }   /* the fill, inset 6 px */
     if (pct >= 0 && !usb) fmt_int(b, pct); else str_cpy(b, "--", 4);   /* rc13 review: on USB the reading is the charging voltage, so --% */
     lw = text_w(&FONT_L, b); pw = text_w(&FONT_M, "%"); lx = 120 - (lw + 2 + pw) / 2;
     cv_text(lx, 114, &FONT_L, b, C_WHITE);                              /* L digits and an M %, on one baseline */

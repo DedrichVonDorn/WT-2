@@ -198,3 +198,7 @@ Final rc13 build, following UI Designer's rc13 spec (`/workspace/wt2-shots/rc13-
 - **175 BATTERY on USB:** ON USB POWER (was USB POWER) and `--%` instead of a number (the reading on USB is the charging voltage). The fill stays green and the dot stays hidden.
 
 Overlap re-check over x 228-235, y 33-40 on all 180 screens (text drawn vs not drawn): 0 screens with text pixels there (29 before); only rules, frames, dial rings and the dot remain.
+
+## rc13 UI review3
+
+- `175_rc13_battery_usb.ppm` only: on USB power (ON USB POWER, `--%`) the battery outline is drawn empty, with no fill bar, because the level is unknown there.

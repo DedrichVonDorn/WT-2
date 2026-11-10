@@ -7,6 +7,7 @@
 # rc12 parameter locks: STEP EDIT page 2/2 K4 LOCK dial + lock dot; 139 changed, 165-172 new (see tests/wt2-screen-rc12-changes.md).
 # rc13 (UI Designer spec): WT-2 knobs grey track 0x4A49 4px + orange arc + green 2px range ring (1px gap); PRESETS loads presets with a PRESET toast (107/108 replaced); STEPS compressed (48x22 cells, rows y40-118, knobs y164) with two hint rows; BATTERY page and low-battery dot (173-179 new). See tests/wt2-screen-rc13-changes.md.
 # rc13 UI review: header-band right-aligned text ends at x 224 (CPU % right-aligned, CPU/SAVE/LIMIT fixed left of it; list n/N), STEP EDIT knob page moved to header line 2, BATTERY on USB: ON USB POWER and --%; 142 changed, none new (see tests/wt2-screen-rc13-changes.md).
+# rc13 UI review3: BATTERY on USB draws the outline empty (no fill; the level is unknown); 175 changed only.
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 a010f0beaadafe74459f60a83c357dd5ccedfa745c2abbd2182aab6d62c40bf2  002_boot_after_crash.ppm
@@ -182,7 +183,7 @@ a11098e6520510cdcb9fd4cb2535a1c6986d9231b8fbbb7f6ad55e531b704935  171_rc12_grid_
 c02f320478640eff1793a1b2cdc992dea00b6a9c5b30577751cab0d07db0dbc9  172_rc12_grid_playhead_lock.ppm
 6823f9ef81c5f2155a1b2452bf386329f03a64ede9765621495bc81d44554780  173_rc13_battery.ppm
 12cfb56649658142433bd788bdd866ec3df289980e0f2b1bd85e47c0c40df830  174_rc13_battery_low.ppm
-48711c48a06bd67976d6994bfef7a6fafd976e52189f1de1ec64413b41bfdceb  175_rc13_battery_usb.ppm
+e8bf5718632249b56d47bd4c0b92384518fd8fedf00be3130f2c1086d58718ff  175_rc13_battery_usb.ppm
 c82be2d048e3af1a6f7875f5b0f43b8d6f0decaab5a15ceea38b9137280c4598  176_rc13_battery_alert_off.ppm
 771c96841ce501e36db729c7eff5e3277b51b004110563f327defdec7fb9c6f7  177_rc13_low_dot_grid.ppm
 5824ad86475064517f245a7e053fd587d0422ff57086cab71a90de9cf93d7f47  178_rc13_low_dot_popup.ppm

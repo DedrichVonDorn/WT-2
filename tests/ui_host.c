@@ -653,7 +653,7 @@ int main(int argc, char **argv)
                     turn(EN_K1, 2); frame(); CHECK(wui.batt_dot, "back on at 10");
                     CHECK(fb[84 * 240 + 56] == 0xF986, "low: the fill is red (%04x)", fb[84 * 240 + 56]);
                     sim_usb_power = 1; frame(); frame(); CHECK(!wui.batt_dot && fb[36 * 240 + 231] != 0xF986, "USB power: no dot");
-                    CHECK(fb[84 * 240 + 56] == C_TERM_FG, "USB power: the fill is green (%04x)", fb[84 * 240 + 56]);
+                    CHECK(fb[84 * 240 + 56] == C_BG && fb[84 * 240 + 120] == C_BG, "USB power: no fill, the level is unknown (%04x)", fb[84 * 240 + 56]);
                     {   /* rc13 review: on USB the level is --% (the reading is the charging voltage), drawn as with no reading at all */
                         static uint16_t num[34 * 240]; int same;
                         memcpy(num, fb + 114 * 240, sizeof num);

@@ -194,6 +194,7 @@ int main(int argc, char **argv)
 
     for (i = 0; i < NPAGE; i++) {
         const char *t = PAGES[i].title; char gname[64];
+        if (PAGES[i].kind == K_BATT) continue;          /* rc13: BATTERY is shot at the end, so every earlier screen keeps its number */
         wui.page = (int8_t)i;
         if (PAGES[i].kind == K_STEPS) { sim_keys = 0; frame(); }
         page_how(i, how, sizeof how); page_fields(i, what, sizeof what);
@@ -488,6 +489,28 @@ int main(int argc, char **argv)
         shot("rc12", "rc12_grid_playhead_lock", "PLAY: the playhead on a locked step", "The dot turns black on the playhead's green fill; the step's cutoff and resonance locks sound while it plays.");
         wt_seq_play(&synth, 0); wui.play_t = 0; drain();
         for (k2 = 0; k2 < WT_NPAT; k2++) lk_clear_pat(k2);
+    }
+    /* rc13 (card 970): the BATTERY page and the low-battery dot (appended) */
+    {   int raw72 = 600, raw8 = 520, n2;
+        for (n2 = 507; n2 <= 626; n2++) { if (batt_pct_of(n2) == 72) { raw72 = n2; break; } }
+        for (n2 = 507; n2 <= 626; n2++) { if (batt_pct_of(n2) == 8) { raw8 = n2; break; } }
+        clear_ui_state(); wui.popup = 0; wui.batt_thr = 10; sim_usb_power = 0;
+        wui.page = (int8_t)page_named("PERFORMANCE"); frame();
+        sim_batt_raw = raw72; wui.page = (int8_t)page_named("BATTERY"); frame(); frame();
+        shot("rc13", "rc13_battery", "GLO, tap to BATTERY (after PERFORMANCE), on battery", "The level (72 %), ON BATTERY; K1 LOW ALERT (OFF, 5-30 % in 5s, default 10 %); HOME goes back to the page before.");
+        sim_batt_raw = raw8; frame(); frame();
+        shot("rc13", "rc13_battery_low", "BATTERY at 8 % (LOW ALERT 10 %)", "At or below LOW ALERT the fill turns red and the red dot shows at the top right of every screen.");
+        sim_usb_power = 1; frame(); frame();
+        shot("rc13", "rc13_battery_usb", "BATTERY with a USB host", "USB POWER: no dot. The level reads the (higher) charging voltage; the FM-1 has no charge-status line, so no CHARGING / FULL.");
+        sim_usb_power = 0; turn(EN_K1, -2); frame();
+        shot("rc13", "rc13_battery_alert_off", "BATTERY: K1 LOW ALERT to OFF", "LOW ALERT OFF: no red fill, no dot.");
+        turn(EN_K1, 2); seq_demo(); wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.dirty = 1; frame(); frame();
+        shot("rc13", "rc13_low_dot_grid", "STEPS (GRID) at 8 %", "The low-battery dot: 6 x 6 red in a 1 px black ring at x 229-234, y 34-39, drawn last.");
+        wui.page = (int8_t)page_named("FILTER"); wui.popup = 1; wui.dirty = 1; frame(); frame();
+        shot("rc13", "rc13_low_dot_popup", "Sel + Seq at 8 %", "The dot stays on top of pop-ups.");
+        wui.popup = 0; wui.dirty = 1; frame(); frame();
+        shot("rc13", "rc13_low_dot_page", "FILTER at 8 %", "On the synth pages the dot sits over the lower right of the CPU readout's % (x 228-232, y 33-37).");
+        sim_batt_raw = -1; frame(); clear_ui_state();
     }
 #endif
 

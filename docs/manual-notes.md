@@ -4,6 +4,14 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### PRESETS knob, knob colours, battery reading (rc13, firmware only)
+- **Commits** on `cursor/wt2j-rc13` (2026-11-09 CT), on top of rc12 `541b6f5`: `998f18c` firmware, `665130a` tests, `f83cf9c` screens. Kanban cards 970 / 971 / 972 on "App - WT-2 FM-1".
+- **PRESETS (card 972):** turning **PRESETS** now loads the next / previous preset on every page, the step sequencer included (factory presets first, then your saved ones; empty slots are skipped; it wraps). It no longer changes a wavetable: use the **A TABLE** / **B TABLE** pages for that. On the sequencer the page and its mode (GRID, STEP EDIT, ACCENT) stay as they are. ALGORITHM still loads presets too (unchanged).
+- **Knob colours (card 971):** every knob's track (the unlit part of the dial) is grey instead of dim green; the orange value arc is unchanged. When an LFO (or any modulation source) is routed to a knob, the range ring outside the dial is the bright terminal green (was blue), and the dot that moves along it is white. Colours used: track RGB(74,74,82) (RGB565 0x4A4A), ring RGB(64,255,96), dot white. Pending UI Designer review.
+- **Battery (card 970, reading only; no Battery page and no red dot yet):** the firmware now turns the FM-1's battery reading into an estimated percentage and keeps a low-battery threshold (default 10 %, 1-50 %) in the setup that SAVE stores with PATTERNS / BOTH. The percentage is an estimate: the full end is calibrated from another FM-1 firmware's measurement, the empty end is not yet checked on hardware. The FM-1 has no charger-status signal: firmware can only tell that a USB host (computer) is connected, so a wall charger looks like running on battery.
+- **Build:** `out/wt2j-rc13.fwsc`, 609680 bytes, identity **FM-1_922** (unchanged), SHA-256 `17a6943f530af08035fc10a36f326d0ed0c4fadbb66567442a2d7fa53c2c5c28`. App image 404036 bytes; data+BSS 74328 / 98304 bytes (unchanged); pool 334808 / 344064 bytes (unchanged). Never flashed; no on-device check.
+- Goldens: 128 screens changed (knob colours), 2 new and 2 removed (PRESETS), 43 identical (`tests/wt2-screen-rc13-changes.md`). The 206 parameters, patch format, SysEx and both wasm builds unchanged. The setup object gains a 5-byte `BAT1` block (outside the patch format); older firmware skips it.
+
 ### Parameter locks (rc12, firmware only)
 - **Commits** on `cursor/wt2j-rc12` (2026-11-09 CT), on top of rc11 `030c0b8`: `494a01b` parameter locks, `0ce2f1f` tests, `e4b4b99` screens.
 - **Record:** in STEP EDIT select a step that has a note, go to page 2/2 (SEL) and turn **K4**. The dial shows the locked parameter and its value (`C 62` = cutoff at 62 % of its range; centred parameters read -100..100). Turning K4 the first time starts from the sound's current value. The sound itself is not changed.

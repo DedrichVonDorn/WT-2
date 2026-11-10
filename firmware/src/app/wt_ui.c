@@ -181,10 +181,42 @@ static const wpage_t PAGES[] = {
 };
 #define NPAGE ((int)(sizeof PAGES / sizeof PAGES[0]))
 
+/* rc13 (card 970, the reading only: no Battery page and no dot yet). The battery is the FM-1's ADC ch3 (PB1, a divider on the cell;
+ * hal/fm1_adc.h), smoothed by the main loop (plat_battery_raw). There is no charger-status line: a USB host
+ * (plat_battery() == 4) is the only sign of outside power, and a plain charger looks like the battery. The percentage follows a
+ * Li-ion cell's curve with the reading scaled so 626 = 4.20 V, the reading zen-1 (GPL-3.0, its ui.c amb_batt_pct) measured
+ * when the charger showed full; the empty end (3.40 V, about 507) is still unchecked on hardware. */
+#define BATT_FULL_RAW 626
+#define BATT_THR_DEF 10
+#define BATT_THR_MIN 1
+#define BATT_THR_MAX 50
+static inline int batt_pct_of(int raw)          /* -1: not read yet */
+{
+    static const uint16_t MV[11] = {4200, 4100, 4000, 3900, 3800, 3750, 3700, 3650, 3600, 3500, 3400};
+    static const uint8_t PCT[11] = {100, 90, 78, 65, 50, 40, 28, 18, 10, 4, 0};
+    int32_t mv;
+    int i;
+    if (raw < 0) return -1;
+    mv = (int32_t)raw * 4200 / BATT_FULL_RAW;
+    if (mv >= MV[0]) return 100;
+    for (i = 1; i < 11; i++)
+        if (mv >= MV[i]) return PCT[i] + (int)((mv - MV[i]) * (PCT[i - 1] - PCT[i]) / (MV[i - 1] - MV[i]));
+    return 0;
+}
+static inline int batt_pct(void) { return batt_pct_of(plat_battery_raw()); }
+static inline int batt_usb_power(void) { return plat_battery() == 4; }     /* a USB host: powered (and probably charging; not detectable) */
+static inline int batt_low(int thr) { int p = batt_pct(); return !batt_usb_power() && p >= 0 && p < thr; }
+
 /* One terminal palette for every WT-2 overlay; the landing screen is not an overlay. */
 #define C_TERM_BG C_BLACK
 #define C_TERM_FG RGB(64, 255, 96)
 #define C_TERM_TRACK RGB(0, 80, 16)
+/* rc13 (card 971): every knob's dial track is a neutral grey (the X0X palettes' empty-cell grey, RGB565 0x4A4A) under the
+ * unchanged orange value arc; an LFO's (any modulation's) range ring over a knob is the terminal's bright green, and the
+ * moving "now" dot on that ring is white so it reads on the green. WT-1 and the SMK-37 keep their own colours. */
+#define C_KTRACK RGB(74, 74, 82)
+#define C_KRANGE C_TERM_FG
+#define C_KNOW C_WHITE
 
 /* parameters the matrix can modulate: the destination, and how a matrix unit becomes a parameter unit (num / den) */
 static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP[] = {
@@ -255,6 +287,7 @@ static struct {
     uint8_t lk_sel;                             /* rc12: the parameter STEP EDIT's LOCK knob writes (LKP index) */
     uint8_t popup;                             /* 1 metronome, 2 transpose */
     uint8_t metro_on, metro_volume, metro_countin;
+    uint8_t batt_thr;                                       /* rc13 (card 970): the low-battery threshold, % (1..50, default 10); in the setup object */
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -922,6 +955,8 @@ static int drums_save(void)                     /* the name is historical: this 
     for (i = 0; i < NSETUP; i++) *q++ = (uint8_t)ui_p[SETUP_ID[i]];
     *q++ = 'M'; *q++ = 'T'; *q++ = 'R'; *q++ = '1';
     *q++ = wui.metro_on; *q++ = wui.metro_volume; *q++ = wui.metro_countin;
+    *q++ = 'B'; *q++ = 'A'; *q++ = 'T'; *q++ = '1';    /* rc13: the low-battery threshold (older firmware reads MTR1 by place and the shapes from the end: it skips this) */
+    *q++ = wui.batt_thr;
 #if WT_LFOSHAPES
     q = lfs_put(q);
 #endif
@@ -940,6 +975,9 @@ static int drums_load(void)
         if (end - q >= 7 && q[0] == 'M' && q[1] == 'T' && q[2] == 'R' && q[3] == '1') {
             wui.metro_on = q[4] != 0; wui.metro_volume = q[5] > 100 ? 100 : q[5]; wui.metro_countin = q[6] != 0;
             wt_metro_set(&synth, 0, wui.metro_on); wt_metro_set(&synth, 1, wui.metro_volume); wt_metro_set(&synth, 2, wui.metro_countin);
+            q += 7;
+            if (end - q >= 5 && q[0] == 'B' && q[1] == 'A' && q[2] == 'T' && q[3] == '1')
+                wui.batt_thr = q[4] >= BATT_THR_MIN && q[4] <= BATT_THR_MAX ? q[4] : BATT_THR_DEF;
         }
         return 1;
     }
@@ -1190,6 +1228,7 @@ static void wui_init(void)
 {
     int p, i;
     wui.metro_volume = 60; wui.metro_on = 0; wui.metro_countin = 0;
+    wui.batt_thr = BATT_THR_DEF;
     wui.splash = (uint8_t)WT_W2; wui.splash_t = 0;
     for (p = 0; p < NPAGE; p++)
         for (i = 0; i < 4; i++) pid[p][i] = PAGES[p].p[i] ? (int16_t)ui_find(PAGES[p].p[i]) : (int16_t)-1;
@@ -2666,6 +2705,14 @@ static void wui_input(void)
         wui_step_patch(d > 0 ? 1 : -1);
     }
     d = plat_enc(EN_PRESET);
+#if WT_W2
+    if (d) {                                    /* rc13 (card 972): PRESETS cycles the presets (factory, then saved; empty slots skipped) on every
+                                                 * page, the sequencer's included. It no longer changes a wavetable: the A TABLE / B TABLE pages do that. */
+        if (wui.sel_down) wui.sel_used = 1;
+        wui_step_patch(d > 0 ? 1 : -1);
+        d = 0;
+    }
+#endif
     if (d) {                                    /* PRESETS: the wavetable of the oscillator whose page this is (OSC B pages: B, anything else: A) */
         int o = PAGES[wui.page].kind == K_OSC_B ? 1 : 0, id = P_OSC(o, O_TABLE), v = (ui_p[id] + (d > 0 ? 1 : 2)) % 3;
 #if WT_W2
@@ -2810,13 +2857,13 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     f = (v - mn) * 1000 / span;
     f0 = mn < 0 ? 500 : 0;                      /* a bipolar value's arc starts at 12 o'clock */
     {   int32_t track = r > 25 ? 4 : 3;         /* the track and the value arc, one pixel thicker than the old 3 / 2 */
-        arc(cx, cy, r, -135, 135, track, C_LINE);
+        arc(cx, cy, r, -135, 135, track, WT_W2 ? C_KTRACK : C_LINE);
         if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), track, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), track, C_AMB);
     }
     arc_dot(cx, cy, r, frac_deg(f), r > 25 ? 7 : 5, C_HI);
     if (lo >= 0 || hi >= 0) {
-        arc(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(lo), frac_deg(hi), 3, modmode ? C_MODB : C_MODD);
-        if (now >= 0 && !modmode) arc_dot(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(now), r > 25 ? 7 : 5, RGB(170, 215, 255));
+        arc(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(lo), frac_deg(hi), 3, modmode ? C_MODB : WT_W2 ? C_KRANGE : C_MODD);
+        if (now >= 0 && !modmode) arc_dot(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(now), r > 25 ? 7 : 5, WT_W2 ? C_KNOW : RGB(170, 215, 255));
     }
     if (!(modmode && dest)) wui_value(b, id, shown);
     if (modmode && !dest) { b[0] = '-'; b[1] = '-'; b[2] = 0; }
@@ -2988,7 +3035,7 @@ static void seq_ctext(int32_t cx, int32_t y, const felucca_font_t *f, const char
 static void seq_rtext(int32_t rx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(rx - text_w(f, s), y, f, s, c); }
 static void seq_dial(int32_t cx, const char *label, const char *val, int f)      /* a small knob: 4 px arc over 270 degrees, value inside, label below */
 {
-    arc(cx, 184, 18, -135, 135, 4, C_TERM_TRACK);
+    arc(cx, 184, 18, -135, 135, 4, C_KTRACK);
     if (f > 0) arc(cx, 184, 18, -135, frac_deg(f), 4, C_KARC);
     seq_ctext(cx, 184 - FONT_XS.h / 2, &FONT_XS, val, C_WHITE);
     seq_ctext(cx, 206, &FONT_XS, label, C_WHITE);
@@ -3548,7 +3595,7 @@ static void modal_text(int y, const felucca_font_t *font, const char *t, uint16_
 { cv_text(120 - text_w(font, t) / 2, y, font, t, ink); }
 static void modal_knob(int x, int y, const char *label, const char *value, int v, int max, uint16_t ink)
 {
-    arc(x, y, 23, 225, 495, 2, C_TERM_TRACK);
+    arc(x, y, 23, 225, 495, 2, C_KTRACK);
     arc(x, y, 23, 225, 225 + (max ? v * 270 / max : 0), 3, ink);
     cv_text(x - text_w(&FONT_XS, value) / 2, y - 6, &FONT_XS, value, ink);
     cv_text(x - text_w(&FONT_XS, label) / 2, y + 28, &FONT_XS, label, ink);

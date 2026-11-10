@@ -187,3 +187,14 @@ Final rc13 build, following UI Designer's rc13 spec (`/workspace/wt2-shots/rc13-
 
 - `107_toast_table_osc_a.ppm`
 - `108_toast_table_osc_b.ppm`
+
+## rc13 UI review (UI Designer, after 166500f)
+
+142 screen goldens changed on purpose, none added or removed. Every change is one of:
+
+- **Header band, every synth page, list and pop-up over a page (120 screens):** the CPU readout's right edge moves from x 232 to x 224 on every page, all the time, clear of the low-battery dot (x 229-234, y 34-39). The % is right-aligned at x 224; CPU and SAVE / LIMIT sit at fixed places left of the widest "100%", so nothing jumps and SAVE no longer overlaps CPU.
+- **Shortcut / hold lists (087, 088, 098, 100, 104, 106, 146, 148, 152, 154):** the CPU change, and the list's `n/N` counter ends at x 224 (was 225).
+- **STEP EDIT (116, 117, 138-140, 165-170):** the knob page `1/2` / `2/2` leaves the knob row (it touched the COND / LOCK ring) and ends header line 2: `S05  C4  1/2`.
+- **175 BATTERY on USB:** ON USB POWER (was USB POWER) and `--%` instead of a number (the reading on USB is the charging voltage). The fill stays green and the dot stays hidden.
+
+Overlap re-check over x 228-235, y 33-40 on all 180 screens (text drawn vs not drawn): 0 screens with text pixels there (29 before); only rules, frames, dial rings and the dot remain.

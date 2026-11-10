@@ -116,6 +116,9 @@ int plat_pad_press(int p) { (void)p; return 64; }
 uint32_t plat_cpu_pct(void) { return 37; }
 uint32_t plat_cpu_peak_pct(void) { return 55; }
 int plat_cpu2_on(void) { return 1; }
+static int sim_batt_raw = -1, sim_usb_power;            /* rc13: the battery reading and a USB host, as the tests set them */
+int plat_battery_raw(void) { return sim_batt_raw; }
+int plat_battery(void) { return sim_usb_power ? 4 : sim_batt_raw < 0 ? -1 : sim_batt_raw >= 591 ? 3 : sim_batt_raw >= 561 ? 2 : sim_batt_raw >= 531 ? 1 : 0; }
 static uint32_t last_lit;
 static uint32_t last_keys, last_dim;
 void plat_keys_dim(uint32_t keys) { last_dim = keys; }
@@ -565,6 +568,47 @@ int main(int argc, char **argv)
                 CHECK(wui.toast_t && !strcmp(wui.toast, "EFFECTS") && !strcmp(wui.toast2, "RESET"), "reset toast %s %s", wui.toast, wui.toast2);
                 snap("w2_fx_reset_done");
                 wui.toast_t = 0;
+            }
+            {   /* rc13 (card 972): PRESETS cycles presets on every page, the sequencer's included; it never changes a wavetable */
+                int ta, tb, p0, pg, m;
+                static const char *const PG[] = {"STEPS", "OSC A", "OSC B", "FILTER"};
+                wui_load_patch(wui.patch); frame();          /* the tables as the preset has them: turning back must restore exactly these */
+                ta = ui_p[P_OSC(0, O_TABLE)]; tb = ui_p[P_OSC(1, O_TABLE)];
+                for (pg = 0; pg < 4; pg++)
+                    for (m = 0; m < 3; m++) {      /* the sequencer in GRID, STEP EDIT and ACCENT; other pages once */
+                        if (pg && m) break;
+                        wui.page = (int8_t)page_named(PG[pg]); wui.held = -1; wui.popup = 0; wui.toast_t = 0;
+                        wui.smode = (uint8_t)(pg ? 0 : m == 0 ? SM_GRID : m == 1 ? SM_EDIT : SM_ACCENT); frame();
+                        p0 = wui.patch;
+                        turn(EN_PRESET, 1);
+                        CHECK(wui.patch != p0, "PRESETS on %s (mode %d) did not pick another preset (%d)", PG[pg], m, wui.patch);
+                        CHECK(!wui.toast_t || strncmp(wui.toast, "OSC", 3), "PRESETS on %s still shows a table toast (%s)", PG[pg], wui.toast);
+                        CHECK(!pg ? on_steps_page() && wui.smode == (m == 0 ? SM_GRID : m == 1 ? SM_EDIT : SM_ACCENT) : 1, "PRESETS on the sequencer left its mode (%d)", wui.smode);
+                        turn(EN_PRESET, -1);
+                        CHECK(wui.patch == p0 && ui_p[P_OSC(0, O_TABLE)] == ta && ui_p[P_OSC(1, O_TABLE)] == tb, "PRESETS back on %s (%d, wanted %d; tables A %d B %d)", PG[pg], wui.patch, p0, ui_p[P_OSC(0, O_TABLE)], ui_p[P_OSC(1, O_TABLE)]);
+                    }
+                wui.smode = SM_GRID; wui.toast_t = 0;
+            }
+            {   /* rc13 (card 970, the reading only): the battery percentage, the low test, and the threshold kept in the setup object */
+                int sv_on = wui.metro_on, got, n;
+                CHECK(wui.batt_thr == 10, "battery threshold default %d", wui.batt_thr);
+                sim_batt_raw = -1; sim_usb_power = 0;
+                CHECK(batt_pct() == -1 && !batt_low(10), "no reading yet: %d %d", batt_pct(), batt_low(10));
+                CHECK(batt_pct_of(626) == 100 && batt_pct_of(700) == 100, "full: %d", batt_pct_of(626));
+                CHECK(batt_pct_of(507) == 0 && batt_pct_of(300) == 0, "empty: %d", batt_pct_of(507));
+                CHECK(batt_pct_of(552) == 28, "3.70 V reads %d", batt_pct_of(552));
+                for (n = 300, got = 0; n <= 700; n++) { int q = batt_pct_of(n); CHECK(q >= got && q >= 0 && q <= 100, "not monotonic at %d (%d after %d)", n, q, got); got = q; }
+                sim_batt_raw = 530; CHECK(batt_pct() < 10 && batt_low(10), "530 is low (%d %%)", batt_pct());
+                sim_usb_power = 1; CHECK(!batt_low(10), "a USB host counts as power");
+                sim_usb_power = 0; sim_batt_raw = 600; CHECK(!batt_low(10) && batt_pct() > 50, "600 is fine (%d %%)", batt_pct());
+                wui.batt_thr = 25; CHECK(drums_save() == 0, "setup save failed");
+                got = fs_len[OBJ_SET];
+                wui.batt_thr = 10; CHECK(drums_load() == 1 && wui.batt_thr == 25, "threshold back %d", wui.batt_thr);
+                CHECK(lfs_load() == 1, "the shapes footer still loads after BAT1");
+                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 99;            /* out of range: back to the default */
+                CHECK(drums_load() == 1 && wui.batt_thr == 10, "bad threshold %d", wui.batt_thr);
+                wui.batt_thr = 10; drums_save();
+                sim_batt_raw = -1; wui.metro_on = (uint8_t)sv_on;
             }
             {   /* rc10 GRID: Sel + Octave changes pattern; Octave alone is the keyboard octave; SELECT pages the grid; a Sel tap does nothing */
                 int cur;

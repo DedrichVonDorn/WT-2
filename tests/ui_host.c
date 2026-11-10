@@ -493,7 +493,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 68, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch */
+            CHECK(NPAGE == 69, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -607,8 +607,55 @@ int main(int argc, char **argv)
                 CHECK(lfs_load() == 1, "the shapes footer still loads after BAT1");
                 fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 99;            /* out of range: back to the default */
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "bad threshold %d", wui.batt_thr);
+                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 12;            /* rc13: OFF or 5..30 in steps of 5 only */
+                CHECK(drums_load() == 1 && wui.batt_thr == 10, "threshold 12 is not a step (%d)", wui.batt_thr);
+                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 35;
+                CHECK(drums_load() == 1 && wui.batt_thr == 10, "threshold 35 is past 30 (%d)", wui.batt_thr);
+                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 0;
+                CHECK(drums_load() == 1 && wui.batt_thr == 0, "OFF loads (%d)", wui.batt_thr);
+                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 30;
+                CHECK(drums_load() == 1 && wui.batt_thr == 30, "30 loads (%d)", wui.batt_thr);
+                {   /* rc13: low is AT or below the threshold; OFF never warns */
+                    int at = -1;
+                    for (n = 507; n <= 626 && at < 0; n++) if (batt_pct_of(n) == 10) at = n;
+                    CHECK(at > 0, "some reading is exactly 10 %%");
+                    sim_batt_raw = at; CHECK(batt_low(10) && !batt_low(5) && !batt_low(0), "10 %% at threshold 10 is low, at 5 or OFF not (%d %d %d)", batt_low(10), batt_low(5), batt_low(0));
+                    sim_batt_raw = 507; CHECK(!batt_low(0), "OFF: even 0 %% never warns");
+                }
+                {   /* rc13 BATTERY page (Global, after PERFORMANCE): K1 LOW ALERT OFF/5..30 by 5, HOME back, the low dot */
+                    int bp = page_named("BATTERY"), pp = page_named("PERFORMANCE"), sp = page_named("STEPS");
+                    CHECK(bp == pp + 1 && PAGES[bp].kind == K_BATT, "BATTERY right after PERFORMANCE (%d %d)", bp, pp);
+                    wui.batt_thr = 10; sim_batt_raw = 600; sim_usb_power = 0;
+                    wui.page = (int8_t)sp; wui.smode = SM_GRID; wui.held = -1; wui.popup = 0; wui.toast_t = 0; frame();
+                    wui.page = (int8_t)bp; wui.dirty = 1; frame(); frame();
+                    turn(EN_K1, 1); CHECK(wui.batt_thr == 15, "K1 up: 15 (%d)", wui.batt_thr);
+                    turn(EN_K1, 4); CHECK(wui.batt_thr == 30, "K1 stops at 30 (%d)", wui.batt_thr);
+                    turn(EN_K1, -5); CHECK(wui.batt_thr == 5, "K1 down by 5s (%d)", wui.batt_thr);
+                    turn(EN_K1, -1); CHECK(wui.batt_thr == 0, "below 5: OFF (%d)", wui.batt_thr);
+                    turn(EN_K1, -3); CHECK(wui.batt_thr == 0, "OFF is the bottom (%d)", wui.batt_thr);
+                    turn(EN_K1, 2); CHECK(wui.batt_thr == 10, "OFF up to 10 (%d)", wui.batt_thr);
+                    frame(); CHECK(!wui.batt_dot && fb[36 * 240 + 231] != 0xF986, "no dot at 600");
+                    sim_batt_raw = 520; frame(); frame();
+                    CHECK(wui.batt_dot && fb[36 * 240 + 231] == 0xF986 && fb[33 * 240 + 231] == C_BLACK && fb[40 * 240 + 231] == C_BLACK && fb[36 * 240 + 228] == C_BLACK, "low: the red dot with its black ring (%d %04x)", wui.batt_dot, fb[36 * 240 + 231]);
+                    {   int ok = 1, x, y;                                    /* the dot is 6 x 6 (round) at x 229..234, y 34..39 */
+                        for (y = 34; y < 40; y++) for (x = 229; x < 235; x++) if (fb[y * 240 + x] != 0xF986 && !((y == 34 || y == 39) && (x == 229 || x == 234))) ok = 0;   /* round: the corners cut */
+                        CHECK(ok, "the dot's 6 x 6 and 1 px ring");
+                    }
+                    turn(EN_K1, -2); frame(); CHECK(!wui.batt_dot && fb[36 * 240 + 231] != 0xF986, "LOW ALERT OFF: no dot");
+                    turn(EN_K1, 2); frame(); CHECK(wui.batt_dot, "back on at 10");
+                    CHECK(fb[84 * 240 + 56] == 0xF986, "low: the fill is red (%04x)", fb[84 * 240 + 56]);
+                    sim_usb_power = 1; frame(); frame(); CHECK(!wui.batt_dot && fb[36 * 240 + 231] != 0xF986, "USB power: no dot");
+                    CHECK(fb[84 * 240 + 56] == C_TERM_FG, "USB power: the fill is green (%04x)", fb[84 * 240 + 56]);
+                    sim_usb_power = 0; frame();
+                    press(B_HOME); CHECK(wui.page == sp, "HOME goes back to the page before BATTERY (%s)", PAGES[wui.page].title);
+                    frame(); CHECK(wui.batt_dot && fb[36 * 240 + 231] == 0xF986, "the dot on the GRID too");
+                    wui.page = (int8_t)bp; wui.batt_back = -1; frame(); press(B_HOME);
+                    CHECK(wui.page == pp, "HOME with nowhere to go: PERFORMANCE (%s)", PAGES[wui.page].title);
+                    sim_batt_raw = 600; frame(); CHECK(!wui.batt_dot, "the dot goes with the reading");
+                    wui.page = (int8_t)sp; wui.dirty = 1; frame();
+                }
                 wui.batt_thr = 10; drums_save();
-                sim_batt_raw = -1; wui.metro_on = (uint8_t)sv_on;
+                sim_batt_raw = -1; sim_usb_power = 0; wui.metro_on = (uint8_t)sv_on; frame();
             }
             {   /* rc10 GRID: Sel + Octave changes pattern; Octave alone is the keyboard octave; SELECT pages the grid; a Sel tap does nothing */
                 int cur;
@@ -616,10 +663,38 @@ int main(int argc, char **argv)
                 synth.seq.cur = 3; synth.seq.next = 255; synth.seq.run = 0; cur_pat()->len = 64;
                 press(B_OCTUP); CHECK(wui.sp == 0 && wui.oct == 1 && synth.seq.cur == 3, "octave on the grid: page %d oct %d pat %d", wui.sp, wui.oct, synth.seq.cur);
                 press(B_OCTDN); CHECK(wui.oct == 0, "octave down on the grid (%d)", wui.oct);
-                turn(EN_SELECT, 1); CHECK(wui.sp == 1, "SELECT pages the grid (%d)", wui.sp);
-                turn(EN_SELECT, 10); CHECK(wui.sp == 2, "SELECT moves one page per turn (%d)", wui.sp);
-                turn(EN_SELECT, 1); turn(EN_SELECT, 1); CHECK(wui.sp == 3, "SELECT stops at the last page (%d)", wui.sp);
-                turn(EN_SELECT, -1); turn(EN_SELECT, -1); turn(EN_SELECT, -1); turn(EN_SELECT, -1); CHECK(wui.sp == 0 && !strcmp(PAGES[wui.page].title, "STEPS"), "SELECT back to page 1 (%d, %s)", wui.sp, PAGES[wui.page].title);
+                /* rc13 (card 973): on the grid the first SELECT detent opens STEP EDIT on the page's first step (it only selects);
+                 * then SELECT moves the cursor 1..LEN and the page follows; EDIT still enters and leaves */
+                wui.sp = 1; turn(EN_SELECT, 3);
+                CHECK(wui.smode == SM_EDIT && seq_cur() == 16 && wui.sp == 1, "SELECT on GRID page 2 -> STEP EDIT on step 17 (mode %d cur %d page %d)", wui.smode, seq_cur(), wui.sp);
+                turn(EN_SELECT, 1); CHECK(seq_cur() == 17 && wui.sp == 1, "then SELECT moves the cursor (%d)", seq_cur());
+                turn(EN_SELECT, 20); CHECK(seq_cur() == 37 && wui.sp == 2, "the page follows the cursor (%d, page %d)", seq_cur(), wui.sp);
+                turn(EN_SELECT, 40); CHECK(seq_cur() == 63 && wui.sp == 3, "the cursor stops at LEN (%d)", seq_cur());
+                turn(EN_SELECT, -70); CHECK(seq_cur() == 0 && wui.sp == 0, "and back to step 1 (%d)", seq_cur());
+                press(B_EDIT); CHECK(wui.smode == SM_GRID, "EDIT leaves STEP EDIT (%d)", wui.smode);
+                turn(EN_SELECT, -1); CHECK(wui.smode == SM_EDIT && seq_cur() == 0, "SELECT either way enters on the first step (%d %d)", wui.smode, seq_cur());
+                press(B_EDIT); press(B_EDIT); CHECK(wui.smode == SM_EDIT && seq_cur() == 0, "EDIT still enters STEP EDIT (%d)", wui.smode);
+                {   /* a key replaces the note (velocity, gate, accent kept), keys within 50 ms make a chord; K1 NOTE transposes */
+                    wt_step_t *st = &cur_pat()->step[0];
+                    int sc = ui_p[P_SCALE], kk;
+                    ui_p[P_SCALE] = 0; wq_put(WC_PARAM, P_SCALE, 0); drain();
+                    st->note[0] = 60; st->note[1] = st->note[2] = st->note[3] = 0; st->vel = 90; st->gate = 40; st->flags = SF_ON | SF_ACCENT;
+                    fm1_ms += 200; kk = 4;
+                    sim_keys = 1u << kk; frame(); sim_keys = 0; frame();
+                    CHECK(st->note[0] == 53 + kk && !st->note[1] && st->vel == 90 && st->gate == 40 && (st->flags & SF_ACCENT) && seq_cur() == 0, "a key replaces the note (%d vel %d gate %d flags %x cur %d)", st->note[0], st->vel, st->gate, st->flags, seq_cur());
+                    fm1_ms += 200;
+                    sim_keys = 1u << 0; frame(); fm1_ms += 10; sim_keys |= 1u << 7; frame(); sim_keys = 0; frame();
+                    CHECK(st->note[0] == 53 && st->note[1] == 60 && !st->note[2], "two keys within 50 ms: a chord (%d %d)", st->note[0], st->note[1]);
+                    fm1_ms += 200;
+                    turn(EN_K1, 2); CHECK(st->note[0] == 55 && st->note[1] == 62, "K1 NOTE transposes the step, chord too (%d %d)", st->note[0], st->note[1]);
+                    turn(EN_K1, -3); CHECK(st->note[0] == 52 && st->note[1] == 59, "K1 down (%d %d)", st->note[0], st->note[1]);
+                    fm1_ms += 200; sim_keys = 1u << 2; frame(); sim_keys = 0; frame();
+                    CHECK(st->note[0] == 55 && !st->note[1], "a later key replaces the chord with one note (%d %d)", st->note[0], st->note[1]);
+                    wt_seq_clear(cur_pat()); cur_pat()->len = 64;
+                    ui_p[P_SCALE] = (int16_t)sc; wq_put(WC_PARAM, P_SCALE, sc); drain();
+                }
+                press(B_EDIT); CHECK(wui.smode == SM_GRID, "EDIT back to GRID (%d)", wui.smode);
+                wui.sp = 0;
                 sim_buttons |= 1u << B_SEL; frame();
                 CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "Sel down left the sequence page (%s)", PAGES[wui.page].title);
                 sim_buttons |= 1u << B_OCTUP; frame(); sim_buttons &= ~(1u << B_OCTUP); frame();
@@ -853,19 +928,25 @@ int main(int argc, char **argv)
         cur_pat()->step[2].flags = SF_ON | SF_TIE; cur_pat()->step[2].vel = 127;
         wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; wui.smode = 0; wui.held = -1; frame();
         press(B_EDIT); turn(EN_SELECT, 1); wui.dirty = 1; frame();
-        x = 12 + 56; y = 44;                                   /* step 2: accented, velocity 127, cursor on it */
-        CHECK(fb[(y + 10) * 240 + x] == 0xF986 && fb[(y + 10) * 240 + x + 1] == 0xF986, "accent outline red (%04x)", fb[(y + 10) * 240 + x]);
-        CHECK(fb[(y + 10) * 240 + x + 2] == C_WHITE && fb[(y + 10) * 240 + x + 3] == C_WHITE && fb[(y + 10) * 240 + x + 4] != C_WHITE, "cursor 2 px inside the accent (%04x %04x)", fb[(y + 10) * 240 + x + 2], fb[(y + 10) * 240 + x + 4]);
-        CHECK(fb[(y - 3) * 240 + x + 10] != C_WHITE, "no outside cursor on an accent");
-        for (y = 40; y < 160; y++) for (x = 0; x < 240; x++) {           /* red only inside a cell: never in the 8 px gaps */
-            int cx = (x - 12) % 56, cy = (y - 44) % 28;
-            if (fb[y * 240 + x] == 0xF986 && (x < 12 || cx >= 48 || y < 44 || cy >= 24)) ok = 0;
+        x = 12 + 56; y = 40;                                   /* rc13 layout: step 2 (48 x 22 at x 68, y 40): accented, velocity 127, cursor on it */
+        CHECK(fb[(y + 10) * 240 + x - 2] == 0xF986 && fb[(y + 10) * 240 + x - 1] == 0xF986, "accent outline red, 2 px outside the cell (%04x)", fb[(y + 10) * 240 + x - 2]);
+        CHECK(fb[(y + 10) * 240 + x] == C_WHITE && fb[(y + 10) * 240 + x + 1] == C_WHITE && fb[(y + 10) * 240 + x + 2] != C_WHITE, "cursor 2 px inside the accent (%04x %04x)", fb[(y + 10) * 240 + x], fb[(y + 10) * 240 + x + 2]);
+        CHECK(fb[(y + 10) * 240 + x - 3] != C_WHITE, "no outside cursor on an accent");
+        for (y = 38; y < 144; y++) for (x = 0; x < 240; x++) {           /* red only in a cell or its 2 px outline: never in the gaps beyond */
+            int cx = (x - 10) % 56, cy = (y - 38) % 26;
+            if (fb[y * 240 + x] == 0xF986 && (x < 10 || cx >= 52 || cy >= 26)) ok = 0;
         }
         CHECK(ok, "red outside a cell");
-        CHECK(fb[(44 + 19) * 240 + 12 + 56 * 2 - 4] == C_WHITE && fb[(44 + 20) * 240 + 12 + 56 * 2 + 20] == C_WHITE && fb[(44 + 21) * 240 + 12 + 56 * 2 + 20] != C_WHITE, "tie connector white, 2 px");
-        CHECK(fb[(44 + 19) * 240 + 12 + 56 + 40] != 0xF986, "velocity-127 bar stays in its 32 px");
-        str_cpy(h, "SEL+SEQ ACC", 20); CHECK(text_w(&FONT_XS, h) <= 67 && text_w(&FONT_XS, "SEL+OCT OCT") <= 67 && text_w(&FONT_XS, "REC ENTRY") <= 68, "key cap text fits");
-        CHECK(text_w(&FONT_XS, "KEY NOTE") + text_w(&FONT_XS, "SEL PAGE") + text_w(&FONT_XS, "SEL+REC CLEAR") + 24 <= 224, "STEP EDIT footer fits without dropping");
+        CHECK(fb[(40 + 18) * 240 + 12 + 56 * 2 - 4] == C_WHITE && fb[(40 + 20) * 240 + 12 + 56 * 2 + 20] == C_WHITE && fb[(40 + 21) * 240 + 12 + 56 * 2 + 20] != C_WHITE, "tie connector white, y+18..y+20");
+        CHECK(fb[(40 + 19) * 240 + 12 + 56 + 40] != 0xF986, "velocity-127 bar stays in its 32 px");
+        {   /* rc13 hint rows fit (right edge <= 236) and the knob labels end above the hint rule */
+            const hint_t *R[] = {HG1, HG2, HE1, HE2, HL1, HL2, HN1, HN2, HA1, HA2, HB1};
+            const int NR[] = {NH(HG1), NH(HG2), NH(HE1), NH(HE2), NH(HL1), NH(HL2), NH(HN1), NH(HN2), NH(HA1), NH(HA2), NH(HB1)};
+            const int G[] = {6, 6, 8, 8, 8, 8, 8, 8, 6, 6, 8};
+            for (r = 0; r < 11; r++) CHECK(hint_row(0, R[r], NR[r], G[r], 0) <= 236, "hint row %d is %d px wide", r, hint_row(0, R[r], NR[r], G[r], 0));
+            CHECK(SQ_KY + 19 + FONT_XS.h <= 198 + 1, "knob labels end by the hint rule (%d)", SQ_KY + 19 + FONT_XS.h);
+            (void)h;
+        }
         *cur_pat() = saved; wui.smode = 0; frame();
     }
     {   /* rc12: parameter locks. STEP EDIT 2/2: K4 records a lock of the chosen parameter on the cursor step, SEL+K4 picks the
@@ -893,7 +974,7 @@ int main(int argc, char **argv)
         turn(EN_K4, -1); CHECK(ui_lk[p][li].value == 500 + 4 * 13 && ui_px[p].nlock == 1, "K4 moves the same lock (%d, %d locks)", ui_lk[p][li].value, ui_px[p].nlock);
         turn(EN_K4, 1);
         wui.dirty = 1; frame();
-        CHECK(fb[(44 + 18) * 240 + 180 + 41] == C_WHITE && fb[(44 + 18) * 240 + 12 + 2 * 56 + 41] != C_WHITE, "the lock dot on step 4 only");
+        CHECK(fb[(40 + 18) * 240 + 180 + 41] == C_WHITE && fb[(40 + 18) * 240 + 12 + 2 * 56 + 41] != C_WHITE, "the lock dot on step 4 only");
         /* SEL+K4 picks the parameter */
         sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, 1); sim_buttons &= ~(1u << B_SEL); frame();
         CHECK(wui.lk_sel == 1 && wui.kpage == 1 && wui.toast_t && !strcmp(wui.toast2, "RESONANCE"), "SEL+K4 picks RESONANCE (%d, page %d, %s)", wui.lk_sel, wui.kpage, wui.toast2);
@@ -1025,7 +1106,7 @@ int main(int argc, char **argv)
         /* GRID: the dot, black on the playhead */
         wui.page = (int8_t)page_named("STEPS"); wui.smode = 0; wui.sp = 0; wui.held = -1; frame();
         wui.dirty = 1; frame();
-        CHECK(fb[(44 + 18) * 240 + 180 + 41] == C_WHITE, "GRID shows the lock dot");
+        CHECK(fb[(40 + 18) * 240 + 180 + 41] == C_WHITE, "GRID shows the lock dot");
         for (k = 0; k < WT_NPAT; k++) lk_clear_pat(k);
         wui.smode = 0; wui.popup = 0; synth.seq.cur = (uint8_t)oldpat; *cur_pat() = saved; wui.lk_sel = (uint8_t)sl0; wui.toast_t = 0; wui.kpage = 0;
         ui_p[cut] = 1000; wq_put(WC_PARAM, (uint8_t)cut, 1000); ui_p[res] = 200; wq_put(WC_PARAM, (uint8_t)res, 200); drain(); frame();

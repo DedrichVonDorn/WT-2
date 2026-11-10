@@ -54,7 +54,7 @@
 #define WT_DSTEPS 64
 #endif
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT, K_BATT };
 static const wpage_t PAGES[] = {
     {"PERFORM", BT_PERF, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
 #if !WT_NODRUMS
@@ -171,6 +171,9 @@ static const wpage_t PAGES[] = {
 #endif
     {"SYNC", B_GLO, K_DIALS, {"CLK_SRC", "CLK_SS", 0, 0}, {"CLOCK FROM", "START / STOP", 0, 0}},
     {"PERFORMANCE", B_GLO, K_PERF, {0, 0, 0, 0}, {0, 0, 0, 0}},
+#if WT_W2
+    {"BATTERY", B_GLO, K_BATT, {0, 0, 0, 0}, {0, 0, 0, 0}},             /* rc13 (card 970): level, LOW ALERT (K1); HOME goes back */
+#endif
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
 #if WT_NODRUMS
     {"ABOUT", B_GLO, K_ABOUT, {0, 0, 0, 0}, {0, 0, 0, 0}},
@@ -187,9 +190,9 @@ static const wpage_t PAGES[] = {
  * Li-ion cell's curve with the reading scaled so 626 = 4.20 V, the reading zen-1 (GPL-3.0, its ui.c amb_batt_pct) measured
  * when the charger showed full; the empty end (3.40 V, about 507) is still unchecked on hardware. */
 #define BATT_FULL_RAW 626
-#define BATT_THR_DEF 10
-#define BATT_THR_MIN 1
-#define BATT_THR_MAX 50
+#define BATT_THR_DEF 10                         /* LOW ALERT: 0 = OFF, or 5..30 % in steps of 5 (UI Designer's rc13 spec) */
+#define BATT_THR_MAX 30
+#define BATT_THR_OK(v) ((v) <= BATT_THR_MAX && (v) % 5 == 0)
 static inline int batt_pct_of(int raw)          /* -1: not read yet */
 {
     static const uint16_t MV[11] = {4200, 4100, 4000, 3900, 3800, 3750, 3700, 3650, 3600, 3500, 3400};
@@ -205,16 +208,17 @@ static inline int batt_pct_of(int raw)          /* -1: not read yet */
 }
 static inline int batt_pct(void) { return batt_pct_of(plat_battery_raw()); }
 static inline int batt_usb_power(void) { return plat_battery() == 4; }     /* a USB host: powered (and probably charging; not detectable) */
-static inline int batt_low(int thr) { int p = batt_pct(); return !batt_usb_power() && p >= 0 && p < thr; }
+static inline int batt_low(int thr) { int p = batt_pct(); return thr > 0 && !batt_usb_power() && p >= 0 && p <= thr; }    /* at or below LOW ALERT, on battery */
 
 /* One terminal palette for every WT-2 overlay; the landing screen is not an overlay. */
 #define C_TERM_BG C_BLACK
 #define C_TERM_FG RGB(64, 255, 96)
 #define C_TERM_TRACK RGB(0, 80, 16)
-/* rc13 (card 971): every knob's dial track is a neutral grey (the X0X palettes' empty-cell grey, RGB565 0x4A4A) under the
- * unchanged orange value arc; an LFO's (any modulation's) range ring over a knob is the terminal's bright green, and the
- * moving "now" dot on that ring is white so it reads on the green. WT-1 and the SMK-37 keep their own colours. */
-#define C_KTRACK RGB(74, 74, 82)
+/* rc13 (card 971, UI Designer's spec): every knob's dial track is grey 0x4A49, 4 px, under the unchanged orange value arc
+ * (0xF508); an LFO's (any modulation's) range is a 2 px bright green (0x47EC) arc just outside the track with a 1 px black gap
+ * (track r-2..r+1, gap r+2, ring r+3..r+4: r 18 puts it at 21..22, "r23" in the spec's PIL terms); the moving "now" dot on
+ * that ring is white. WT-1 and the SMK-37 keep their own colours. */
+#define C_KTRACK RGB(72, 72, 72)                /* 0x4A49 (UI Designer rc13): the only grey on WT-2 */
 #define C_KRANGE C_TERM_FG
 #define C_KNOW C_WHITE
 
@@ -287,7 +291,8 @@ static struct {
     uint8_t lk_sel;                             /* rc12: the parameter STEP EDIT's LOCK knob writes (LKP index) */
     uint8_t popup;                             /* 1 metronome, 2 transpose */
     uint8_t metro_on, metro_volume, metro_countin;
-    uint8_t batt_thr;                                       /* rc13 (card 970): the low-battery threshold, % (1..50, default 10); in the setup object */
+    uint8_t batt_thr;                                       /* rc13 (card 970): LOW ALERT, % (0 = OFF, 5..30 step 5, default 10); in the setup object */
+    uint8_t batt_dot; int8_t batt_back;                     /* the low-battery dot is showing; the page HOME returns to from BATTERY */
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -977,7 +982,7 @@ static int drums_load(void)
             wt_metro_set(&synth, 0, wui.metro_on); wt_metro_set(&synth, 1, wui.metro_volume); wt_metro_set(&synth, 2, wui.metro_countin);
             q += 7;
             if (end - q >= 5 && q[0] == 'B' && q[1] == 'A' && q[2] == 'T' && q[3] == '1')
-                wui.batt_thr = q[4] >= BATT_THR_MIN && q[4] <= BATT_THR_MAX ? q[4] : BATT_THR_DEF;
+                wui.batt_thr = BATT_THR_OK(q[4]) ? q[4] : BATT_THR_DEF;
         }
         return 1;
     }
@@ -1228,7 +1233,7 @@ static void wui_init(void)
 {
     int p, i;
     wui.metro_volume = 60; wui.metro_on = 0; wui.metro_countin = 0;
-    wui.batt_thr = BATT_THR_DEF;
+    wui.batt_thr = BATT_THR_DEF; wui.batt_back = -1; wui.batt_dot = 0;
     wui.splash = (uint8_t)WT_W2; wui.splash_t = 0;
     for (p = 0; p < NPAGE; p++)
         for (i = 0; i < 4; i++) pid[p][i] = PAGES[p].p[i] ? (int16_t)ui_find(PAGES[p].p[i]) : (int16_t)-1;
@@ -1531,6 +1536,11 @@ static void wui_knob(int k, int32_t d)
         wui.dirty = 1; return;
     }
     if (on_steps_page() && wui.smode) { seq_knob(k, d); return; }      /* STEP EDIT, ENTRY, ACCENT own the knobs */
+    if (PAGES[wui.page].kind == K_BATT) {                               /* rc13 BATTERY: K1 LOW ALERT, OFF or 5..30 % in steps of 5 */
+        if (k == 0) { int t = wui.batt_thr / 5 + (int)d;   /* one detent, 5 % */ wui.batt_thr = (uint8_t)((t < 0 ? 0 : t > BATT_THR_MAX / 5 ? BATT_THR_MAX / 5 : t) * 5); }
+        if (wui.sel_down) wui.sel_used = 1;
+        wui.dirty = 1; return;
+    }
 #endif
 
     int id = pid[wui.page][k], span, step, v;
@@ -2153,6 +2163,7 @@ static void p37_wheels(void)
 enum { SM_GRID, SM_EDIT, SM_ENTRY, SM_ACCENT };
 static const uint8_t E_INC[4] = {1, 2, 4, 8};
 #define SEQ_CHORD_MS 50u
+static void fmt2(char *b, int v) { b[0] = (char)('0' + (v / 10) % 10); b[1] = (char)('0' + v % 10); b[2] = 0; }
 static int seq_len(void) { int L = cur_pat()->len; return L < 1 ? 1 : L > WT_NSTEP ? WT_NSTEP : L; }
 static int seq_cur(void) { int L = seq_len(); return wui.cur < 0 ? 0 : wui.cur >= L ? L - 1 : wui.cur; }
 static int seq_page_first(void) { int s = wui.sp * 16, L = seq_len(); return s >= L ? L - 1 : s; }
@@ -2308,6 +2319,10 @@ static void seq_select(int32_t d)                   /* SELECT on the sequencer: 
     int dir = d > 0 ? 1 : -1, cnt = (int)(d > 0 ? d : -d), L = seq_len();
     if (wui.seq_arm) wui.seq_used = 1;
     if (cnt > 64) cnt = 64;
+    if (wui.smode == SM_GRID && !wui.rec) {         /* rc13 (card 973): the first SELECT detent on the grid opens STEP EDIT on the page's first step (it only selects) */
+        seq_mode(SM_EDIT, seq_page_first());
+        return;
+    }
     if (wui.smode == SM_EDIT || wui.smode == SM_ENTRY) {
         int c = seq_cur() + dir * cnt;
         c = wui.smode == SM_ENTRY ? ((c % L) + L) % L : clampi(c, 0, L - 1);     /* entry wraps as its cursor does */
@@ -2567,6 +2582,12 @@ static void wui_input(void)
         if ((WT_W2 || i != (uint32_t)B_SEL) && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
 #if WT_W2
             if (i == (uint32_t)B_SEL) continue;                              /* page change is on release, below */
+            if (i == (uint32_t)B_HOME && PAGES[wui.page].kind == K_BATT && !(b & (1u << B_SEL))) {     /* rc13 BATTERY: HOME goes back to the page before it */
+                int bk = wui.batt_back >= 0 && wui.batt_back < NPAGE && PAGES[wui.batt_back].kind != K_BATT ? wui.batt_back : title_page("PERFORMANCE");
+                if (bk >= 0) wui.page = (int8_t)bk;
+                wui.held = -1; wui.dirty = 1;
+                continue;
+            }
             if (steps && !(b & (1u << B_SEL)) && (i == (uint32_t)B_EDIT || (i == (uint32_t)B_SEQ && wui.smode != SM_GRID))) {
                 /* the sequencer: EDIT opens STEP EDIT (cursor on the page's first step) and from any mode goes back to GRID; SEQ from a mode goes back to GRID */
                 if (i == (uint32_t)B_EDIT && wui.smode == SM_GRID) seq_mode(SM_EDIT, seq_page_first());
@@ -2708,8 +2729,16 @@ static void wui_input(void)
 #if WT_W2
     if (d) {                                    /* rc13 (card 972): PRESETS cycles the presets (factory, then saved; empty slots skipped) on every
                                                  * page, the sequencer's included. It no longer changes a wavetable: the A TABLE / B TABLE pages do that. */
+        char pb[24];
+        int n, k;
         if (wui.sel_down) wui.sel_used = 1;
         wui_step_patch(d > 0 ? 1 : -1);
+        if (wui.patch < WT_NPATCHES) fmt2(pb, wui.patch + 1);             /* rc13 (UI Designer): the knob is PRESET; its number and name */
+        else { pb[0] = 'U'; fmt_int(pb + 1, wui.patch - WT_NPATCHES + 1); }
+        n = (int)str_len(pb); pb[n++] = ' ';
+        for (k = 0; wui.pname[k] && n < 23; k++) pb[n++] = (char)(wui.pname[k] >= 'a' && wui.pname[k] <= 'z' ? wui.pname[k] - 32 : wui.pname[k]);
+        pb[n] = 0;
+        ui_toast("PRESET", pb);
         d = 0;
     }
 #endif
@@ -2856,14 +2885,19 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     }
     f = (v - mn) * 1000 / span;
     f0 = mn < 0 ? 500 : 0;                      /* a bipolar value's arc starts at 12 o'clock */
-    {   int32_t track = r > 25 ? 4 : 3;         /* the track and the value arc, one pixel thicker than the old 3 / 2 */
+    {   int32_t track = WT_W2 || r > 25 ? 4 : 3;         /* the track and the value arc (WT-2: always 4 px) */
         arc(cx, cy, r, -135, 135, track, WT_W2 ? C_KTRACK : C_LINE);
         if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), track, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), track, C_AMB);
     }
     arc_dot(cx, cy, r, frac_deg(f), r > 25 ? 7 : 5, C_HI);
     if (lo >= 0 || hi >= 0) {
-        arc(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(lo), frac_deg(hi), 3, modmode ? C_MODB : WT_W2 ? C_KRANGE : C_MODD);
-        if (now >= 0 && !modmode) arc_dot(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(now), r > 25 ? 7 : 5, WT_W2 ? C_KNOW : RGB(170, 215, 255));
+#if WT_W2
+        arc(cx, cy, r + 4, frac_deg(lo), frac_deg(hi), 2, C_KRANGE);
+        if (now >= 0) arc_dot(cx, cy, r + 4, frac_deg(now), 4, C_KNOW);
+#else
+        arc(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(lo), frac_deg(hi), 3, modmode ? C_MODB : C_MODD);
+        if (now >= 0 && !modmode) arc_dot(cx, cy, r + (r > 25 ? 7 : 5), frac_deg(now), r > 25 ? 7 : 5, RGB(170, 215, 255));
+#endif
     }
     if (!(modmode && dest)) wui_value(b, id, shown);
     if (modmode && !dest) { b[0] = '-'; b[1] = '-'; b[2] = 0; }
@@ -3033,44 +3067,94 @@ static void seq_box(int32_t x, int32_t y, int32_t w, int32_t h, int32_t t, uint1
 { cv_rect(x, y, w, t, c); cv_rect(x, y + h - t, w, t, c); cv_rect(x, y, t, h, c); cv_rect(x + w - t, y, t, h, c); }
 static void seq_ctext(int32_t cx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(cx - text_w(f, s) / 2, y, f, s, c); }
 static void seq_rtext(int32_t rx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(rx - text_w(f, s), y, f, s, c); }
+/* rc13 (card 973, UI Designer's spec): the compressed sequencer layout. 48 x 22 cells at columns x 12 / 68 / 124 / 180 and rows
+ * y 40 / 66 / 92 / 118; knobs centred at y 164 (r 18, 4 px); the hint rule at y 198 and two hint rows at y 204 / 222 */
+#define SQ_CW 48
+#define SQ_CH 22
+#define SQ_X(j) (12 + ((j) & 3) * 56)
+#define SQ_Y(j) (40 + ((j) >> 2) * 26)
+#define SQ_KY 164
 static void seq_dial(int32_t cx, const char *label, const char *val, int f)      /* a small knob: 4 px arc over 270 degrees, value inside, label below */
 {
-    arc(cx, 184, 18, -135, 135, 4, C_KTRACK);
-    if (f > 0) arc(cx, 184, 18, -135, frac_deg(f), 4, C_KARC);
-    seq_ctext(cx, 184 - FONT_XS.h / 2, &FONT_XS, val, C_WHITE);
-    seq_ctext(cx, 206, &FONT_XS, label, C_WHITE);
+    arc(cx, SQ_KY, 18, -135, 135, 4, C_KTRACK);
+    if (f > 0) arc(cx, SQ_KY, 18, -135, frac_deg(f), 4, C_KARC);
+    seq_ctext(cx, SQ_KY - FONT_XS.h / 2, &FONT_XS, val, C_WHITE);
+    seq_ctext(cx, SQ_KY + 19, &FONT_XS, label, C_WHITE);           /* label top y 183 */
 }
-static void seq_keycap(int32_t x, int32_t y, int32_t w, const char *s) { seq_box(x, y, w, 16, 1, C_TERM_FG); seq_ctext(x + w / 2, y + 1, &FONT_XS, s, C_WHITE); }
-static void seq_footer(const char *const *h, int n)    /* the hint groups, a dim green dot in a 12 px gap between them; the last (least used) dropped if they do not fit */
+/* ---- hints (rc13): a button is a bright green chip with black text, a combo two chips joined by a white +, a knob a 12 px
+ * hollow green circle and its green name (SELECT, K1..K4), the keyboard an outlined KEYS chip; the action in white after it ---- */
+enum { H_BTN, H_COMBO, H_KNOB, H_KEYS };
+typedef struct { uint8_t kind; const char *a, *b, *act; } hint_t;
+static int32_t hint_chip(int32_t x, int32_t y, const char *name, int filled, int draw)
 {
-    int k, tw;
-    int32_t x;
-    cv_rect(0, 220, 240, 1, C_TERM_TRACK);
-    for (;;) {
-        for (tw = 0, k = 0; k < n; k++) tw += text_w(&FONT_XS, h[k]) + (k ? 12 : 0);
-        if (tw <= 224 || n <= 1) break;
-        n--;
+    int32_t w = text_w(&FONT_XS, name) + 8;
+    if (draw) {
+        if (filled) cv_rect(x, y, w, 16, C_TERM_FG); else seq_box(x, y, w, 16, 1, C_TERM_FG);
+        cv_text(x + 4, y + 1, &FONT_XS, name, filled ? C_BLACK : C_TERM_FG);
     }
-    x = 120 - tw / 2;
-    for (k = 0; k < n; k++) {
-        if (k) { cv_rect(x + 5, 224 + FONT_XS.h / 2 - 1, 2, 2, C_TERM_TRACK); x += 12; }
-        cv_text(x, 224, &FONT_XS, h[k], C_WHITE); x += text_w(&FONT_XS, h[k]);
-    }
+    return w;
 }
-static void seq_keyrow(int32_t y, const char *a, const char *b, const char *c)      /* three key caps: 8 px from the edges and between */
-{ seq_keycap(8, y, 69, a); seq_keycap(85, y, 70, b); seq_keycap(163, y, 69, c); }
-static void seq_cursor(int cur, int sp)                 /* the white cursor: 3 px outside the cell, or 2 px inside an accent's red outline. Drawn last, over any tie connector */
+static void hint_ring(int32_t x, int32_t y)             /* a 12 px circle, 2 px stroke, at x..x+11, y+2..y+13 */
+{
+    int i, j;
+    for (j = 0; j < 12; j++)
+        for (i = 0; i < 12; i++) {
+            int dx = 2 * i - 11, dy = 2 * j - 11, d2 = dx * dx + dy * dy;
+            if (d2 <= 144 && d2 > 64) cv_rect(x + i, y + 2 + j, 1, 1, C_TERM_FG);
+        }
+}
+static int32_t hint_one(int32_t x, int32_t y, const hint_t *h, int draw)       /* draws one hint (or only measures it): its width */
+{
+    int32_t w;
+    if (h->kind == H_KNOB) {
+        if (draw) { hint_ring(x, y); cv_text(x + 14, y + 1, &FONT_XS, h->a, C_TERM_FG); }
+        w = 14 + text_w(&FONT_XS, h->a);
+    } else if (h->kind == H_COMBO) {
+        w = hint_chip(x, y, h->a, 1, draw);
+        if (draw) cv_text(x + w, y + 1, &FONT_XS, "+", C_WHITE);
+        w += text_w(&FONT_XS, "+");
+        w += hint_chip(x + w, y, h->b, 1, draw);
+    } else w = hint_chip(x, y, h->kind == H_KEYS ? "KEYS" : h->a, h->kind == H_BTN, draw);
+    if (draw) cv_text(x + w + 4, y + 1, &FONT_XS, h->act, C_WHITE);
+    return w + 4 + text_w(&FONT_XS, h->act);
+}
+static int32_t hint_row(int32_t y, const hint_t *r, int n, int gap, int draw)   /* a row from x 4: its right edge */
+{
+    int32_t x = 4;
+    int k;
+    for (k = 0; k < n; k++) { if (k) x += gap; x += hint_one(x, y, &r[k], draw); }
+    return x;
+}
+static void hint_rows(const hint_t *r1, int n1, const hint_t *r2, int n2, int gap)     /* the dim rule at y 198, rows at y 204 and 222 */
+{
+    cv_rect(0, 198, 240, 1, C_TERM_TRACK);
+    (void)hint_row(204, r1, n1, gap, 1);
+    (void)hint_row(222, r2, n2, gap, 1);
+}
+/* the hints of each screen (tests check every row fits: right edge <= 236) */
+static const hint_t HG1[] = {{H_KNOB, "SELECT", 0, "PICK STEP"}, {H_BTN, "EDIT", 0, "STEPS"}};
+static const hint_t HG2[] = {{H_BTN, "REC", 0, "STEP ENTRY"}, {H_COMBO, "SEL", "SEQ", "ACCENTS"}};
+static const hint_t HE1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KEYS, 0, 0, "NOTE"}};
+static const hint_t HE2[] = {{H_BTN, "SEL", 0, "MORE KNOBS"}, {H_COMBO, "SEL", "REC", "CLEAR"}};
+static const hint_t HL1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KNOB, "K4", 0, "LOCK"}};             /* STEP EDIT 2/2 (not in the spec) */
+static const hint_t HL2[] = {{H_BTN, "SEL", 0, "MORE KNOBS"}, {H_COMBO, "SEL", "REC", "UNLOCK"}};
+static const hint_t HN1[] = {{H_KEYS, 0, 0, "WRITE NOTE"}, {H_BTN, "OCT-", 0, "REST"}};
+static const hint_t HN2[] = {{H_BTN, "OCT+", 0, "TIE"}, {H_BTN, "REC", 0, "DONE"}};
+static const hint_t HA1[] = {{H_KEYS, 0, 0, "TOGGLE ACCENT"}, {H_KNOB, "SELECT", 0, "PAGE"}};
+static const hint_t HA2[] = {{H_BTN, "SEQ", 0, "DONE"}};
+static const hint_t HB1[] = {{H_KNOB, "K1", 0, "LOW ALERT"}, {H_BTN, "HOME", 0, "BACK"}};
+#define NH(a) ((int)(sizeof a / sizeof a[0]))
+static void seq_cursor(int cur, int sp)                 /* the white cursor: 3 px outside the cell, or on the cell's edge (2 px inside an accent's red outline). Drawn last */
 {
     const wt_pat_t *q = cur_pat();
     int j = cur - sp * 16;
     int32_t x, y;
     const wt_step_t *st;
     if (cur < 0 || j < 0 || j > 15 || cur >= seq_len()) return;
-    x = 12 + (j & 3) * 56; y = 44 + (j >> 2) * 28; st = &q->step[cur % WT_NSTEP];
-    if (st->note[0] && (st->flags & SF_ACCENT) && !(q->rsv[1] && (cur < q->rsv[0] || cur >= q->rsv[0] + q->rsv[1]))) seq_box(x + 2, y + 2, 44, 20, 2, C_WHITE);
-    else seq_box(x - 3, y - 3, 54, 30, 2, C_WHITE);
+    x = SQ_X(j); y = SQ_Y(j); st = &q->step[cur % WT_NSTEP];
+    if (st->note[0] && (st->flags & SF_ACCENT) && !(q->rsv[1] && (cur < q->rsv[0] || cur >= q->rsv[0] + q->rsv[1]))) seq_box(x, y, SQ_CW, SQ_CH, 2, C_WHITE);
+    else seq_box(x - 3, y - 3, SQ_CW + 6, SQ_CH + 6, 2, C_WHITE);
 }
-static void fmt2(char *b, int v) { b[0] = (char)('0' + (v / 10) % 10); b[1] = (char)('0' + v % 10); b[2] = 0; }
 static void seq_note_label(char *b, const wt_step_t *st, int trans)     /* "C3", a chord "C3+2" */
 {
     int k, more = 0, n;
@@ -3081,7 +3165,7 @@ static void seq_note_label(char *b, const wt_step_t *st, int trans)     /* "C3",
 static void seq_cell(const wt_pat_t *q, int sp, int j, int pos, int cur)
 {
     int i = sp * 16 + j, len = seq_len();
-    int32_t x = 12 + (j & 3) * 56, y = 44 + (j >> 2) * 28;
+    int32_t x = SQ_X(j), y = SQ_Y(j);
     const wt_step_t *st = &q->step[i % WT_NSTEP];
     int outside, note, on, tie, acc, play, filled;
     uint16_t ink;
@@ -3094,31 +3178,28 @@ static void seq_cell(const wt_pat_t *q, int sp, int j, int pos, int cur)
     acc = note && (st->flags & SF_ACCENT);
     play = i == pos;
     filled = on || tie;
-    if (filled) { cv_rect(x, y, 48, 24, play && !acc ? C_TERM_FG : C_TERM_TRACK); seq_box(x, y, 48, 24, 1, C_TERM_FG); }
-    else { cv_rect(x, y, 48, 24, play && !acc ? C_TERM_FG : C_BLACK); seq_box(x, y, 48, 24, 1, play ? C_TERM_FG : C_TERM_TRACK); }
-    if (acc) {                                                          /* an accent: a 2 px red box; the playhead fills inside it */
-        seq_box(x, y, 48, 24, 2, C_SEQ_RED);
-        cv_rect(x + 2, y + 2, 44, 20, play ? C_TERM_FG : filled ? C_TERM_TRACK : C_BLACK);
-    }
+    cv_rect(x, y, SQ_CW, SQ_CH, play ? C_TERM_FG : filled ? C_TERM_TRACK : C_BLACK);
+    seq_box(x, y, SQ_CW, SQ_CH, 1, filled || play ? C_TERM_FG : C_TERM_TRACK);
+    if (acc) seq_box(x - 2, y - 2, SQ_CW + 4, SQ_CH + 4, 2, C_SEQ_RED);  /* an accent: a 2 px red outline around the cell (the playhead fills the cell inside it) */
     ink = play ? C_BLACK : C_WHITE;
     if (note) {
         const felucca_font_t *ft;
         seq_note_label(b, st, (int)q->trans - 24);
         ft = text_w(&FONT_S, b) <= 32 ? &FONT_S : &FONT_XS;
-        cv_text(x + 24 - text_w(ft, b) / 2, y + 10 - ft->h / 2, ft, b, on ? ink : play ? C_BLACK : C_TERM_FG);      /* a step switched off: its note in green */
-    } else if (tie) cv_text(x + 24 - text_w(&FONT_XS, "TIE") / 2, y + 10 - FONT_XS.h / 2, &FONT_XS, "TIE", ink);
-    if (tie) {                                                          /* a tie: a 2 px white connector from the gap before it (never red; black on the playhead's fill) */
-        if (j & 3) cv_rect(x - 8, y + 19, 8, 2, C_WHITE);
-        cv_rect(x, y + 19, 40, 2, play ? C_BLACK : C_WHITE);
+        cv_text(x + 24 - text_w(ft, b) / 2, y + 2, ft, b, on ? ink : play ? C_BLACK : C_TERM_FG);      /* a step switched off: its note in green */
+    } else if (tie) cv_text(x + 24 - text_w(&FONT_XS, "TIE") / 2, y + 2, &FONT_XS, "TIE", ink);
+    if (tie) {                                                          /* a tie: a white connector from the gap before it (never red; black on the playhead's fill) */
+        if (j & 3) cv_rect(x - 8, y + 18, 8, 3, C_WHITE);
+        cv_rect(x, y + 18, 40, 3, play ? C_BLACK : C_WHITE);
     }
-    else if (filled) {                                                  /* the velocity bar, inside its own cell (4..36) */
+    else if (filled) {                                                  /* the velocity bar, inside its own cell (4..36), y+18..y+20 */
         int v = st->vel, w;
         w = (32 * v + 63) / 127; if (w < 4) w = 4; if (w > 32) w = 32;
-        cv_rect(x + 4, y + 19, w, 3, vel_col(v));
+        cv_rect(x + 4, y + 18, w, 3, vel_col(v));
     }
-    if (filled && st->prob != 100) seq_box(x + 3, y + 5, 4, 4, 1, ink);  /* a chance or a trig condition */
+    if (filled && st->prob != 100) seq_box(x + 3, y + 4, 4, 4, 1, ink);  /* a chance or a trig condition */
     if (filled && lk_on_step(lk_pat_of(q), i)) cv_rect(x + 40, y + 17, 4, 4, ink);     /* rc12: parameter locks on the step */
-    if (note && (st->flags & SF_SLIDE)) cv_line(x + 39, y + 10, x + 44, y + 5, ink);
+    if (note && (st->flags & SF_SLIDE)) cv_line(x + 39, y + 9, x + 44, y + 4, ink);
     (void)cur;
 }
 static void wui_seq(void)
@@ -3131,10 +3212,14 @@ static void wui_seq(void)
     /* the header: the mode, the pattern and the page, then what the mode needs */
     cv_text(8, 4, &FONT_M, TITLE[m], C_WHITE);
     b[0] = 'P'; fmt2(b + 1, synth.seq.cur + 1);
-    if (m != SM_GRID) { n = (int)str_len(b); b[n++] = ' '; b[n++] = 'P'; b[n++] = 'G'; b[n++] = ' '; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
+    if (m != SM_GRID) { n = (int)str_len(b); b[n++] = ' '; b[n++] = 'P'; b[n++] = 'G'; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
     seq_rtext(232, 2, &FONT_S, b, C_WHITE);
     if (m == SM_GRID) { str_cpy(b, "PG ", 8); fmt_int(b + 3, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
-    else if (m == SM_EDIT) { b[0] = 'S'; fmt2(b + 1, cur + 1); b[3] = ' '; fmt_int(b + 4, wui.kpage + 1); str_cpy(b + 5, "/2", 4); }
+    else if (m == SM_EDIT) {                                            /* "S05  C4" or "S05  ---" */
+        const wt_step_t *st = &q->step[cur % WT_NSTEP];
+        b[0] = 'S'; fmt2(b + 1, cur + 1); b[3] = ' '; b[4] = ' ';
+        if (st->note[0]) seq_note_label(b + 5, st, (int)q->trans - 24); else str_cpy(b + 5, "---", 4);
+    }
     else if (m == SM_ENTRY) { str_cpy(b, "INC ", 8); fmt_int(b + 4, E_INC[wui.e_inc & 3]); n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n++] = 'S'; fmt2(b + n, cur + 1); }
     else { int a = 0; for (j = 0; j < 16; j++) { int si = sp * 16 + j; if (si < len && q->step[si].note[0] && (q->step[si].flags & SF_ACCENT)) a++; } fmt_int(b, a); str_cpy(b + str_len(b), " ON", 4); }
     seq_rtext(232, 18, &FONT_S, b, C_WHITE);
@@ -3144,19 +3229,18 @@ static void wui_seq(void)
     if (m == SM_GRID) {
         if (wui.held >= 0) {                                            /* a step held: its values */
             const wt_step_t *st = &q->step[wui.held % WT_NSTEP];
-            note_name(b, (st->note[0] ? st->note[0] : wui.last_note) + (int)q->trans - 24); cv_text(8, 160, &FONT_S, b, C_WHITE);
-            str_cpy(b, "VEL ", 8); fmt_int(b + 4, st->vel); seq_ctext(120, 160, &FONT_S, b, C_WHITE);
-            str_cpy(b, "LEN ", 8); fmt_int(b + 4, step_len(wui.held)); seq_rtext(232, 160, &FONT_S, b, C_WHITE);
-        } else if (wui.rec) seq_ctext(120, 160, &FONT_S, synth.seq.run ? "REC LIVE: KEYS WRITE" : "REC: KEYS WRITE STEPS", C_WHITE);
+            note_name(b, (st->note[0] ? st->note[0] : wui.last_note) + (int)q->trans - 24); cv_text(8, 152, &FONT_S, b, C_WHITE);
+            str_cpy(b, "VEL ", 8); fmt_int(b + 4, st->vel); seq_ctext(120, 152, &FONT_S, b, C_WHITE);
+            str_cpy(b, "LEN ", 8); fmt_int(b + 4, step_len(wui.held)); seq_rtext(232, 152, &FONT_S, b, C_WHITE);
+        } else if (wui.rec) seq_ctext(120, 152, &FONT_S, synth.seq.run ? "REC LIVE: KEYS WRITE" : "REC: KEYS WRITE STEPS", C_WHITE);
         else {
             if (q->rsv[1]) { str_cpy(b, "LOOP BAR ", 12); fmt_int(b + 9, wt_pat_loop_bar(q)); }
             else { str_cpy(b, "LEN ", 8); fmt_int(b + 4, len); }
-            cv_text(8, 160, &FONT_S, b, C_WHITE);
-            str_cpy(b, "RATE ", 8); str_cpy(b + 5, E_RATE[q->rate & 3], 8); seq_ctext(120, 160, &FONT_S, b, C_WHITE);
-            str_cpy(b, "BPM ", 8); fmt_int(b + 4, ui_p[P_BPM]); seq_rtext(232, 160, &FONT_S, b, C_WHITE);
+            cv_text(8, 152, &FONT_S, b, C_WHITE);
+            str_cpy(b, "RATE ", 8); str_cpy(b + 5, E_RATE[q->rate & 3], 8); seq_ctext(120, 152, &FONT_S, b, C_WHITE);
+            str_cpy(b, "BPM ", 8); fmt_int(b + 4, ui_p[P_BPM]); seq_rtext(232, 152, &FONT_S, b, C_WHITE);
         }
-        seq_keyrow(188, "EDIT STEP", "REC ENTRY", "SEL+SEQ ACC");
-        { static const char *const H[] = {"SELECT PAGE", "BLACK KEYS PATTERN"}; seq_footer(H, 2); }
+        hint_rows(HG1, NH(HG1), HG2, NH(HG2), 6);
     } else if (m == SM_EDIT) {
         const wt_step_t *st = &q->step[cur % WT_NSTEP];
         if (wui.kpage == 0) {
@@ -3185,23 +3269,72 @@ static void wui_seq(void)
                 else { str_cpy(lb, "LOCK ", 12); str_cpy(lb + 5, LKP[ls].tag, 6); seq_dial(204, lb, t + k2, f); }
             }
         }
-        if (wui.kpage == 0) { static const char *const H[] = {"KEY NOTE", "SEL PAGE", "SEL+REC CLEAR"}; seq_footer(H, 3); }
-        else { static const char *const H[] = {"SEL+K4 PICK PARAM", "SEL+REC UNLOCK", "SEL PAGE"}; seq_footer(H, 3); }
+        b[0] = (char)('1' + (wui.kpage & 1)); b[1] = '/'; b[2] = '2'; b[3] = 0;
+        seq_rtext(232, 148, &FONT_XS, b, C_WHITE);                     /* the knob page, on the knob row */
+        if (wui.kpage == 0) hint_rows(HE1, NH(HE1), HE2, NH(HE2), 8);
+        else hint_rows(HL1, NH(HL1), HL2, NH(HL2), 8);
     } else if (m == SM_ENTRY) {
         if (wui.e_vel) fmt_int(b, wui.e_vel); else str_cpy(b, "PLAY", 8);
         seq_dial(36, "VEL", b, wui.e_vel * 1000 / 127);
         fmt_pct(b, wui.e_gate); seq_dial(92, "GATE", b, wui.e_gate * 10);
         fmt_int(b, wui.e_len); seq_dial(148, "LEN", b, (wui.e_len - 1) * 1000 / 15);
         fmt_int(b, E_INC[wui.e_inc & 3]); seq_dial(204, "INC", b, (wui.e_inc & 3) * 1000 / 3);
-        seq_footer(0, 0);
-        seq_keyrow(223, "OCT- REST", "OCT+ TIE", "SEL+OCT OCT");
+        hint_rows(HN1, NH(HN1), HN2, NH(HN2), 8);
     } else {
         fmt_pct(b, ui_p[P_ACCENT] / 10); seq_dial(36, "AMOUNT", b, ui_p[P_ACCENT]);
-        seq_box(68, 164, 164, 48, 1, C_TERM_TRACK);
-        seq_ctext(150, 170, &FONT_XS, "WHITE KEY 1-16", C_WHITE);
-        seq_ctext(150, 188, &FONT_XS, "TOGGLES ACCENT", C_WHITE);
-        { static const char *const H[] = {"SELECT PAGE", "SEQ OR EDIT EXIT"}; seq_footer(H, 2); }
+        seq_box(68, 148, 164, 43, 1, C_TERM_TRACK);
+        seq_ctext(150, 158, &FONT_XS, "WHITE KEY 1-16", C_WHITE);
+        seq_ctext(150, 174, &FONT_XS, "TOGGLES ACCENT", C_WHITE);
+        hint_rows(HA1, NH(HA1), HA2, NH(HA2), 6);
     }
+}
+
+/* ---- rc13 (card 970, UI Designer's spec): the BATTERY page (GLOBAL, after PERFORMANCE) and the low-battery dot ---- */
+static int32_t rr_inset(int32_t r, int32_t t)           /* a rounded corner of radius r: how far row t (from the edge) starts in */
+{
+    int32_t i;
+    if (t >= r) return 0;
+    for (i = 0; i < r; i++) { int32_t a = 2 * r - 2 * i - 1, c = 2 * r - 2 * t - 1; if (a * a + c * c <= 4 * r * r) return i; }
+    return r;
+}
+static void rr_outline(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, int32_t th, uint16_t c)   /* a rounded rectangle's outline, th px */
+{
+    int32_t row;
+    for (row = 0; row < h; row++) {
+        int32_t t = row < h - 1 - row ? row : h - 1 - row, o = rr_inset(r, t);
+        if (row < th || row >= h - th) { cv_rect(x + o, y + row, w - 2 * o, 1, c); continue; }
+        {   int32_t ti = t - th, ri = r - th, ii = th + (ri > 0 ? rr_inset(ri, ti) : 0);
+            cv_rect(x + o, y + row, ii - o, 1, c);
+            cv_rect(x + w - ii, y + row, ii - o, 1, c);
+        }
+    }
+}
+static void wui_batt(void)
+{
+    char b[8];
+    int pct = batt_pct(), usb = batt_usb_power(), thr = wui.batt_thr, low = !usb && pct >= 0 && thr > 0 && pct <= thr;   /* red as the dot: not on USB power */
+    int32_t lw, pw, lx;
+    cv_text(8, 4, &FONT_M, "BATTERY", C_WHITE);
+    cv_rect(0, 36, 240, 2, C_TERM_FG);
+    rr_outline(48, 56, 128, 56, 8, 3, C_WHITE);                         /* the body 128 x 56, 3 px, radius 8; the nub */
+    cv_rect(176, 72, 6, 24, C_WHITE);
+    if (pct > 0) { int32_t fw = (116 * pct + 50) / 100; cv_rect(54, 62, fw, 44, low ? C_SEQ_RED : C_TERM_FG); }   /* the fill, inset 6 px */
+    if (pct >= 0) fmt_int(b, pct); else str_cpy(b, "--", 4);
+    lw = text_w(&FONT_L, b); pw = text_w(&FONT_M, "%"); lx = 120 - (lw + 2 + pw) / 2;
+    cv_text(lx, 114, &FONT_L, b, C_WHITE);                              /* L digits and an M %, on one baseline */
+    cv_text(lx + lw + 2, 114 + FONT_L.h - FONT_M.h - 2, &FONT_M, "%", C_WHITE);
+    seq_ctext(120, 154, &FONT_S, usb ? "USB POWER" : pct < 0 ? "NO READING" : "ON BATTERY", C_WHITE);   /* (charging cannot be detected: no bolt, no CHARGING / FULL) */
+    if (thr) fmt_pct(b, thr); else str_cpy(b, "OFF", 4);
+    seq_dial(36, "LOW ALERT", b, thr * 1000 / BATT_THR_MAX);
+    hint_rows(HB1, NH(HB1), 0, 0, 8);
+}
+static void batt_dot(void)                              /* 6 x 6 red at x 229..234, y 34..39, in a 1 px black ring; drawn last, over everything */
+{
+    static const uint8_t RG[8][2] = {{2, 4}, {1, 6}, {0, 8}, {0, 8}, {0, 8}, {0, 8}, {1, 6}, {2, 4}};
+    static const uint8_t RD[6][2] = {{1, 4}, {0, 6}, {0, 6}, {0, 6}, {0, 6}, {1, 4}};
+    int k;
+    for (k = 0; k < 8; k++) cv_rect(228 + RG[k][0], 33 + k, RG[k][1], 1, C_BLACK);
+    for (k = 0; k < 6; k++) cv_rect(229 + RD[k][0], 34 + k, RD[k][1], 1, C_SEQ_RED);
 }
 #endif
 
@@ -3394,6 +3527,7 @@ static void wui_content_page(void)
     int i;
 #if WT_W2
     if (pg->kind == K_STEPS) { wui_seq(); if (synth.seq.run) wui.anim = 1; return; }       /* the sequencer draws its own header */
+    if (pg->kind == K_BATT) { wui_batt(); return; }                                         /* rc13: so does BATTERY */
 #endif
     if (wui.sel_down && !WT_W2) {               /* modulation by hand: the source is on show (WT-2 uses SEL as shift, so this stays off) */
         cv_text(6, 3, &FONT_M, "MOD", C_MODB);
@@ -3704,6 +3838,7 @@ static void wui_draw(void)
             modal_text(180, &FONT_XS, "REC / PLAY: CANCEL", C_TERM_FG);
             wui.anim = 1;
         }
+        if (wui.batt_dot) batt_dot();          /* rc13: the low-battery dot, last, over pages, lists, toasts and pop-ups */
 #endif
         cv_oy = 0;
         cv_blit(0, (uint32_t)band * 60u);
@@ -3714,6 +3849,12 @@ static void wui_draw(void)
 static void wui_frame(void)
 {
     wui_input();
+#if WT_W2
+    {   int low = batt_low(wui.batt_thr);       /* rc13: the dot comes and goes with the reading (and LOW ALERT, and USB power) */
+        if (low != wui.batt_dot) { wui.batt_dot = (uint8_t)low; wui.dirty = 1; }
+        if (PAGES[wui.page].kind != K_BATT) wui.batt_back = wui.page;
+    }
+#endif
 #if WT_P37
     p37_leds();
 #endif

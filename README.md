@@ -58,7 +58,7 @@ stereo samples, undo.
 ## Milestone 3: the FM-1 firmware (first build, NOT yet run on a device)
 
 ```
-./build-fw.sh                  # build/wt1.fwsc: the installable package (needs OrbStack/Docker, ~/.jieli toolchain, ~/fw-AC79_AIoT_SDK)
+./build-fw.sh                  # build/wt1.fwsc: the installable package (needs OrbStack/Docker, ~/.jieli toolchain, the JieLi SDK at ~/Documents/_My_Apps_and_Agents/M-Vave/fw-AC79_AIoT_SDK or $AC79_SDK)
 ```
 
 `firmware/` is X0X's platform layer (hardware, USB MIDI and audio, update loader, recovery, fonts), copied; the instrument and screens

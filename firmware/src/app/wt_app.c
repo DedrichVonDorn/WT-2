@@ -7,6 +7,7 @@
 #include "wt_core.h"
 #include "wt_data.h"
 #include "wt_patch.h"
+#include "seq_live.h"
 #if !WT_NODRUMS
 #include "wt_drums.h"
 #endif
@@ -24,11 +25,15 @@ static int16_t wtab_mem[WT_NTABLES][WT_TAB_SAMPLES] __attribute__((section(".poo
 static wt_sample_t wsmp[3];
 
 /* parameters a patch change leaves alone: the setup and the song-level settings */
+#if WT_NODRUMS
+static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_MIDI_CH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};   /* DR_MUTE's slot is DIST_THR, MIDI_DRCH's is RV_PRE (rc15): a patch's own */
+#else
 static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_CORE2, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
+#endif
 #define WT_NKEEP ((uint32_t)sizeof WT_KEEP)
 
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
 #define WCQ 64u
 static volatile uint8_t wq_t[WCQ], wq_a[WCQ];
 static volatile int16_t wq_b[WCQ];
@@ -51,7 +56,7 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
     switch (t) {
     case WC_ON: wt_synth_key_on(&synth, a, b); break;
     case WC_OFF: wt_synth_key_off(&synth, a); break;
-    case WC_PARAM: wt_synth_set_param(&synth, a, b); break;
+    case WC_PARAM: wt_set_param_live(&synth, a, b); break;          /* rc12: a lock on it holds until its step ends */
     case WC_BEND: wt_synth_bend(&synth, b); break;
     case WC_MOD: wt_synth_modwheel(&synth, b); break;
     case WC_ALLOFF: wt_synth_all_off(&synth); break;
@@ -60,6 +65,8 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
         wt_drums_play(&synth, a);
 #endif
         break;
+    case WC_METRO: wt_metro_set(&synth, a, b); break;
+    case WC_COUNT: wt_seq_count_in(&synth); break;
     case WC_PANIC: wt_synth_panic(&synth); break;
 #if !WT_NODRUMS
     case WC_DHIT: wt_drums_hit(&synth, a, b); break;
@@ -75,6 +82,7 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
         wt_synth_all_off(&synth);
         for (i = 0; i < P_COUNT; i++) wt_synth_set_param(&synth, (int)i, wpatch[i]);
         for (i = 0; i < WT_NKEEP; i++) wt_synth_set_param(&synth, WT_KEEP[i], keep[i]);       /* the setup (MIDI, USB audio), the mixer's mute / solo and the scale outlive a patch change */
+        wt_locks_rebase(&synth);                                                              /* rc12: a step's locks end on the new patch's values */
         wpatch_pending = 0;
         break; }
     }

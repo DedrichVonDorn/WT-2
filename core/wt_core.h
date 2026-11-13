@@ -139,12 +139,86 @@ enum {
     P_LFO1_KEY, P_LFO2_KEY,                     /* an LFO restarting at a note: 0 free-running, 1 at every note, 2 at the first note of a phrase (none held) */
     P_LFO1_POL, P_LFO2_POL,                     /* an LFO's swing: 0 both ways, 1 positive only (0 .. top), 2 negative only (bottom .. 0); each at full strength */
     P_FDR0,                                     /* the P37's faders, 4 banks x 4: P_FDR0 .. P_FDR0 + 7, two assignments each (a parameter number + 1, 0 = none; low byte, high byte) */
-    P_FDR7 = P_FDR0 + 7,
+    P_FDR7 = P_FDR0 + 7,                        /* WT-2 (FM-1 has no faders): this slot is RV_LCUT. See WT_RV_LCUT_OFF. */
     P_DR_ACCENT,                                /* the LOUD drum accent: -127..127 = relative to the step's velocity, 128..255 = fixed velocity (value - 128) */
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
     P_COUNT
 };
+#if WT_NODRUMS
+/* WT-2 rc15 (card #1058): the reverb's PRE-DELAY rides in the drums' MIDI channel slot (WT-2 has no drum channel: wt_midi_in
+ * sends every channel to the synth). Stored as ms + WT_RV_PRE0 (17), so every patch made before it, which holds a channel
+ * 0..16 there (10 by default), loads as 0 ms: the reverb exactly as before. 17..217 = 0..200 ms. Still 206 parameters. */
+#define P_RV_PRE P_MIDI_DRCH
+#define WT_RV_PRE0 17
+#define WT_RV_PRE_MAX 200
+/* WT-2 rc16 (card #1099): REVERB 2's HI CUT shares that word. Bits 0..7: PRE-DELAY ms + WT_RV_PRE0 (17..217, as rc15);
+ * bits 8..14: HI CUT 0..127, 0 = fully open (the filter is not in the path), 1..127 = 18 kHz down to 1 kHz. Every patch
+ * before rc16 has 0 there (its word is 0..217), so it loads open. Bit 15 stays 0: the word is never negative.
+ * Downgrade: rc15 firmware reads a word above 217 as "no pre-delay" (0 ms), and its text-patch loader clamps it to 217
+ * (200 ms). So an rc16 patch with HI CUT set loses its pre-delay on rc15. */
+#define WT_RV_HC_SHIFT 8
+#define WT_RV_PRE_WMAX (WT_RV_PRE0 + WT_RV_PRE_MAX + (WT_RV_HC_MAX << WT_RV_HC_SHIFT))   /* 32729 */
+static inline int wt_rv_pre_ms(int w)          /* the word's PRE-DELAY in ms (an old drum channel 0..16: 0) */
+{
+    int lo = w & 255;
+    return w < 0 || lo < WT_RV_PRE0 || lo > WT_RV_PRE0 + WT_RV_PRE_MAX ? 0 : lo - WT_RV_PRE0;
+}
+static inline int wt_rv_hc(int w) { return w < 0 ? 0 : (w >> WT_RV_HC_SHIFT) & WT_RV_HC_MAX; }   /* the word's HI CUT, 0 = open */
+static inline int wt_rv_pack(int ms, int hc)
+{
+    if (ms < 0) ms = 0;
+    if (ms > WT_RV_PRE_MAX) ms = WT_RV_PRE_MAX;
+    if (hc < 0) hc = 0;
+    if (hc > WT_RV_HC_MAX) hc = WT_RV_HC_MAX;
+    return (hc << WT_RV_HC_SHIFT) | (ms + WT_RV_PRE0);
+}
+#define P_RV_SPACE P_DR_RVSEND   /* WT-2: the reverb space rides in the drums' unused reverb send slot; still 206 parameters */
+#endif
 _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
+/* WT-2 Clipper: the last stage before the output (after the gain rider). It reuses five drum slots WT-2 never plays,
+ * stored with an offset so every patch made before it (which holds the drum defaults there) loads as the default:
+ * Soft, Drive 0 dB, Threshold 0 dB, Mix 100 %, Output 0 dB, which is the same as the plain clamp at full scale.
+ * The patch store stays 206 parameters. */
+#define P_CLIP_TYPE  P_DR_SEQ      /* 1..5 = Soft, Hard, Tube, Fold, Crush (raw - WT_CLIP_TYPE0) */
+#define P_CLIP_DRIVE P_DR_DRIVE    /* 40..88: (raw - 40) x 0.5 dB = 0..+24 dB */
+#define P_CLIP_THR   P_DR_DLSEND   /* 79..127: (raw - 127) x 0.5 dB = -24..0 dB */
+#define P_CLIP_MIX   P_DR_ACCENT   /* 155..255: raw - 155 = 0..100 % */
+#define P_CLIP_OUT   P_DR_SOFT     /* -23..37: (raw - 25) x 0.5 dB = -24..+6 dB */
+#define WT_CLIP_TYPE0 1
+#define WT_CLIP_DRIVE0 40
+#define WT_CLIP_THR0 127
+#define WT_CLIP_MIX0 155
+#define WT_CLIP_OUT0 25
+#define WT_CLIP_NTYPES 5
+/* WT-2 synth distortion, Clip mode: its threshold, in the drum machine's DR_MUTE slot (no drums on WT-2; the drum mixer that set it
+ * is not in the WT-2 firmware or editor, so every WT-2 patch holds 0 there = 0 dB = the old Clip exactly). Same steps and range as
+ * the Clipper's CLIP_THR: raw x 0.5 dB, -48..0 = -24..0 dB. Firmware before it clamps the slot to 0..2, so a lower threshold is
+ * simply 0 dB there. Still 206 parameters. */
+#define P_DIST_THR P_DR_MUTE
+#define WT_DIST_CLIP 2             /* SYN_DIST: the mode the threshold applies to (Off, Diode, Clip, ...) */
+#if WT_NODRUMS
+#define P_RV_LCUT P_FDR7           /* reverb low cut: high-pass on the wet return. WT_RV_LCUT_OFF (the old FDR7 word) is flat. */
+#endif
+#if WT_NODRUMS
+/* FM-1 has no faders: seven spare words, IDs 196..202; RV_LCUT (203) is untouched.
+ * CFG is tagged (0x6e00 | mode | F1 destination<<3); untagged old patches mean F2 OFF / F1 OUT.
+ * Remaining words are cutoff, resonance, drive, keytrack, mix, ENV2 depth. No patch/SysEx growth. */
+#define P_F2_CFG P_FDR0
+#define WT_F2_TAG 0x6e00u
+#define WT_F2_MASK 0xffe0u
+enum { F2_TYPE, F2_CUTOFF, F2_RESO, F2_DRIVE, F2_KEYTRK, F2_MIX, F2_ENV, F2_F1OUT, F2_NFIELD };
+int wt_f2_get(const int16_t *p, int field);
+void wt_f2_edit(int16_t *p, int field, int value);  /* edits a parameter buffer, not a live synth */
+typedef struct {
+    int32_t fs[2][2][2];
+    int type;
+    int32_t a1, a2, a3, k, b1, b2, b3, kb, mix, drive;
+} wt_filter2_t;
+#endif
+
+extern const char *const wt_clip_names[WT_CLIP_NTYPES];
+int32_t wt_clip_curve(const int16_t *p, int32_t x);   /* the Clipper's transfer for a patch's params: x in samples (32768 = full scale), with the final clamp */
+
 /* Drawn LFO shapes (WT2): LFO SHAPE 7.. = user shape 0.. of a bank the editor fills. A shape is up to 16 breakpoints; the synth keeps
  * each as a 128-sample table. x 0..255 across the cycle, y -127..127, c = the bend of the segment that ends at the point (-100..100). */
 #ifndef WT_LFOSHAPES
@@ -156,6 +230,7 @@ _Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
 #endif
 /* WT2 has no drums, so three of the drums' parameters are the chorus's (patch storage has no room for new ones) */
 #if WT_LFOSHAPES
+
 #define P_CH_MIX P_SC_AMT
 #define P_CH_RATE P_SC_REL
 #define P_CH_DEPTH P_DR_LEVEL
@@ -175,6 +250,10 @@ void wt_lfoshape_table(const wt_lfoshape_t *sh, int16_t out[WT_LTAB]);
 typedef struct { const char *name; int16_t min, max, def; } wt_param_desc_t;
 extern wt_param_desc_t wt_param_desc[P_COUNT];
 int wt_param_find(const char *name);           /* case-insensitive; -1 if unknown */
+/* WT-2 bypass: these parameters keep their amount when switched off, stored negative. wt_param_byp says whether id is one;
+ * wt_param_kmin is the lowest value a knob or fader gives it (desc min is -max, the bypassed range). */
+int wt_param_byp(int id);
+int wt_param_kmin(int id);
 
 /* ---- synth ---- */
 typedef struct { uint8_t st; int32_t lvl; uint32_t cnt; } wt_env_t;
@@ -213,6 +292,8 @@ typedef struct {
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
     int32_t velgain;
 #if WT_NODRUMS
+    wt_filter2_t f2;
+    uint8_t f1out;                            /* bit 0 to Out, bit 1 to F2 */
     int16_t amp_atk, amp_dec, amp_rel;   /* amp envelope times after modulation (the patch value when nothing is routed) */
     int16_t gd[6];                       /* global destinations from this voice: LFO rates, chorus, sends, master */
 #endif
@@ -241,8 +322,51 @@ typedef struct {
     uint8_t swing;                  /* 50 = straight .. 75: the share of a pair of steps the first one takes, % */
     uint8_t dir;                    /* SD_* */
     uint8_t trans;                  /* semitones + 24 (24 = none) */
-    uint8_t rsv[3];
+    uint8_t rsv[3];                 /* rsv[0], rsv[1]: the bar being looped (wt_pat_loop). rsv[2]: the format, 0 = v1, WT_PAT_V2 = Sequencer v2 */
 } wt_pat_t;
+
+/* ---- Sequencer v2 ("WTS2"): the base pattern above is unchanged; a pattern with no extension plays exactly as before ----
+ * prob: 0..100 = chance (as before); 101..180 = a trig condition, Elektron's set (Digitakt II / Syntakt manual §"Trig
+ * conditions and conditional locks"); the step then plays at 100 % when it passes. A "pass" is one play-through of the
+ * pattern (its loop range); the pass counter (seq.loops, 0 = pass 1) resets on play and when another pattern takes over.
+ *   101..135 A:B   plays on pass A of every B: pass n (1-based) plays when (n - 1) % B == A - 1.
+ *                  1:2 = passes 1 3 5..; 2:2 = 2 4 6..; 1:4 = 1 5 9..; 4:4 = 4 8 12..; 4:7 = 4 11 18..
+ *                  Order: B = 2..8, A = 1..B (1:2 2:2 1:3 2:3 3:3 1:4 .. 8:8), see wt_tc_ab().
+ *   136 FILL / 137 !FILL   plays only while Fill is on / only while it is off (wt_seq_set_fill: the app's Fill button,
+ *                  momentary while held or latched; the device holds PLAY).
+ *   138 PRE / 139 !PRE     plays when the most recently evaluated condition on this track passed / failed. Every condition
+ *                  is "evaluated" (chance %, A:B, !A:B, FILL, !FILL, 1ST, !1ST, LST, !LST) except PRE, !PRE, NEI and
+ *                  !NEI, which read the result without setting it. Before any condition this pass-run: false.
+ *   140 NEI / 141 !NEI     the most recently evaluated condition on the neighbour track (the track before this one).
+ *                  WT-2 has one melodic track, so there is no neighbour: per Elektron, NEI is false when the neighbour has
+ *                  no conditional trigs, so NEI never plays and !NEI always plays.
+ *   142 1ST / 143 !1ST     plays on pass 1 only / on every pass but the first.
+ *   144..178 !A:B  the inverse of A:B (same order): plays on every pass except pass A of every B.
+ *   179 LST / 180 !LST     plays only on the last pass before a pattern change, i.e. while another pattern is queued
+ *                  (seq.next) / plays on every pass except that one. With nothing queued LST never plays.
+ * Older firmware plays 144..180 as "always" (an unknown condition plays), so patterns stay safe to load there.
+ * The extension (optional, per pattern): note lengths 1..64 steps (0 = flags bits 4..7), a reserved micro byte per step,
+ * and parameter locks {step, param, value} sorted by step, applied (through wt_synth_set_param) when the step plays and
+ * restored when the next step fires. Locks on a step whose condition or chance fails are not applied. */
+#define WT_PAT_V2 2
+enum { TC_AB = 101, TC_AB_LAST = 135, TC_FILL = 136, TC_NFILL, TC_PRE, TC_NPRE, TC_NEI, TC_NNEI, TC_FIRST, TC_NFIRST,
+       TC_NAB = 144, TC_NAB_LAST = 178, TC_LAST = 179, TC_NLAST, TC_END };
+#define WT_LOCK_TRIGLESS 0x40
+#define WT_MICRO_INCID 0x02       /* wt_patx_t.micro bit 1: an incidental, the step's notes are not snapped to the scale (SCALE_SEQ); bit 0 is the apps' rest mark */
+#define WT_SLIDE_IDX(v) (440 + (v) * 21 / 100)   /* a slide's glide time (wt_coef index) from P_SLIDE 0..1000: about 30 ms .. 0.4 s to 90 %, 300 = about 60 ms (a TB-303's) */       /* wt_lock_t.step bit 6: apply even when the step has no note */
+typedef struct { uint8_t step, param; int16_t value; } wt_lock_t;
+typedef struct {
+    uint8_t len[WT_NSTEP];          /* note length in steps 1..64; 0 = use flags bits 4..7 */
+    uint8_t micro[WT_NSTEP];        /* bit 1 WT_MICRO_INCID (incidental: no scale snap); the rest reserved (gate fine / nudge), 0 = none */
+    uint16_t nlock;
+    const wt_lock_t *lock;          /* nlock records, sorted by step */
+} wt_patx_t;
+#ifndef WT_SEQ_LKSTEP
+#define WT_SEQ_LKSTEP 16            /* locks applied per step at most (the device cap); the apps may raise it */
+#endif
+int wt_tc_ab(int a, int b);         /* the prob byte of condition A:B (1 <= a <= b, 2 <= b <= 8), 0 if out of range */
+int wt_tc_nab(int a, int b);        /* the prob byte of !A:B, 0 if out of range */
+const char *wt_tc_name(int c, char *b);    /* a trig condition's name as playback decodes it (101..180: "1:2", "FILL", "!1:2", "LST" ...), into b (8 bytes); "" otherwise */
 typedef struct {
     wt_pat_t pat[WT_NPAT];
     volatile uint8_t run;           /* 1 = playing */
@@ -254,6 +378,13 @@ typedef struct {
     uint32_t acc_q8, len_q8, n, rng, t;     /* time in the step, the step's length (samples << 8), steps played, a random state, samples since start */
     struct { uint8_t note, used; int32_t off_in; } held[8];   /* notes the sequencer holds: samples until their note-off, -1 = until the next step */
     int16_t slide_from;             /* the note a slide starts from (the previous step had SF_SLIDE), -1 */
+    /* Sequencer v2 */
+    const wt_patx_t *ext[WT_NPAT];  /* each pattern's extension, or null (v1: plays as before) */
+    uint16_t loops;                 /* passes completed since play / a pattern change (A:B, 1ST): 0 = pass 1. Ping-pong: one there-and-back */
+    uint8_t fill, pre;              /* FILL is held; PRE: the last condition evaluated passed */
+    uint8_t nlk;                    /* locks applied by the step sounding now */
+    uint8_t lk_par[WT_SEQ_LKSTEP];
+    int16_t lk_base[WT_SEQ_LKSTEP]; /* the values they replaced, put back when the next step fires */
 } wt_seq_t;
 
 /* ---- the arpeggiator (wt_seq.c): the keys you hold are played one at a time, in time with P_BPM ---- */
@@ -270,7 +401,7 @@ typedef struct {
 } wt_arp_t;
 
 /* ---- the EQ: low shelf, one peak, high shelf (RBJ biquads), on the master ---- */
-typedef struct { d9_shape_t sh; float st[2][2]; int16_t key; } wt_sdist_t;     /* a distortion on one source (the synth, or the drums) */
+typedef struct { d9_shape_t sh; float st[2][2]; float fade; int32_t quiet; int16_t key; } wt_sdist_t;     /* a distortion on one source (the synth, or the drums). fade: the onset fade after silence (0..1), quiet: samples of silence so far */
 typedef struct { float b0, b1, b2, a1, a2; } eq_coef_t;
 typedef struct {
     eq_coef_t c[3];
@@ -313,6 +444,13 @@ typedef struct {
     uint8_t stack[16]; int nstack;             /* mono note stack */
     fxbus_t fx;
     wt_seq_t seq;
+    /* Session/setup metronome state, never part of a patch or SysEx. 4/4 beat clock. */
+    struct {
+        uint8_t on, volume, countin, counting, beat, first;
+        uint16_t left, phase, period;
+        int32_t amp;
+        uint32_t acc_q8, beat_q8, tempo;
+    } metro;
     wt_arp_t arp;
 #if !WT_NODRUMS
     struct wt_drums *dr;                      /* the drum machine (wt_drums.h); null = none */
@@ -341,6 +479,7 @@ typedef struct {
     int32_t lane_budget;                      /* load governor: unison lanes (oscillator voices) the synth may run at once; the device lowers it when the CPU runs out */
     int32_t nact;                             /* voices sounding in this block */
     volatile int32_t mod_view[D_COUNT];       /* the modulation of each destination in the last voice rendered, for the screen (units of the matrix) */
+    float byp[10];                              /* WT-2 bypass fades (BY_*), -1 = not yet known */
     int fx_ran;                                /* the effects ran in the last block (they idle when off and silent) */
     int32_t cpu_samples;                       /* voice-samples rendered (for benchmarks) */
 #if WT_NODRUMS
@@ -369,9 +508,14 @@ void wt_arp_stop(wt_synth_t *s);
 /* random patterns: notes of the scale (minor pentatonic when it is off), density % of steps, range in octaves 1..3, spice % (accents, slides, long notes) */
 void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice);
 void wt_seq_init(wt_seq_t *q);                 /* patterns empty, pattern 1 a bass line */
+void wt_metro_set(wt_synth_t *s, int field, int value);
+void wt_seq_count_in(wt_synth_t *s);          /* four beats, then start pattern at step 1 */
+int32_t wt_metro_sample(wt_synth_t *s);       /* dry click after effects, before final clamp */
 void wt_seq_play(wt_synth_t *s, int on);       /* start (from step 1) or stop; stopping releases the sequencer's notes */
 void wt_seq_queue(wt_synth_t *s, int pat);     /* take pattern pat when the playing one wraps (at once when stopped) */
 void wt_seq_clear(wt_pat_t *p);
+void wt_seq_set_ext(wt_synth_t *s, int pat, const wt_patx_t *x);   /* null = none (v1) */
+void wt_seq_set_fill(wt_synth_t *s, int on);
 /* editing a pattern (a bar = 16 steps, at most 64 steps = 4 bars) */
 int wt_pat_double(wt_pat_t *p);
 int wt_pat_halve(wt_pat_t *p, int keep_second);

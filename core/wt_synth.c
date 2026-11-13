@@ -63,7 +63,7 @@ static void params_init(void)
         for (f = 0; f < O_SIZE; f++) {
             mkname(nm, osc_pre[o], -1, of[f]);
 #if WT_NODRUMS
-            pd(P_OSC(o, f), nm, omin[f], f == O_WARPMODE ? 6 : omax[f], f == O_ON ? (o == 0) : odef[f]);
+            pd(P_OSC(o, f), nm, omin[f], f == O_WARPMODE ? 6 : f == O_FLT ? 3 : omax[f], f == O_ON ? (o == 0) : odef[f]);
 #else
             pd(P_OSC(o, f), nm, omin[f], omax[f], f == O_ON ? (o == 0) : odef[f]);
 #endif
@@ -75,6 +75,9 @@ static void params_init(void)
     pd(P_NOI_ON, "NOI_ON", 0, 1, 0); pd(P_NOI_TYPE, "NOI_TYPE", 0, 4, 0); pd(P_NOI_STEREO, "NOI_STEREO", 0, 1000, 0);
     pd(P_NOI_FILTER, "NOI_FILTER", -1000, 1000, 0); pd(P_NOI_LEVEL, "NOI_LEVEL", 0, 1000, 200);
     pd(P_NOI_PAN, "NOI_PAN", -1000, 1000, 0); pd(P_NOI_FLT, "NOI_FLT", 0, 1, 1);
+#if WT_NODRUMS
+    pd(P_SUB_FLT, "SUB_FLT", 0, 3, 1); pd(P_NOI_FLT, "NOI_FLT", 0, 3, 1);
+#endif
     pd(P_NOI_SMP, "NOI_SMP", 0, WT_NSAMPLES, 0); pd(P_NOI_SMP_LEVEL, "NOI_SMP_LEVEL", 0, 1000, 500);
     pd(P_NOI_SMP_PITCH, "NOI_SMP_PITCH", -24, 24, 0); pd(P_NOI_SMP_FINE, "NOI_SMP_FINE", -100, 100, 0);
     pd(P_NOI_SMP_KEY, "NOI_SMP_KEY", 0, 1, 0); pd(P_NOI_SMP_START, "NOI_SMP_START", 0, 1000, 0);
@@ -97,33 +100,54 @@ static void params_init(void)
                                                     "DL_WEAR", "DL_PING"};
         for (f = 0; f < FX_NPARAMS; f++) {
             const wt_fxp_t *q = fxbus_param(f);
-            pd(P_FX0 + f, fxn[f], 0, q->max, q->def);
+            pd(P_FX0 + f, fxn[f], (f == FX_DIST || f == FX_COMP) ? -(int)q->max : 0, q->max, q->def);   /* negative: bypassed */
         }
-        pd(P_FX_RVSEND, "RV_SEND", 0, 127, 0); pd(P_FX_DLSEND, "DL_SEND", 0, 127, 0); pd(P_BPM, "BPM", 40, 240, 120);
+        pd(P_FX_RVSEND, "RV_SEND", -127, 127, 0); pd(P_FX_DLSEND, "DL_SEND", -127, 127, 0); pd(P_BPM, "BPM", 40, 240, 120);
         pd(P_ACCENT, "ACCENT", 0, 1000, 600); pd(P_SLIDE, "SLIDE", 0, 1000, 300); pd(P_CPUMODE, "CPU_MODE", 0, 2, 1);
         pd(P_ARP_ON, "ARP_ON", 0, 1, 0); pd(P_ARP_MODE, "ARP_MODE", 0, AM_N - 1, 0); pd(P_ARP_RATE, "ARP_RATE", 0, 5, 3); pd(P_ARP_OCT, "ARP_OCT", 1, 4, 1);
         pd(P_ARP_GATE, "ARP_GATE", 5, 100, 60); pd(P_ARP_SWING, "ARP_SWING", 50, 75, 50); pd(P_ARP_LATCH, "ARP_LATCH", 0, 1, 0);
-        pd(P_EQ_ON, "EQ_ON", 0, 1, 1); pd(P_EQ_LOW, "EQ_LOW", -120, 120, 0); pd(P_EQ_LOWF, "EQ_LOWF", 40, 400, 120);
-        pd(P_EQ_MID, "EQ_MID", -120, 120, 0); pd(P_EQ_MIDF, "EQ_MIDF", 200, 8000, 1000); pd(P_EQ_Q, "EQ_Q", 3, 40, 10);
-        pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", 2000, 12000, 6000);
+        pd(P_EQ_ON, "EQ_ON", 0, 1, 1); pd(P_EQ_LOW, "EQ_LOW", -120, 120, 0); pd(P_EQ_LOWF, "EQ_LOWF", -400, 400, 120);
+        pd(P_EQ_MID, "EQ_MID", -120, 120, 0); pd(P_EQ_MIDF, "EQ_MIDF", -8000, 8000, 1000); pd(P_EQ_Q, "EQ_Q", 3, 40, 10);
+        pd(P_EQ_HIGH, "EQ_HIGH", -120, 120, 0); pd(P_EQ_HIGHF, "EQ_HIGHF", -12000, 12000, 6000);
 #if WT_NODRUMS
         pd(P_DR_KIT, "UNI_TOP", 0, 1, 0);
 #else
         pd(P_DR_KIT, "DR_KIT", 0, 1, 0);
 #endif
-        pd(P_DR_LEVEL, WT_LFOSHAPES ? "CH_DEPTH" : "DR_LEVEL", 0, 1000, WT_LFOSHAPES ? 500 : 800); pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25); pd(P_CORE2, "CORE2", 0, 1, 1);
-        pd(P_SYN_DIST, "SYN_DIST", 0, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
+        pd(P_DR_LEVEL, WT_LFOSHAPES ? "CH_DEPTH" : "DR_LEVEL", 0, 1000, WT_LFOSHAPES ? 500 : 800); pd(P_CORE2, "CORE2", 0, 1, 1);
 #if WT_NODRUMS
-        pd(P_DR_DIST, "HYPER", 0, 7, 0);
+        pd(P_CLIP_TYPE, "CLIP_TYPE", -5, 5, 1); pd(P_CLIP_MIX, "CLIP_MIX", 155, 255, 255); pd(P_CLIP_OUT, "CLIP_OUT", -23, 37, 25);
+#else
+        pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25);
+#endif
+        pd(P_SYN_DIST, "SYN_DIST", -7, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
+#if WT_NODRUMS
+        pd(P_DR_DIST, "HYPER", -7, 7, 0);
 #else
         pd(P_DR_DIST, "DR_DIST", 0, 7, 0);
 #endif
+#if WT_NODRUMS
+        pd(P_CLIP_DRIVE, "CLIP_DRIVE", 40, 88, 40); pd(P_CLIP_THR, "CLIP_THR", 79, 127, 127);
+        pd(P_DR_RVSEND, "RV_SPACE", 0, FX_RV_NSPACES - 1, 0);    /* WT-2: the drums' reverb send slot carries the reverb space (0 CLASSIC .. 10 CATHEDRAL) */
+#else
         pd(P_DR_DRIVE, "DR_DRIVE", 0, 127, 40);
-        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127); pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
-        pd(P_SC_AMT, WT_LFOSHAPES ? "CH_MIX" : "SC_AMT", 0, 1000, 0); pd(P_SC_REL, WT_LFOSHAPES ? "CH_RATE" : "SC_REL", 0, 1000, WT_LFOSHAPES ? 350 : 450);
+        pd(P_DR_RVSEND, "DR_RVSEND", 0, 127, 127); pd(P_DR_DLSEND, "DR_DLSEND", 0, 127, 127);
+#endif
+        pd(P_SYN_LEVEL, "SYN_LEVEL", 0, 1000, 1000);
+        pd(P_SC_AMT, WT_LFOSHAPES ? "CH_MIX" : "SC_AMT", WT_LFOSHAPES ? -1000 : 0, 1000, 0); pd(P_SC_REL, WT_LFOSHAPES ? "CH_RATE" : "SC_REL", 0, 1000, WT_LFOSHAPES ? 350 : 450);
         pd(P_SCALE, "SCALE", 0, WT_NSCALES - 1, 0); pd(P_ROOT, "ROOT", 0, 11, 0); pd(P_SCALE_SEQ, "SCALE_SEQ", 0, 1, 0);
-        pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0); pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
-        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10); pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
+        pd(P_SYN_MUTE, "SYN_MUTE", 0, 2, 0);
+#if WT_NODRUMS
+        pd(P_DIST_THR, "DIST_THR", -48, 0, 0);
+#else
+        pd(P_DR_MUTE, "DR_MUTE", 0, 2, 0);
+#endif
+#if WT_NODRUMS
+        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_RV_PRE, "RV_PRE", WT_RV_PRE0, WT_RV_PRE_WMAX, WT_RV_PRE0);   /* rc15: the MIDI_DRCH slot; rc16: + HI CUT << 8 */
+#else
+        pd(P_MIDI_CH, "MIDI_CH", 0, 16, 0); pd(P_MIDI_DRCH, "MIDI_DRCH", 0, 16, 10);
+#endif
+        pd(P_MIDI_OUTCH, "MIDI_OUTCH", 0, 16, 0); pd(P_USB_AUDIO, "USB_AUDIO", 0, 1, 1);
         pd(P_CLK_SRC, "CLK_SRC", 0, 2, 0); pd(P_CLK_SS, "CLK_SS", 0, 1, 1);
         pd(P_LFO1_SYNC, "LFO1_SYNC", 0, 15, 0); pd(P_LFO2_SYNC, "LFO2_SYNC", 0, 15, 0);
         pd(P_LFO1_KEY, "LFO1_KEY", 0, 2, 0); pd(P_LFO2_KEY, "LFO2_KEY", 0, 2, 0);
@@ -136,8 +160,14 @@ static void params_init(void)
             int f;
             for (f = 0; f < 8; f++) {
                 char nm[8] = "FDR0";
+                int def = (int)(int16_t)(uint16_t)((DEF[2 * f] + 1) | ((DEF[2 * f + 1] + 1) << 8));
                 nm[3] = (char)('0' + f);
-                pd(P_FDR0 + f, nm, -32768, 32767, (int)(int16_t)(uint16_t)((DEF[2 * f] + 1) | ((DEF[2 * f + 1] + 1) << 8)));
+#if WT_NODRUMS
+                /* FM-1 has no faders. FDR7's word (8203, the OSC-warp assignment) is the reverb low cut, flat at that word. */
+                if (f == 7) pd(P_FDR0 + f, "RV_LCUT", WT_RV_LCUT_OFF, WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN, WT_RV_LCUT_OFF);
+                else
+#endif
+                pd(P_FDR0 + f, nm, -32768, 32767, def);
             }
         }
     }
@@ -263,6 +293,35 @@ static inline uint32_t warp_phase(uint32_t p, int mode, int32_t amt)
     }
 }
 
+#if WT_NODRUMS
+static const int16_t F2_DEFAULT[F2_NFIELD] = {0, 1000, 200, 0, 0, 1000, 0, 0};
+static const int16_t F2_MIN[F2_NFIELD] = {0, 0, 0, 0, 0, 0, -1000, 0};
+static const int16_t F2_MAX[F2_NFIELD] = {6, 1350, 1000, 1000, 1000, 1000, 1000, 3};
+int wt_f2_get(const int16_t *p, int field)
+{
+    uint16_t cfg = (uint16_t)p[P_F2_CFG];
+    if (field < 0 || field >= F2_NFIELD) return 0;
+    if ((cfg & WT_F2_MASK) != WT_F2_TAG || (cfg & 7) > 6) return F2_DEFAULT[field];
+    if (field == F2_TYPE) return cfg & 7;
+    if (field == F2_F1OUT) return (cfg >> 3) & 3;
+    return clampi(p[P_F2_CFG + field], F2_MIN[field], F2_MAX[field]);
+}
+void wt_f2_edit(int16_t *p, int field, int value)
+{
+    uint16_t cfg = (uint16_t)p[P_F2_CFG];
+    if (field < 0 || field >= F2_NFIELD) return;
+    if ((cfg & WT_F2_MASK) != WT_F2_TAG || (cfg & 7) > 6) {
+        for (int i = 1; i <= F2_ENV; i++) p[P_F2_CFG + i] = F2_DEFAULT[i];
+        cfg = WT_F2_TAG;
+    }
+    value = clampi(value, F2_MIN[field], F2_MAX[field]);
+    if (field == F2_TYPE) cfg = (uint16_t)((cfg & ~7u) | (uint16_t)value);
+    else if (field == F2_F1OUT) cfg = (uint16_t)((cfg & ~24u) | ((uint16_t)value << 3));
+    else p[P_F2_CFG + field] = (int16_t)value;
+    p[P_F2_CFG] = (int16_t)cfg;
+}
+#endif
+
 /* ---------------------------------------------------------------- filter */
 static inline int32_t svf(const wt_voice_t *v, int32_t *st, int32_t x, int type)
 {
@@ -308,6 +367,75 @@ static inline int32_t softclip(int32_t x)           /* x - x^3 / 6.75, input cla
     t = (int32_t)(((int64_t)t * x) >> 15);
     return x - (int32_t)(((int64_t)t * 4854) >> 15);
 }
+
+#if WT_NODRUMS
+static inline int32_t svf2(const wt_filter2_t *f, int32_t *st, int32_t x, int type, int second)
+{
+    int32_t a1 = second ? f->b1 : f->a1, a2 = second ? f->b2 : f->a2, a3 = second ? f->b3 : f->a3;
+    int32_t k = second ? f->kb : f->k;
+    int64_t v3 = (int64_t)x - st[1];
+    int32_t v1 = (int32_t)(((int64_t)a1 * st[0] + (int64_t)a2 * v3) >> 24);
+    int32_t v2 = st[1] + (int32_t)(((int64_t)a2 * st[0] + (int64_t)a3 * v3) >> 24);
+    int32_t kv1 = (int32_t)(((int64_t)k * v1) >> 24);
+    st[0] = clampi(2 * v1 - st[0], -3000000, 3000000);
+    st[1] = clampi(2 * v2 - st[1], -3000000, 3000000);
+    if (type == 3) return x - kv1 - v2;
+    if (type == 4) return kv1;
+    if (type == 5) return x - kv1;
+    return v2;
+}
+static int32_t wt2_vc_q15(int n);
+static void filter2_prep(wt_synth_t *s, wt_voice_t *v)
+{
+    wt_filter2_t *f = &v->f2;
+    int type = wt_f2_get(s->p, F2_TYPE), dest = wt_f2_get(s->p, F2_F1OUT);
+    v->f1out = (uint8_t)(dest == 0 ? 1 : dest == 1 ? 2 : dest == 2 ? 3 : 0);
+    if (f->type != type) memset(f->fs, 0, sizeof f->fs);
+    f->type = type;
+    if (!type) return;                       /* legacy/default path: no second filter coefficients or samples */
+    int32_t cut = wt_f2_get(s->p, F2_CUTOFF);
+    int32_t env = wt_f2_get(s->p, F2_ENV);
+    int32_t res = wt_f2_get(s->p, F2_RESO);
+    env = (int32_t)(((int64_t)(v->env[1].lvl >> 15) * env) >> 15);  /* envelope storage is Q30, matrix input Q15 */
+    cut += env * 600 / 1000;
+    f->mix = wt_f2_get(s->p, F2_MIX) * 32768 / 1000;
+    int32_t drive = wt_f2_get(s->p, F2_DRIVE);
+    if (s->nact > 1) drive = (int32_t)(((int64_t)drive * wt2_vc_q15(s->nact)) >> 15);
+    f->drive = 256 + drive * 1792 / 1000;
+    if (type == 6) {
+        int32_t pos = clampi(cut, 0, 1350) * 1024 / 1350, sg = pos >> 8, fr = pos & 255;
+        int64_t k = 16777216 - (int64_t)res * 14000;
+        if (sg >= 4) { sg = 3; fr = 256; }
+        int f1 = VOW_F1[sg] + (VOW_F1[sg + 1] - VOW_F1[sg]) * fr / 256;
+        int f2 = VOW_F2[sg] + (VOW_F2[sg + 1] - VOW_F2[sg]) * fr / 256;
+        set_coef(wt_g_tbl[f1], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
+        set_coef(wt_g_tbl[f2], k, &f->b1, &f->b2, &f->b3); f->kb = (int32_t)k;
+    } else {
+        cut += (v->pitch / 256 - 60) * 10 * wt_f2_get(s->p, F2_KEYTRK) / 1000;
+        int64_t k = 33554432 - (int64_t)res * 32884;
+        set_coef(wt_g_tbl[clampi(cut, 0, 1350)], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
+    }
+}
+static inline int32_t filter2_sample(wt_filter2_t *f, int32_t x, int channel)
+{
+    int32_t y;
+    if (!f->type) return x;
+    if (f->drive > 256) x = softclip((int32_t)(((int64_t)x * f->drive) >> 8));
+    if (f->type == 6) y = (svf2(f, f->fs[0][channel], x, 4, 0) + (svf2(f, f->fs[1][channel], x, 4, 1) * 3 >> 2)) * 3;
+    else {
+        y = svf2(f, f->fs[0][channel], x, f->type <= 2 ? 1 : f->type, 0);
+        if (f->type == 2) y = svf2(f, f->fs[1][channel], y, 1, 0);
+    }
+    return x + (int32_t)(((int64_t)(y - x) * f->mix) >> 15);
+}
+static inline void route2(int route, int32_t L, int32_t R, int32_t *FL, int32_t *FR,
+                          int32_t *L2, int32_t *R2, int32_t *DL, int32_t *DR)
+{
+    if (route & 1) { *FL += L; *FR += R; }
+    if (route & 2) { *L2 += L; *R2 += R; }
+    if (!(route & 3)) { *DL += L; *DR += R; }
+}
+#endif
 
 /* ---------------------------------------------------------------- sub oscillator (analytic, anti-aliased) */
 #define SUBAMP 29490
@@ -374,6 +502,11 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
 {
     if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, s->p[id]);
     else if (id == P_BPM) fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
+#if WT_NODRUMS
+    else if (id == P_RV_SPACE) fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
+    else if (id == P_RV_LCUT) fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
+    else if (id == P_RV_PRE) { fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE])); fxbus_set_hicut(&s->fx, wt_rv_hc(s->p[P_RV_PRE])); }
+#endif
 }
 
 static void fx_reset(wt_synth_t *s)
@@ -382,6 +515,12 @@ static void fx_reset(wt_synth_t *s)
     fxbus_init(&s->fx, g_dly, WT_DLY_LEN);
     for (i = 0; i < FX_NPARAMS; i++) fxbus_set(&s->fx, i, s->p[P_FX0 + i]);
     fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
+#if WT_NODRUMS
+    fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
+    fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
+    fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE]));
+    fxbus_set_hicut(&s->fx, wt_rv_hc(s->p[P_RV_PRE]));
+#endif
 }
 
 /* Runs the effects on one block of the voices' sum: dry in, X0X's chain (reverb and delay returns, distortion, glue compressor) out.
@@ -390,19 +529,75 @@ static void fx_reset(wt_synth_t *s)
 #define FX_IN 4.0f
 #define FX_OUT 0.25f
 
+int wt_param_byp(int id)
+{
+    return id == P_FX0 + FX_DIST || id == P_FX0 + FX_COMP || id == P_FX_RVSEND || id == P_FX_DLSEND || id == P_SYN_DIST ||
+           id == P_EQ_LOWF || id == P_EQ_MIDF || id == P_EQ_HIGHF
+#if WT_NODRUMS
+           || id == P_CLIP_TYPE || id == P_DR_DIST
+#endif
+#if WT_LFOSHAPES
+           || id == P_CH_MIX
+#endif
+        ;
+}
+int wt_param_kmin(int id)
+{
+    if (id < 0 || id >= P_COUNT) return 0;
+    if (!wt_param_byp(id)) return wt_param_desc[id].min;
+    if (id == P_EQ_LOWF) return 40;
+    if (id == P_EQ_MIDF) return 200;
+    if (id == P_EQ_HIGHF) return 2000;
+#if WT_NODRUMS
+    if (id == P_CLIP_TYPE) return 1;
+#endif
+    return 0;
+}
+
+/* WT-2 bypass. A negative value is the effect switched off with its amount kept (|v|); 0 and up is the old meaning.
+ * byp_ramp moves the effect's gain toward on / off over 10 ms: 1 = fully on (the old code exactly), 0 = fully off (skipped),
+ * 2 = fading, gb holds the block's gains. A gain of -1 (not yet known) snaps, so a patch that loads bypassed never fades. */
+enum { BY_CH, BY_HY, BY_RV, BY_DL, BY_EQ, BY_EQB, BY_CLIP = BY_EQB + 3, BY_N };
+typedef char by_fits[BY_N <= (int)(sizeof ((wt_synth_t *)0)->byp / sizeof(float)) ? 1 : -1];
+static int byp_ramp(float *gp, int on, float *gb)
+{
+    float g = *gp, t = on ? 1.0f : 0.0f;
+    int i;
+    if (g < 0.0f) g = t;
+    if (g == t) { *gp = g; return on; }
+    for (i = 0; i < WT_CTL; i++) {
+        g += on ? 1.0f / 441.0f : -1.0f / 441.0f;
+        g = g > 1.0f ? 1.0f : g < 0.0f ? 0.0f : g;
+        gb[i] = g;
+    }
+    *gp = g;
+    return 2;
+}
+static void byp_mix(int32_t *acc, const int32_t *dry, const float *gb)
+{
+    int i;
+    for (i = 0; i < WT_CTL; i++) acc[i] = dry[i] + (int32_t)((float)(acc[i] - dry[i]) * gb[i]);
+}
+static inline int iabs16(int v) { return v < 0 ? -v : v; }
+
 /* smono: the synth alone, mono, in the effects' units, when the drums are in the mix too (the synth's sends must not carry the drums); null = the mix itself */
 static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *drev, const float *ddly, const float *smono)
 {
     const int16_t *P = s->p;
-    int rsv = P[P_FX_RVSEND], dsv = P[P_FX_DLSEND];
+    int rsv = iabs16(P[P_FX_RVSEND]), dsv = iabs16(P[P_FX_DLSEND]);
     int on;
-    float dl[WT_CTL], dr[WT_CTL], rv[WT_CTL], dy[WT_CTL], ol[WT_CTL], orr[WT_CTL], rs, ds;
-    int i;
+    float dl[WT_CTL], dr[WT_CTL], rv[WT_CTL], dy[WT_CTL], ol[WT_CTL], orr[WT_CTL], rs, ds, grv[WT_CTL], gdl[WT_CTL];
+    int i, rr = byp_ramp(&s->byp[BY_RV], P[P_FX_RVSEND] >= 0, grv), dr2 = byp_ramp(&s->byp[BY_DL], P[P_FX_DLSEND] >= 0, gdl);
 #if WT_NODRUMS
     rsv = clampi(rsv + s->hold_gd[4], 0, 127);
     dsv = clampi(dsv + s->hold_gd[3], 0, 127);
 #endif
-    on = P[P_FX0 + FX_DIST] || P[P_FX0 + FX_COMP] || rsv || dsv || drev;
+    if (!rr) rsv = 0;                    /* a bypassed send: nothing new goes in, the tail rings out */
+    if (!dr2) dsv = 0;
+    on = P[P_FX0 + FX_DIST] > 0 || P[P_FX0 + FX_COMP] > 0 || rsv || dsv || drev || fxbus_busy(&s->fx);
+#if WT_NODRUMS
+    if (s->fx.pl_on && s->fx.pl_quiet <= 2 * FX_PL_LEN + 8) on = 1;   /* rc15: the pre-delay still holds sound for the reverb */
+#endif
     if (!on && s->fx.rv_quiet >= FX_RV_QUIET_LEN && s->fx.dl_quiet >= s->fx.dlen) { s->fx_ran = 0; return; }
     rs = (float)rsv * (1.0f / 127.0f);
     ds = (float)dsv * (1.0f / 127.0f);
@@ -411,8 +606,8 @@ static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *d
         dl[i] = (float)accL[i] * (FX_IN / 32768.0f);
         dr[i] = (float)accR[i] * (FX_IN / 32768.0f);
         m = smono ? smono[i] : (dl[i] + dr[i]) * 0.5f;
-        rv[i] = m * rs;
-        dy[i] = m * ds;
+        rv[i] = rr == 2 ? m * rs * grv[i] : m * rs;
+        dy[i] = dr2 == 2 ? m * ds * gdl[i] : m * ds;
         if (drev) { rv[i] += drev[i]; dy[i] += ddly[i]; }
     }
     fxbus_process_st(&s->fx, dl, dr, rv, dy, ol, orr, WT_CTL);
@@ -438,7 +633,7 @@ static void eq_coefs(wt_eq_t *e, const int16_t *P)
         float A, w0, cs, sn, al, sa, a0;
         eq_coef_t *c = &e->c[b];
         db = (float)P[gi] * 0.1f;
-        f = (float)P[fi];
+        f = (float)iabs16(P[fi]);                                  /* negative: the band bypassed, its frequency kept */
         if (f > 20000.0f) f = 20000.0f;
         if (b == 1) q = (float)P[P_EQ_Q] * 0.1f;
         A = fm_db2lin(db * 0.5f);
@@ -476,22 +671,30 @@ static void eq_block(wt_synth_t *s, int32_t *accL, int32_t *accR)
     const int16_t *P = s->p;
     wt_eq_t *e = &s->eq;
     int16_t key[8] = {P[P_EQ_LOW], P[P_EQ_LOWF], P[P_EQ_MID], P[P_EQ_MIDF], P[P_EQ_Q], P[P_EQ_HIGH], P[P_EQ_HIGHF], 0};
+    float gm[WT_CTL], gbd[3][WT_CTL];
     int i, b, ch, flat = !P[P_EQ_ON] || (!P[P_EQ_LOW] && !P[P_EQ_MID] && !P[P_EQ_HIGH]);
-    if (flat) { e->on = 0; return; }
+    int mr = byp_ramp(&s->byp[BY_EQ], !flat, gm), br[3], all = 1;
+    /* WT-2 bypass: EQ_ON fades the whole EQ over 10 ms; a negative band frequency fades that band out (the others keep
+     * playing). Every band on and EQ_ON steady: the old cascade exactly. */
+    for (b = 0; b < 3; b++) { br[b] = byp_ramp(&s->byp[BY_EQB + b], P[b == 0 ? P_EQ_LOWF : b == 1 ? P_EQ_MIDF : P_EQ_HIGHF] >= 0, gbd[b]); if (br[b] != 1) all = 0; }
+    if (!mr) { e->on = 0; return; }
+    if (mr == 2) all = 0;
     for (i = 0; i < 7; i++)
         if (key[i] != e->key[i] || !e->on) { eq_coefs(e, P); for (b = 0; b < 8; b++) e->key[b] = key[b]; break; }
     if (!e->on) { for (ch = 0; ch < 2; ch++) for (b = 0; b < 3; b++) e->z[ch][b][0] = e->z[ch][b][1] = 0.0f; e->on = 1; }
     for (ch = 0; ch < 2; ch++) {
         int32_t *acc = ch ? accR : accL;
         for (i = 0; i < WT_CTL; i++) {
-            float x = (float)acc[i];
+            float x = (float)acc[i], x0 = x;
             for (b = 0; b < 3; b++) {
                 const eq_coef_t *c = &e->c[b];
                 float *z = e->z[ch][b], y = c->b0 * x + z[0];
                 z[0] = fm_flush(c->b1 * x - c->a1 * y + z[1]);
                 z[1] = fm_flush(c->b2 * x - c->a2 * y);
+                if (!all && br[b] != 1) y = br[b] ? x + (y - x) * gbd[b][i] : x;   /* the filter keeps running, so it comes back clean */
                 x = y;
             }
+            if (mr == 2) x = x0 + (x - x0) * gm[i];
             acc[i] = (int32_t)(x > 1.0e8f ? 1.0e8f : x < -1.0e8f ? -1.0e8f : x);
         }
     }
@@ -530,6 +733,7 @@ void wt_synth_init(wt_synth_t *s)
 #endif
     params_init();
     memset(s, 0, sizeof *s);
+    { int k; for (k = 0; k < 10; k++) s->byp[k] = -1.0f; }
     s->rng = 0x12345679u;
     s->lane_budget = WT_NVOICES * 2 * WT_MAXUNI;
     s->mix_syn_g = 1.0f;
@@ -543,6 +747,7 @@ void wt_synth_init(wt_synth_t *s)
     saw_init();
     wt_synth_defaults(s);
     wt_seq_init(&s->seq);
+    s->metro.volume = 60;
 }
 
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t)
@@ -560,6 +765,13 @@ void wt_synth_set_sample(wt_synth_t *s, int slot, const wt_sample_t *smp)
 void wt_synth_set_param(wt_synth_t *s, int id, int value)
 {
     if (id < 0 || id >= P_COUNT) return;
+#if WT_NODRUMS
+    if (id == P_RV_SPACE && (value < 0 || value >= FX_RV_NSPACES)) value = 0;   /* a patch from before the spaces held DR_RVSEND (127): CLASSIC */
+    if (id == P_RV_LCUT && (value < WT_RV_LCUT_OFF || value > WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN))
+        value = WT_RV_LCUT_OFF;   /* an old fader assignment outside the knob is still flat */
+    if (id == P_RV_PRE)           /* rc15: an old patch's drum channel (0..16) is no pre-delay; rc16: HI CUT in bits 8..14 */
+        value = wt_rv_pack(wt_rv_pre_ms(value), wt_rv_hc(value));
+#endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
     fx_push(s, id);
 }
@@ -617,8 +829,10 @@ static void midi_note(wt_synth_t *s, int on, int note, int vel)
 int wt_syn_audible(const wt_synth_t *s)
 {
     /* P_DR_MUTE stays in every patch. Solo on the drum machine (2) still silences the synth, so a stored patch sounds as it did. */
+#if WT_NODRUMS
+    int any = s->p[P_SYN_MUTE] == 2;            /* WT-2: the slot is DIST_THR */
+#else
     int any = s->p[P_SYN_MUTE] == 2 || s->p[P_DR_MUTE] == 2;
-#if !WT_NODRUMS
     int t;
     if (s->dr) for (t = 0; t < WT_DTRACKS; t++) any |= s->dr->mute[t] == 2;
 #endif
@@ -691,6 +905,10 @@ void wt_synth_slide(wt_synth_t *s, int from, int to, int vel, int accent)
             v->note = (uint8_t)clampi(to, 0, 127);
             v->slide = 1;
             v->accent = (uint8_t)(accent != 0);
+            if (s->p[P_VOICEMODE] == 1 || s->p[P_VOICEMODE] == 2) {      /* mono: the note stack follows, so the slid note's release does not jump back */
+                stack_drop(s, from); stack_drop(s, v->note);
+                if (s->nstack < 16) s->stack[s->nstack++] = v->note;
+            }
             return;
         }
     }
@@ -911,11 +1129,75 @@ static void wt2_q15_ramp(int32_t *L, int32_t *R, int n, int32_t g0, int32_t g1)
         R[i] = (int32_t)(((int64_t)R[i] * g) >> 15);
     }
 }
+/* ---- WT-2 Clipper (integer only, so the device, native and wasm builds agree to the bit) ---- */
+const char *const wt_clip_names[WT_CLIP_NTYPES] = {"Soft", "Hard", "Tube", "Fold", "Crush"};
+static const int32_t clip_db[97] = {   /* Q16 gain for -24..+24 dB in 0.5 dB steps */
+    4135, 4380, 4640, 4915, 5206, 5514, 5841, 6187, 6554, 6942, 7353, 7789,
+    8250, 8739, 9257, 9806, 10387, 11002, 11654, 12345, 13076, 13851, 14672, 15541,
+    16462, 17437, 18471, 19565, 20724, 21952, 23253, 24631, 26090, 27636, 29274, 31008,
+    32846, 34792, 36854, 39037, 41350, 43801, 46396, 49145, 52057, 55142, 58409, 61870,
+    65536, 69419, 73533, 77890, 82505, 87394, 92572, 98057, 103868, 110022, 116541, 123447,
+    130762, 138510, 146717, 155410, 164619, 174373, 184706, 195650, 207243, 219523, 232531, 246309,
+    260904, 276363, 292739, 310084, 328458, 347920, 368536, 390373, 413504, 438006, 463959, 491451,
+    520571, 551417, 584090, 618700, 655360, 694193, 735326, 778897, 825049, 873937, 925721, 980573,
+    1038676
+};
+typedef struct { int type, on; int32_t gd, thr, mixq, go; } clip_cfg_t;
+static int clip_cfg(const int16_t *p, clip_cfg_t *c)
+{
+    int t = iabs16(p[P_CLIP_TYPE]) - WT_CLIP_TYPE0,   /* negative: bypassed (wt_synth_render), the type kept */ d = p[P_CLIP_DRIVE] - WT_CLIP_DRIVE0, th = p[P_CLIP_THR] - WT_CLIP_THR0;
+    int m = p[P_CLIP_MIX] - WT_CLIP_MIX0, o = p[P_CLIP_OUT] - WT_CLIP_OUT0;
+    c->type = t < 0 || t >= WT_CLIP_NTYPES ? 0 : t;
+    d = clampi(d, 0, 48); th = clampi(th, -48, 0); m = clampi(m, 0, 100); o = clampi(o, -48, 12);
+    c->gd = clip_db[48 + d]; c->thr = (int32_t)(((int64_t)32768 * clip_db[48 + th]) >> 16); c->go = clip_db[48 + o];
+    c->mixq = m == 100 ? 65536 : m * 65536 / 100;
+    if (c->thr < 1) c->thr = 1;
+    /* at the defaults Soft is the identity up to full scale, so with the final clamp it is the old output exactly */
+    c->on = !(c->type <= 1 && d == 0 && th == 0 && m == 100 && o == 0);
+    return c->on;
+}
+static int32_t clip_knee(int32_t a, int32_t k, int32_t r)    /* a over the knee k bends toward k + r: k + r - r^2 / (r + a - k) */
+{
+    if (a <= k) return a;
+    if (a - k > (1 << 30) - r) return k + r;
+    return k + r - (int32_t)((uint32_t)r * (uint32_t)r / (uint32_t)(r + a - k));
+}
+static int32_t clip_one(const clip_cfg_t *c, int32_t x)
+{
+    int64_t d64 = ((int64_t)x * c->gd) >> 16;
+    int32_t d = d64 > (1 << 30) ? (1 << 30) : d64 < -(1 << 30) ? -(1 << 30) : (int32_t)d64;
+    int32_t a = d < 0 ? -d : d, T = c->thr, w, y;
+    switch (c->type) {
+    default:                                                     /* Soft: rounds over the threshold, never more than 6 dB over it */
+        w = clip_knee(a, T, T); break;
+    case 1: w = a > T ? T : a; break;                            /* Hard */
+    case 2:                                                      /* Tube: the negative half bends earlier and flatter */
+        w = d >= 0 ? clip_knee(a, T, T >> 1) : clip_knee(a, (T * 3) >> 2, T >> 2); break;
+    case 3: {                                                    /* Fold: past the threshold the peaks fold back */
+        int32_t P = (a + T) % (4 * T);
+        w = P < 2 * T ? P - T : 3 * T - P; break; }
+    case 4: {                                                    /* Crush: hard clip, then 16 steps across the range */
+        int32_t q = T >> 3, cc = a > T ? T : a;
+        if (q < 1) q = 1;
+        w = (cc + (q >> 1)) / q * q; if (w > T) w = T; break; }
+    }
+    if (d < 0) w = -w;
+    y = c->mixq == 65536 ? w : (int32_t)(x + (((int64_t)(w - x) * c->mixq) >> 16));
+    y = (int32_t)(((int64_t)y * c->go) >> 16);
+    return y;
+}
+int32_t wt_clip_curve(const int16_t *p, int32_t x)
+{
+    clip_cfg_t c; int32_t y;
+    clip_cfg(p, &c);
+    y = clip_one(&c, x);
+    return y > 32767 ? 32767 : y < -32768 ? -32768 : y;
+}
 static int32_t wt2_shl(int32_t x)
 {
     if (x > 1000000000) return 2000000000;
     if (x < -1000000000) return -2000000000;
-    return x << 1;
+    return x * 2;                         /* defined for negative samples; range guarded above */
 }
 /* Gain rider: fast attack, slow release. Under the threshold it sits at unity, so a quiet patch is not touched. */
 static void wt2_ride(wt_synth_t *s, int32_t *L, int32_t *R)
@@ -950,11 +1232,14 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
     int32_t src[S_COUNT], mod[D_COUNT];
     int i, o, u;
     if (v->pitch != v->target) {            /* glide: the GLIDE time, or SLIDE's after a sequencer slide */
-        int gl = v->slide ? P[P_SLIDE] : P[P_GLIDE];
+        int gl = v->slide ? WT_SLIDE_IDX(P[P_SLIDE]) : P[P_GLIDE];  /* a slide always glides (its own time, also when GLIDE is 0) */
         if (gl) {
             int64_t c = (int64_t)wt_coef[gl] * WT_CTL;
+            int32_t d;
             if (c > (1 << 24)) c = 1 << 24;
-            v->pitch += (int32_t)(((int64_t)(v->target - v->pitch) * c) >> 24);
+            d = (int32_t)(((int64_t)(v->target - v->pitch) * c) >> 24);
+            if (v->slide && !d) d = v->target > v->pitch ? 1 : -1;     /* a slide always lands on its note */
+            v->pitch += d;
             if (v->pitch - v->target < 4 && v->target - v->pitch < 4) v->pitch = v->target;
         } else v->pitch = v->target;
     } else v->slide = 0;
@@ -1165,6 +1450,9 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             v->fdrive = 256 + d * 1792 / 1000;
         }
     }
+#if WT_NODRUMS
+    filter2_prep(s, v);
+#endif
 }
 
 static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *accR)
@@ -1181,6 +1469,9 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
         amp = env_tick(&v->env[0], ep);
 #else
         int32_t amp = env_tick(&v->env[0], s->p + P_ENV(0, 0));
+#endif
+#if WT_NODRUMS
+        int32_t L2 = 0, R2 = 0;
 #endif
         int32_t FL = 0, FR = 0, DL = 0, DR = 0, sig;       /* filtered and direct buses */
         env_tick(&v->env[1], s->p + P_ENV(1, 0));
@@ -1211,7 +1502,11 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 oR += (y * v->o[o].wr[u]) >> 15;
             }
             v->last[o] = (raw * v->o[o].rawnorm) >> 15;
+#if WT_NODRUMS
+            route2(v->o[o].flt, oL, oR, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
             if (v->o[o].flt) { FL += oL; FR += oR; } else { DL += oL; DR += oR; }
+#endif
         }
         if (v->sub_wl | v->sub_wr) {
             int32_t y;
@@ -1220,8 +1515,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 y = rd(v->subp, v->subsh, v->phsub, cubic) - rd(v->subp, v->subsh, v->phsub - v->subthr, cubic);
                 y = (int32_t)(((int64_t)y * v->subsc) >> 15);
             } else y = sub_sample(v->phsub, v->subw);
+            #if WT_NODRUMS
+            route2(v->subflt, (y * v->sub_wl) >> 15, (y * v->sub_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
             if (v->subflt) { FL += (y * v->sub_wl) >> 15; FR += (y * v->sub_wr) >> 15; }
             else { DL += (y * v->sub_wl) >> 15; DR += (y * v->sub_wr) >> 15; }
+#endif
         }
         if (v->noi_wl | v->noi_wr) {
             int32_t nl = noise_color(s, v, 0, v->ntype), nr = nl;
@@ -1231,8 +1530,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 v->nz_lp[1] += (int32_t)(((int64_t)(nr - v->nz_lp[1]) * v->nfa) >> 15);
                 if (v->nfilt < 0) { nl = v->nz_lp[0]; nr = v->nz_lp[1]; } else { nl -= v->nz_lp[0]; nr -= v->nz_lp[1]; }
             }
+            #if WT_NODRUMS
+            route2(v->noiflt, (nl * v->noi_wl) >> 15, (nr * v->noi_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
             if (v->noiflt) { FL += (nl * v->noi_wl) >> 15; FR += (nr * v->noi_wr) >> 15; }
             else { DL += (nl * v->noi_wl) >> 15; DR += (nr * v->noi_wr) >> 15; }
+#endif
         }
         if (v->smp_wl | v->smp_wr) {
             if (v->sdone) { v->smp_wl = v->smp_wr = 0; }
@@ -1243,8 +1546,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 if ((v->spos >> 16) >= (uint32_t)v->sn) {
                     if (s->p[P_NOI_SMP_LOOP]) v->spos -= (uint32_t)v->sn << 16; else v->sdone = 1;
                 }
-                if (v->noiflt) { FL += (y * v->smp_wl) >> 15; FR += (y * v->smp_wr) >> 15; }
+                #if WT_NODRUMS
+            route2(v->noiflt, (y * v->smp_wl) >> 15, (y * v->smp_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
+#else
+            if (v->noiflt) { FL += (y * v->smp_wl) >> 15; FR += (y * v->smp_wr) >> 15; }
                 else { DL += (y * v->smp_wl) >> 15; DR += (y * v->smp_wr) >> 15; }
+#endif
             }
         }
         if (v->ftype) {
@@ -1264,6 +1571,11 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
             FL += (int32_t)(((int64_t)(fl - FL) * v->fmix) >> 15);
             FR += (int32_t)(((int64_t)(fr - FR) * v->fmix) >> 15);
         }
+#if WT_NODRUMS
+        if (v->f1out & 2) { L2 += FL; R2 += FR; }
+        if (!(v->f1out & 1)) FL = FR = 0;
+        FL += filter2_sample(&v->f2, L2, 0); FR += filter2_sample(&v->f2, R2, 1);
+#endif
         sig = (int32_t)(((int64_t)(FL + DL) * amp) >> 15); sig = (int32_t)(((int64_t)sig * v->velgain) >> 15);
 #if WT_NODRUMS
         if (s->nact > 1) sig = softclip(sig);                    /* a chord: tame each voice before the sum */
@@ -1279,6 +1591,9 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
     if (v->env[0].st == ES_IDLE || (v->env[0].st == ES_SUS && v->env[0].lvl == 0)) {
         v->active = 0; v->gate = 0;
         memset(v->fs, 0, sizeof v->fs);
+#if WT_NODRUMS
+        memset(v->f2.fs, 0, sizeof v->f2.fs);
+#endif
         v->last[0] = v->last[1] = 0;
     }
 }
@@ -1302,6 +1617,9 @@ void wt_synth_load(wt_synth_t *s, uint32_t pct)
     if (s->lane_budget < 16) s->lane_budget = 16;
 }
 
+#define SDIST_QUIET 8         /* accumulator units (8192 = nominal): about -60 dB */
+#define SDIST_FADE 882.0f     /* 20 ms at 44.1 kHz */
+#define SDIST_HOLD 2205       /* 50 ms of silence before it counts as silence */
 /* a source's own distortion: the master's characters and drive curve, applied before the source joins the mix. x is in the effects units (1.0 = the master stage's nominal level) */
 static void sdist_prep(wt_sdist_t *d, int type, int pot)
 {
@@ -1465,13 +1783,17 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif /* sidechain: not in WT-2 (no drums, and these parameters are the chorus) */
 #if WT_LFOSHAPES
         {   /* the chorus: a delay of about 6 ms swept by a triangle, the right side a quarter cycle behind, mixed in */
-            int32_t mix, dep = s->p[P_CH_DEPTH];
+            int32_t mix, dep = s->p[P_CH_DEPTH], dryL[WT_CTL], dryR[WT_CTL];
             int ch_wrote = 0;
+            float gch[WT_CTL];
+            int chr = byp_ramp(&s->byp[BY_CH], s->p[P_CH_MIX] >= 0, gch);     /* negative CH_MIX: bypassed */
 #if WT_NODRUMS
-            mix = clampi((int32_t)s->p[P_CH_MIX] + s->hold_gd[2], 0, 1000);
+            mix = clampi((int32_t)iabs16(s->p[P_CH_MIX]) + s->hold_gd[2], 0, 1000);
 #else
-            mix = s->p[P_CH_MIX];
+            mix = iabs16(s->p[P_CH_MIX]);
 #endif
+            if (!chr) mix = 0;
+            if (mix && chr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
             if (mix) {
                 uint32_t inc = 9739u + (uint32_t)s->p[P_CH_RATE] * 380u;          /* 0.1 .. 4 Hz */
                 ch_wrote = 1;
@@ -1493,11 +1815,15 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     }
                     s->ch_w = (uint16_t)((s->ch_w + 1) & 511);
                 }
+                if (chr == 2) { byp_mix(accL, dryL, gch); byp_mix(accR, dryR, gch); }
             }
 #if WT_NODRUMS
             /* HYPER: a short cross-mix through the chorus lines. Cheaper than another unison stack. */
-            if (s->p[P_DR_DIST]) {
-                int32_t hm = (int32_t)s->p[P_DR_DIST] * 1000 / 7;
+            float ghy[WT_CTL];
+            int hyr = byp_ramp(&s->byp[BY_HY], s->p[P_DR_DIST] >= 0, ghy);     /* negative HYPER: bypassed */
+            if (s->p[P_DR_DIST] && hyr) {
+                int32_t hm = (int32_t)iabs16(s->p[P_DR_DIST]) * 1000 / 7;
+                if (hyr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
                 int w = ch_wrote ? (int)((s->ch_w - (uint16_t)WT_CTL) & 511) : (int)s->ch_w;
                 for (i = 0; i < WT_CTL; i++) {
                     int32_t xL = accL[i], xR = accR[i];
@@ -1517,6 +1843,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     w = (w + 1) & 511;
                 }
                 if (!ch_wrote) s->ch_w = (uint16_t)w;
+                if (hyr == 2) { byp_mix(accL, dryL, ghy); byp_mix(accR, dryR, ghy); }
             }
 #else
             (void)ch_wrote;
@@ -1527,21 +1854,47 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             int32_t lv = s->p[P_SYN_LEVEL];
             for (i = 0; i < WT_CTL; i++) { accL[i] = (int32_t)(((int64_t)accL[i] * lv) / 1000); accR[i] = (int32_t)(((int64_t)accR[i] * lv) / 1000); }
         }
-        if (s->p[P_SYN_DIST]) {                                  /* the synth's own distortion, before the drums join */
+        if (s->p[P_SYN_DIST] > 0 || (s->p[P_SYN_DIST] < 0 && s->sdist[0].fade > 0.0f)) {   /* the synth's own distortion, before the drums join; negative = bypassed, fading out */
             wt_sdist_t *sd = &s->sdist[0];
+            const int sbyp = s->p[P_SYN_DIST] < 0;
+            float tk = 1.0f, ti = 1.0f;                  /* Clip threshold (WT-2): out gain, in gain */
             int drv = s->p[P_SYN_DRIVE];
 #if WT_NODRUMS
             {   int nv = blk_nact[(b / WT_CTL) & 15];
                 if (nv > 1) drv = (int)(((int64_t)drv * wt2_vc_q15(nv)) >> 15);   /* less drive as the chord gets bigger */
             }
 #endif
-            sdist_prep(sd, s->p[P_SYN_DIST], drv);
+            sdist_prep(sd, iabs16(s->p[P_SYN_DIST]), drv);
+#if WT_NODRUMS
+            {   /* Clip's threshold: the curve scaled down by it (in / t, then x t), so it starts clipping t lower and tops out t lower.
+                 * 0 dB skips this: the old path exactly. The gain is the Clipper's own 0.5 dB table, so float or not it is the same number. */
+                int th = s->p[P_DIST_THR];
+                th = th < -48 ? -48 : th > 0 ? 0 : th;
+                if (iabs16(s->p[P_SYN_DIST]) == WT_DIST_CLIP && th < 0) { tk = (float)clip_db[48 + th] * (1.0f / 65536.0f); ti = 65536.0f / (float)clip_db[48 + th]; }
+            }
+#endif
+            {   /* Onset fade. The drive's small-signal gain (up to ~64x) turns a pad's slow attack into a step at full level: the click.
+                 * After SDIST_HOLD samples of silence (below about -60 dB) the distortion fades out to the dry signal; when sound comes
+                 * back it fades in again over SDIST_FADE samples. A playing sound never meets this: fade stays at 1, the old path exactly. */
+                int32_t pk = 0;
+                for (i = 0; i < WT_CTL; i++) { int32_t a = accL[i] < 0 ? -accL[i] : accL[i], c = accR[i] < 0 ? -accR[i] : accR[i]; if (a > pk) pk = a; if (c > pk) pk = c; }
+                if (pk >= SDIST_QUIET) sd->quiet = 0;
+                else if (sd->quiet < SDIST_HOLD) sd->quiet += WT_CTL;
+            }
             for (i = 0; i < WT_CTL; i++) {
-                float l = sdist_one(sd, (float)accL[i] * (1.0f / 8192.0f), sd->st[0]) * 8192.0f, r = sdist_one(sd, (float)accR[i] * (1.0f / 8192.0f), sd->st[1]) * 8192.0f;
+                float xl = (float)accL[i] * (1.0f / 8192.0f), xr = (float)accR[i] * (1.0f / 8192.0f);
+                float l, r, f = sd->fade;
+                if (tk == 1.0f) { l = sdist_one(sd, xl, sd->st[0]); r = sdist_one(sd, xr, sd->st[1]); }
+                else { l = sdist_one(sd, xl * ti, sd->st[0]) * tk; r = sdist_one(sd, xr * ti, sd->st[1]) * tk; }
+                if (sbyp) { f -= 2.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; }   /* switched off: 10 ms */
+                else if (sd->quiet >= SDIST_HOLD) { if (f > 0.0f) { f -= 1.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; } }
+                else if (f < 1.0f) { f += 1.0f / SDIST_FADE; sd->fade = f = f > 1.0f ? 1.0f : f; }
+                if (f < 1.0f) { l = xl + (l - xl) * f; r = xr + (r - xr) * f; }
+                l *= 8192.0f; r *= 8192.0f;
                 accL[i] = (int32_t)(l > 1.0e8f ? 1.0e8f : l < -1.0e8f ? -1.0e8f : l);
                 accR[i] = (int32_t)(r > 1.0e8f ? 1.0e8f : r < -1.0e8f ? -1.0e8f : r);
             }
-        }
+        } else { s->sdist[0].fade = 0.0f; s->sdist[0].quiet = 0; }   /* switching it on later fades in too */
 #if !WT_NODRUMS
         if (dact)                                                /* the synth alone, for its own sends */
             for (i = 0; i < WT_CTL; i++) sm[i] = ((float)accL[i] * (FX_IN / 32768.0f) + (float)accR[i] * (FX_IN / 32768.0f)) * 0.5f;
@@ -1570,7 +1923,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         eq_block(s, accL, accR);
 #if WT_NODRUMS
-        {   int32_t mg = g;
+        {   int32_t mg = g; clip_cfg_t cc; int con = clip_cfg(s->p, &cc); float gcl[WT_CTL];
+            int cr = byp_ramp(&s->byp[BY_CLIP], s->p[P_CLIP_TYPE] >= 0, gcl);
+            if (!cr) con = 0;
             if (s->hold_gd[5]) {
                 int32_t mv = clampi((int)s->p[P_MASTER] + s->hold_gd[5], 0, 1000);
                 mg = (int32_t)(((int64_t)mv * mv / 1000) * 32768 / 1000);
@@ -1580,6 +1935,12 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 L = (int32_t)(((int64_t)L * mg) >> 15);
                 R = (int32_t)(((int64_t)R * mg) >> 15);
                 wt2_ride(s, &L, &R);
+                if (con) {
+                    if (cr == 1) { L = clip_one(&cc, L); R = clip_one(&cc, R); }
+                    else { int32_t cl = clip_one(&cc, L), crr = clip_one(&cc, R);
+                        L += (int32_t)((float)(cl - L) * gcl[i]); R += (int32_t)((float)(crr - R) * gcl[i]); }
+                }
+                { int32_t click = wt_metro_sample(s); L += click; R += click; }
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;
                 out[2 * (b + i)] = (int16_t)L;
@@ -1588,8 +1949,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         }
 #else
         for (i = 0; i < WT_CTL; i++) {
-            out[2 * (b + i)] = (int16_t)limiter((int32_t)(((int64_t)accL[i] * g) >> 15));
-            out[2 * (b + i) + 1] = (int16_t)limiter((int32_t)(((int64_t)accR[i] * g) >> 15));
+            int32_t click = wt_metro_sample(s);
+            out[2 * (b + i)] = (int16_t)clampi(limiter((int32_t)(((int64_t)accL[i] * g) >> 15)) + click, -32768, 32767);
+            out[2 * (b + i) + 1] = (int16_t)clampi(limiter((int32_t)(((int64_t)accR[i] * g) >> 15)) + click, -32768, 32767);
         }
 #endif
         s->prof[2] += TICK() - t0;

@@ -10,7 +10,8 @@
  *             frame while the LCD CS is high, as the stock firmware does (stock v016;
  *             AC79 SDK spi.h for the pin groups).
  *
- *   fm1_lcd_hw_init()          pins, backlight on, SPI1 master at BAUD 4
+ *   fm1_lcd_hw_init()          pins, SPI1 master at BAUD 4; WT-2 keeps backlight off
+ *   fm1_lcd_backlight(on)      FM-1 PA2 active-low; no-op on SMK-37
  *   fm1_lcd_baud(b)            SPI1 clock = lsb / (b + 1)
  *   fm1_lcd_send_cmd(c)        D/C low, CS low, one byte (then fm1_lcd_wait)
  *   fm1_lcd_send_data(p, n)    D/C high, CS low, DMA n bytes from RAM p
@@ -61,6 +62,16 @@
 static uint32_t fm1_lcd_timeouts;
 static uint8_t fm1_lcd_cur_baud = 4u;
 
+FM1_INLINE void fm1_lcd_backlight(uint32_t on)
+{
+#if !BOARD_SMK37
+    if (on) FM1_LCD_PA_OUT &= ~FM1_LCD_BL;
+    else FM1_LCD_PA_OUT |= FM1_LCD_BL;
+#else
+    (void)on;
+#endif
+}
+
 FM1_INLINE void fm1_lcd_hw_init(void)
 {
 #if BOARD_SMK37
@@ -72,7 +83,11 @@ FM1_INLINE void fm1_lcd_hw_init(void)
     FM1_LCD_PC_OUT &= ~FM1_PADLED_DO;     /* the LED line idles low (latch) */
     FM1_LCD_PC_DIR &= ~FM1_PADLED_DO;
 #else
-    FM1_LCD_PA_OUT &= ~FM1_LCD_BL;
+#if WT_NODRUMS && !WT_P37
+    fm1_lcd_backlight(0);               /* set the inactive latch before making PA2 an output */
+#else
+    fm1_lcd_backlight(1);
+#endif
     FM1_LCD_PA_DIR &= ~FM1_LCD_BL;
     FM1_LCD_IOMAP_CON1 |= FM1_LCD_GROUP_B;
     FM1_LCD_CS_OUT |= FM1_LCD_CS;

@@ -845,6 +845,68 @@ static void test_seq(void)
         seq_run(6000);
         CHECK(vi >= 0 && S->v[vi].note == 72 && p1 > 60 * 256 && p1 < 72 * 256 + 1 && S->v[vi].pitch >= p1 && S->v[vi].pitch <= 72 * 256, "the pitch does not glide (%d then %d)", p1, vi >= 0 ? S->v[vi].pitch : -1);
     }
+    /* slide with GLIDE 0 (and any SLIDE): an audible glide of about 60 ms at the default SLIDE, landing exactly on the note */
+    {   static const int MODES[3] = {0, 1, 2};
+        int m;
+        for (m = 0; m < 3; m++) {
+            int vi = -1, n = 0, n90 = -1;
+            seq_fresh(120); P("GLIDE", 0); P("SLIDE", 300); P("VOICEMODE", MODES[m]);
+            on(0, 48, SF_SLIDE); on(1, 60, 0);
+            wt_seq_play(S, 1); seq_run(5512 + 32);
+            for (i = 0; i < WT_NVOICES; i++) if (S->v[i].active && S->v[i].gate && S->v[i].note == 60) vi = i;
+            CHECK(vi >= 0 && S->v[vi].slide, "mode %d: no slide voice with GLIDE 0", MODES[m]);
+            while (vi >= 0 && n < 44100 && S->v[vi].pitch != 60 * 256) { seq_run(16); n += 16; if (n90 < 0 && S->v[vi].pitch >= 59 * 256 - 26) n90 = n; }
+            CHECK(n90 > 44100 * 30 / 1000 && n90 < 44100 * 100 / 1000, "mode %d: slide 90%% after %.1f ms, expected 30..100", MODES[m], n90 / 44.1);
+            CHECK(vi >= 0 && S->v[vi].pitch == 60 * 256, "mode %d: the slide never landed (%d)", MODES[m], vi >= 0 ? S->v[vi].pitch : -1);
+        }
+        /* SLIDE 0 is the shortest (still a glide), SLIDE 1000 the longest */
+        {   int sv, last = 0;
+            for (sv = 0; sv <= 1000; sv += 500) {
+                int vi = -1, n = 0;
+                seq_fresh(60); P("GLIDE", 0); P("SLIDE", sv);
+                on(0, 48, SF_SLIDE); on(1, 60, 0);
+                wt_seq_play(S, 1); seq_run(11025 + 32);
+                for (i = 0; i < WT_NVOICES; i++) if (S->v[i].active && S->v[i].gate && S->v[i].note == 60) vi = i;
+                while (vi >= 0 && n < 88200 && S->v[vi].pitch < 59 * 256) { seq_run(16); n += 16; }
+                CHECK(n > last, "SLIDE %d: %d samples, not longer than the step below (%d)", sv, n, last);
+                last = n;
+            }
+        }
+    }
+    /* poly: a slide carries on while a long note rings (the other note is not cut, the slid one makes no new attack) */
+    {   static wt_patx_t x; int a, b;
+        memset(&x, 0, sizeof x);
+        seq_fresh(120); P("GLIDE", 0); P("VOICEMODE", 0);
+        stp(0)->note[0] = 36; stp(0)->flags = SF_ON; x.len[0] = 4;
+        on(1, 48, SF_SLIDE); on(2, 55, 0); x.len[1] = 1; x.len[2] = 1;
+        wt_seq_set_ext(S, 0, &x);
+        wt_seq_play(S, 1); seq_run(5512 * 3);
+        a = find(2, 55, 0); b = find(1, 55, 0);
+        CHECK(a >= 0 && b < 0, "poly: no slide while a long note rang (slide %d, new note %d)", a, b);
+        CHECK(find(0, 36, 0) < 0, "poly: the slide cut the long note");
+        wt_seq_set_ext(S, 0, 0);
+    }
+    /* scale lock in playback (SCALE_SEQ): a step is snapped, an incidental (micro bit 1) keeps its note */
+    {   static wt_patx_t x;
+        memset(&x, 0, sizeof x);
+        seq_fresh(120); P("SCALE", 1); P("ROOT", 0); P("SCALE_SEQ", 1);
+        on(0, 61, 0); on(1, 61, 0); x.len[0] = x.len[1] = 1; x.micro[1] = WT_MICRO_INCID;
+        wt_seq_set_ext(S, 0, &x);
+        wt_seq_play(S, 1); seq_run(5512 * 2);
+        CHECK(find(1, 61, 0) >= 0 && find(1, 61, 1) < 0, "incidental: C#4 played %s", find(1, 61, 0) >= 0 ? "more than once" : "never");
+        CHECK(find(1, wt_scale_snap(1, 0, 61), 0) >= 0, "the snapped step did not play the scale note");
+        wt_seq_set_ext(S, 0, 0); P("SCALE", 0); P("SCALE_SEQ", 0);
+    }
+    /* scale filtering helpers: every snapped note is in the scale, and stepping walks only scale notes */
+    {   int sc, n, bad = 0;
+        for (sc = 1; sc < WT_NSCALES; sc++)
+            for (n = 0; n < 128; n++) {
+                int sn = wt_scale_snap(sc, 2, n), up = wt_scale_step(sc, 2, sn, 1);
+                if (wt_scale_snap(sc, 2, sn) != sn) bad++;
+                if (up <= 127 && up > sn && wt_scale_snap(sc, 2, up) != up) bad++;
+            }
+        CHECK(bad == 0, "scale snap/step left the scale %d times", bad);
+    }
     /* chance */
     seq_fresh(120);
     S->seq.pat[0].len = 1; S->seq.pat[0].rate = SR_32; on(0, 60, 0); stp(0)->prob = 50; stp(0)->gate = 20;
@@ -899,6 +961,185 @@ static void test_seq(void)
     CHECK(wt_synth_active_voices(S) >= 1, "nothing sounds");
     wt_seq_play(S, 0); seq_run(44100);
     CHECK(wt_synth_active_voices(S) == 0 && !S->seq.run && S->seq.pos == -1, "stop left %d voices sounding", wt_synth_active_voices(S));
+    wt_seq_log = 0;
+}
+
+static int count_on(int note) { int i, n = 0; for (i = 0; i < nslog; i++) n += slog[i].kind == 1 && slog[i].note == note; return n; }
+
+/* Sequencer v2: trig conditions, 1..64-step notes and parameter locks (a pattern with no extension plays as before: the golden hash and test_seq) */
+/* Trig conditions (Elektron's set, wt_core.h): which passes of a 1-step pattern a condition plays on.
+ * Bit n-1 of the result = pass n played. */
+static uint32_t cond_passes(int cond, int npass, int queue_at)   /* a 2-step pattern, the condition on step 2 */
+{
+    int i; uint32_t m = 0;
+    seq_fresh(120);
+    S->seq.pat[0].len = 2;
+    on(1, 60, 0); stp(1)->prob = (uint8_t)cond;
+    S->seq.pat[1] = S->seq.pat[0];
+    wt_seq_play(S, 1);
+    for (i = 0; i < npass; i++) {
+        seq_run(i == 0 ? 2756 : 5512 + (i & 1));                   /* the middle of step 1 of pass i+1 */
+        if (i + 1 == queue_at) wt_seq_queue(S, 1);                 /* queued during pass queue_at: it is the last */
+        seq_run(5512 + (i & 1));                                   /* the middle of step 2 */
+    }
+    for (i = 0; i < nslog; i++) if (slog[i].kind == 1 && slog[i].note == 60) {
+        int pass = (int)(((double)slog[i].t - 16 - 5512.5) / 11025.0 + 0.5) + 1;
+        if (pass >= 1 && pass <= 32) m |= 1u << (pass - 1);
+    }
+    wt_seq_play(S, 0);
+    return m;
+}
+static uint32_t ab_mask(int a, int b, int n) { uint32_t m = 0; int k; for (k = 1; k <= n; k++) if ((k - 1) % b == a - 1) m |= 1u << (k - 1); return m; }
+
+static void test_trig_conds(void)
+{
+    int a, b, bad = 0, i;
+    uint32_t m, all24 = (1u << 24) - 1;
+    printf("trig conditions\n");
+    CHECK(cond_passes(wt_tc_ab(1, 4), 10, 0) == ((1u << 0) | (1u << 4) | (1u << 8)), "1:4 plays on passes 1 5 9 only (%x)", cond_passes(wt_tc_ab(1, 4), 10, 0));
+    CHECK(cond_passes(wt_tc_ab(4, 4), 10, 0) == ((1u << 3) | (1u << 7)), "4:4 plays on passes 4 8 only (%x)", cond_passes(wt_tc_ab(4, 4), 10, 0));
+    CHECK(cond_passes(wt_tc_ab(4, 7), 20, 0) == ((1u << 3) | (1u << 10) | (1u << 17)), "4:7 plays on passes 4 11 18");
+    CHECK(cond_passes(wt_tc_nab(2, 4), 10, 0) == (((1u << 10) - 1) & ~((1u << 1) | (1u << 5) | (1u << 9))), "!2:4 skips passes 2 6 10");
+    for (b = 2; b <= 8; b++) for (a = 1; a <= b; a++) {
+        m = cond_passes(wt_tc_ab(a, b), 24, 0);
+        if (m != ab_mask(a, b, 24)) { bad++; printf("  %d:%d got %x want %x\n", a, b, m, ab_mask(a, b, 24)); }
+        m = cond_passes(wt_tc_nab(a, b), 24, 0);
+        if (m != (all24 & ~ab_mask(a, b, 24))) { bad++; printf("  !%d:%d got %x\n", a, b, m); }
+    }
+    CHECK(bad == 0, "all 35 A:B and 35 !A:B over 24 passes (%d wrong)", bad);
+    CHECK(wt_tc_ab(1, 2) == 101 && wt_tc_ab(8, 8) == 135 && wt_tc_nab(1, 2) == 144 && wt_tc_nab(8, 8) == 178 && wt_tc_nab(9, 8) == 0, "!A:B encoding 144..178");
+    CHECK(cond_passes(TC_FIRST, 6, 0) == 1u, "1ST: pass 1 only");
+    CHECK(cond_passes(TC_NFIRST, 6, 0) == 0x3Eu, "!1ST: passes 2..6");
+    CHECK(cond_passes(TC_NEI, 6, 0) == 0, "NEI: never (no neighbour track)");
+    CHECK(cond_passes(TC_NNEI, 6, 0) == 0x3Fu, "!NEI: always");
+    CHECK(cond_passes(TC_FILL, 4, 0) == 0 && cond_passes(TC_NFILL, 4, 0) == 0xFu, "FILL off: FILL never, !FILL always");
+    CHECK(cond_passes(TC_LAST, 6, 0) == 0, "LST: never with nothing queued");
+    CHECK(cond_passes(TC_NLAST, 6, 0) == 0x3Fu, "!LST: always with nothing queued");
+    m = cond_passes(TC_LAST, 6, 3);
+    CHECK(m == (1u << 2), "LST: only the last pass before the change (pass 3), got %x", m);
+    m = cond_passes(TC_NLAST, 6, 3);
+    CHECK(m == 0x3Bu, "!LST: every pass but that one, got %x", m);
+    /* the pass counter restarts on a pattern change: 1:4 on both patterns, queued in pass 2 -> passes 1, 3 (new pass 1), 7 */
+    m = cond_passes(wt_tc_ab(1, 4), 8, 2);
+    CHECK(m == ((1u << 0) | (1u << 2) | (1u << 6)), "A:B restarts counting on a pattern change (%x)", m);
+    /* and on play: stop after 2 passes, play again -> 2:2 plays on the new pass 2, not pass 1 */
+    seq_fresh(120); S->seq.pat[0].len = 1; on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(2, 2);   /* 1 step: a pass is 5512.5 samples */
+    wt_seq_play(S, 1); seq_run(5512 + 2756); wt_seq_play(S, 0); nslog = 0;
+    wt_seq_play(S, 1); seq_run(2756);
+    CHECK(count_on(60) == 0, "2:2 does not play on pass 1 after a restart");
+    seq_run(5512); CHECK(count_on(60) == 1, "2:2 plays on pass 2 after a restart");
+    wt_seq_play(S, 0);
+    /* PRE / !PRE read the most recent evaluated condition (chance included) and do not set it themselves */
+    seq_fresh(120); S->seq.pat[0].len = 4;
+    on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(1, 2);
+    on(1, 61, 0); stp(1)->prob = TC_PRE;
+    on(2, 62, 0); stp(2)->prob = TC_NPRE;
+    on(3, 63, 0); stp(3)->prob = TC_PRE;                            /* PRE does not overwrite: still step 1's result */
+    wt_seq_play(S, 1); seq_run(4 * 22050 - 2000);
+    CHECK(count_on(60) == 2 && count_on(61) == 2 && count_on(62) == 2 && count_on(63) == 2, "PRE/!PRE after 1:2: %d %d %d %d", count_on(60), count_on(61), count_on(62), count_on(63));
+    wt_seq_play(S, 0);
+    seq_fresh(120); S->seq.pat[0].len = 2;
+    on(0, 60, 0); stp(0)->prob = 0;                                 /* 0 %: the dice always fail */
+    on(1, 61, 0); stp(1)->prob = TC_NPRE;
+    wt_seq_play(S, 1); seq_run(3 * 11025 - 2000);
+    CHECK(count_on(60) == 0 && count_on(61) == 3, "chance counts for PRE: !PRE after a failed 0 %% step played %d of 3", count_on(61));
+    wt_seq_play(S, 0);
+    /* ping-pong: one pass is there and back (1 2 3 4 3 2), so 1:2 on step 1 plays every other time step 1 comes round */
+    seq_fresh(120); S->seq.pat[0].len = 4; S->seq.pat[0].dir = SD_PING;
+    on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(1, 2);
+    wt_seq_play(S, 1); seq_run(4 * 6 * 5513 - 2000);
+    CHECK(count_on(60) == 2, "ping-pong 1:2 played %d times in 4 passes", count_on(60));
+    wt_seq_play(S, 0);
+    for (i = 0; i < 2; i++) wt_seq_clear(&S->seq.pat[i]);
+}
+
+static void test_seq_v2(void)
+{
+    static wt_patx_t x;
+    static wt_lock_t lk[4];
+    int i, a, b;
+    printf("sequencer v2\n");
+    CHECK(wt_tc_ab(1, 2) == 101 && wt_tc_ab(2, 2) == 102 && wt_tc_ab(1, 3) == 103 && wt_tc_ab(8, 8) == 135 && wt_tc_ab(0, 2) == 0 && wt_tc_ab(3, 2) == 0, "A:B encoding");
+    {   /* rc10: the names the device's COND knob shows come from the playback decoding, for every byte 101..180 */
+        char nb[8], want[8]; int c;
+        for (b = 2; b <= 8; b++) for (a = 1; a <= b; a++) {
+            snprintf(want, sizeof want, "%d:%d", a, b);
+            CHECK(!strcmp(wt_tc_name(wt_tc_ab(a, b), nb), want), "name of %d: %s, not %s", wt_tc_ab(a, b), nb, want);
+            snprintf(want, sizeof want, "!%d:%d", a, b);
+            CHECK(!strcmp(wt_tc_name(wt_tc_nab(a, b), nb), want), "name of %d: %s, not %s", wt_tc_nab(a, b), nb, want);
+        }
+        CHECK(!strcmp(wt_tc_name(TC_FILL, nb), "FILL") && !strcmp(wt_tc_name(TC_NFILL, nb), "!FILL") && !strcmp(wt_tc_name(TC_PRE, nb), "PRE") && !strcmp(wt_tc_name(TC_NPRE, nb), "!PRE"), "FILL / PRE names");
+        CHECK(!strcmp(wt_tc_name(TC_NEI, nb), "NEI") && !strcmp(wt_tc_name(TC_NNEI, nb), "!NEI") && !strcmp(wt_tc_name(TC_FIRST, nb), "1ST") && !strcmp(wt_tc_name(TC_NFIRST, nb), "!1ST"), "NEI / 1ST names");
+        CHECK(!strcmp(wt_tc_name(TC_LAST, nb), "LST") && !strcmp(wt_tc_name(TC_NLAST, nb), "!LST"), "LST names");
+        for (c = 101; c <= 180; c++) CHECK(wt_tc_name(c, nb)[0] && strlen(nb) <= 5, "condition %d has no short name", c);
+        CHECK(!wt_tc_name(100, nb)[0] && !wt_tc_name(181, nb)[0], "chance bytes have no condition name");
+    }
+    /* conditions: a 4-step pattern played 4 times (22050 samples a pass at 120 BPM) */
+    seq_fresh(120);
+    S->seq.pat[0].len = 4;
+    on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(1, 2);          /* passes 1 and 3 */
+    on(1, 61, 0); stp(1)->prob = TC_FIRST;                          /* pass 1 only */
+    on(2, 62, 0); stp(2)->prob = TC_NFIRST;                         /* passes 2..4 */
+    on(3, 63, 0); stp(3)->prob = TC_PRE;                            /* follows step 3's result: passes 2..4 */
+    wt_seq_play(S, 1); seq_run(4 * 22050 - 2000);
+    CHECK(count_on(60) == 2, "1:2 played %d times in 4 passes", count_on(60));
+    CHECK(count_on(61) == 1, "1ST played %d times", count_on(61));
+    CHECK(count_on(62) == 3, "!1ST played %d times", count_on(62));
+    CHECK(count_on(63) == 3, "PRE played %d times", count_on(63));
+    wt_seq_play(S, 0);
+    seq_fresh(120);
+    S->seq.pat[0].len = 2;
+    on(0, 60, 0); stp(0)->prob = TC_FILL; on(1, 61, 0); stp(1)->prob = TC_NFILL;
+    wt_seq_play(S, 1); seq_run(11025 * 2 - 1000);
+    CHECK(count_on(60) == 0 && count_on(61) == 2, "no fill: FILL %d, !FILL %d", count_on(60), count_on(61));
+    wt_seq_set_fill(S, 1); seq_run(11025 * 2);
+    CHECK(count_on(60) == 2 && count_on(61) == 2, "fill held: FILL %d, !FILL %d", count_on(60), count_on(61));
+    wt_seq_set_fill(S, 0); wt_seq_play(S, 0);
+    /* B up to 8: 3:8 plays on pass 3 only of 8 */
+    seq_fresh(120);
+    S->seq.pat[0].len = 1;
+    on(0, 60, 0); stp(0)->prob = (uint8_t)wt_tc_ab(3, 8);
+    wt_seq_play(S, 1); seq_run(8 * 5513 - 1000);
+    a = find(1, 60, 0);
+    CHECK(count_on(60) == 1 && a >= 0 && near_t(slog[a].t, 2 * 5512.5 + 16), "3:8: %d plays, first at %u", count_on(60), a >= 0 ? slog[a].t : 0);
+    wt_seq_play(S, 0);
+    /* long notes: 40 steps from the extension (flags bits 4..7 can only say 16) */
+    seq_fresh(120);
+    for (i = 0; i < (int)sizeof x; i++) ((uint8_t *)&x)[i] = 0;
+    S->seq.pat[0].len = 64; S->seq.pat[0].rsv[2] = WT_PAT_V2;
+    on(0, 60, 0); stp(0)->gate = 100; x.len[0] = 40;
+    on(10, 72, 0); x.len[10] = 1;
+    wt_seq_set_ext(S, 0, &x);
+    wt_seq_play(S, 1); seq_run(45 * 5513);
+    a = find(1, 60, 0); b = find(0, 60, 0);
+    CHECK(a >= 0 && b >= 0 && fabs((double)(slog[b].t - slog[a].t) - 40 * 5512.5) <= 2 * WT_CTL, "40-step note held %u samples, expected %.0f", (a >= 0 && b >= 0) ? slog[b].t - slog[a].t : 0, 40 * 5512.5);
+    CHECK(find(1, 72, 0) >= 0 && find(1, 72, 0) < b, "a later step plays while the long note rings");
+    wt_seq_play(S, 0);
+    /* parameter locks: applied when the step plays, restored at the next step; skipped when the condition fails; trigless */
+    seq_fresh(120);
+    for (i = 0; i < (int)sizeof x; i++) ((uint8_t *)&x)[i] = 0;
+    S->seq.pat[0].len = 4; S->seq.pat[0].rsv[2] = WT_PAT_V2;
+    on(0, 60, 0); on(1, 61, 0); stp(1)->prob = TC_NFIRST; on(2, 62, 0);
+    lk[0].step = 0; lk[0].param = P_F_CUTOFF; lk[0].value = 123;
+    lk[1].step = 1; lk[1].param = P_F_CUTOFF; lk[1].value = 456;          /* !1ST: not on pass 1 */
+    lk[2].step = 3 | WT_LOCK_TRIGLESS; lk[2].param = P_F_RESO; lk[2].value = 77;   /* step 4 has no note */
+    x.nlock = 3; x.lock = lk;
+    wt_seq_set_ext(S, 0, &x);
+    {   int base = S->p[P_F_CUTOFF], rbase = S->p[P_F_RESO];
+        wt_seq_play(S, 1); seq_run(2000);
+        CHECK(S->p[P_F_CUTOFF] == 123, "step 1 lock: cutoff %d", S->p[P_F_CUTOFF]);
+        seq_run(5513);
+        CHECK(S->p[P_F_CUTOFF] == base, "step 2 (condition failed): cutoff %d, base %d", S->p[P_F_CUTOFF], base);
+        seq_run(5513);
+        CHECK(S->p[P_F_CUTOFF] == base, "step 3: cutoff not restored (%d)", S->p[P_F_CUTOFF]);
+        seq_run(5513);
+        CHECK(S->p[P_F_RESO] == 77 && S->p[P_F_CUTOFF] == base, "trigless lock: reso %d", S->p[P_F_RESO]);
+        seq_run(5513 * 2);
+        CHECK(S->p[P_F_CUTOFF] == 456 && S->p[P_F_RESO] == rbase, "pass 2 step 2 lock: cutoff %d, reso %d", S->p[P_F_CUTOFF], S->p[P_F_RESO]);
+        wt_seq_play(S, 0);
+        CHECK(S->p[P_F_CUTOFF] == base, "stop did not restore the lock (%d)", S->p[P_F_CUTOFF]);
+    }
+    wt_seq_set_ext(S, 0, 0);
     wt_seq_log = 0;
 }
 
@@ -1006,6 +1247,8 @@ int main(int argc, char **argv)
     test_routing();
     test_fx();
     test_seq();
+    test_seq_v2();
+    test_trig_conds();
     test_alias();
     test_golden(golden, update);
     bench();

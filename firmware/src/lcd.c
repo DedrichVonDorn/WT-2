@@ -162,9 +162,26 @@ static void lcd_init(void)
             lcd_data(lcd_small, LCD_SEQ[r + 1u]);
     }
     fm1_lcd_baud(LCD_BAUD);
+#if WT_NODRUMS && !WT_P37
+    /* Prime GRAM white with display and backlight still off. main_wt.c draws
+     * the complete landing frame before lcd_boot_present() reveals it. */
+    lcd_fill(0, 0, 240, 240, 0xFFFFu);
+    lcd_sync();
+#else
     lcd_fill(0, 0, 240, 240, 0);
     lcd_cmd(0x29);
+#endif
 }
+
+#if WT_NODRUMS && !WT_P37
+static void lcd_boot_present(void)
+{
+    lcd_sync();                         /* all four landing bands must have reached GRAM */
+    lcd_cmd(0x29);                       /* DISPON only after a complete white frame */
+    lcd_spin(500000u);                  /* ~20 ms: allow one panel refresh before lighting it */
+    fm1_lcd_backlight(1);
+}
+#endif
 
 #if BOARD_SMK37
 /* The 16 RGB pads (SMK-37 Pro): WS2812-class LEDs on SPI1 group B (PC10), one SPI byte per

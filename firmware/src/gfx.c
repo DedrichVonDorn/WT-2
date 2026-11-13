@@ -38,10 +38,20 @@ static const palette_t PALETTES[] = {
     {"CYAN", {NEUTRALS, RGB(60, 180, 235), RGB(150, 225, 255)}},
     {"RED", {NEUTRALS, RGB(232, 76, 60), RGB(255, 132, 112)}},
     {"MONO", {NEUTRALS, RGB(196, 196, 202), RGB(236, 236, 240)}},
+#if WT_NODRUMS && !WT_P37
+    /* WT-2 (rc10): the green terminal. Dim green rules and knob tracks, bright green secondary text, white labels and values,
+     * the knobs' amber arc unchanged. No grey. (Red, 0xF986, only for accents and velocity 127, drawn by the sequencer.) */
+    {"TERMINAL", {RGB(0, 80, 16), RGB(64, 255, 96), RGB(255, 255, 255), RGB(245, 160, 64), RGB(255, 255, 255)}},
+#else
     /* Producer Tools' dark scheme: charcoal body, hairline 3A3A40, muted grey labels, orange and violet accents */
     {"PRODUCER", {RGB(58, 58, 64), RGB(96, 98, 108), RGB(156, 163, 175), RGB(245, 160, 64), RGB(184, 156, 245)}},
+#endif
 };
-#define C_BG RGB(30, 31, 35)         /* Producer Tools' dark body */
+#if WT_NODRUMS && !WT_P37
+#define C_BG C_BLACK                /* WT-2 page ground: RGB565 0x0000; landing and modal fills are explicit */
+#else
+#define C_BG RGB(30, 31, 35)         /* Producer Tools' dark body (WT-1 / SMK-37 unchanged) */
+#endif
 #define C_CELL RGB(40, 41, 47)       /* an empty step / key */
 #define C_VIOLET RGB(150, 112, 230)
 #define C_VTINT RGB(63, 53, 96)      /* a step with a note */

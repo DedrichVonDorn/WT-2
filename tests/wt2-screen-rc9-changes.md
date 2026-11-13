@@ -1,0 +1,180 @@
+# rc9 colour-only screen golden changes
+
+Baseline: rc8 6bbc966. The sole production change is WT-2 C_BG: RGB565 0x18e4 -> 0x0000. Existing anti-aliased text edges blend against the new black background, so their edge pixels also change naturally; no foreground colour changed.
+
+Counterfactual check: rendering the updated sources with only C_BG restored to its rc8 value reproduces all 165 baseline screens byte-for-byte. This proves no layout, text, font or other colour drift.
+
+147 changed; 18 byte-identical; 165 screens checked.
+
+The repository previously had audio goldens but no automated screen-hash goldens. This manifest establishes the WT-2 screen baseline; legacy WT-1 manual images in docs/screens are not rewritten. Audio golden files are unchanged.
+
+## Changed (screen / pixels)
+
+- `018_first_screen.ppm`: 53116
+- `019_page_perform.ppm`: 53103
+- `020_page_osc_a.ppm`: 35581
+- `021_page_a_warp.ppm`: 35573
+- `022_page_a_table.ppm`: 35477
+- `023_page_a_tune.ppm`: 35746
+- `024_page_filter.ppm`: 53102
+- `025_page_f1_setup.ppm`: 55074
+- `026_page_filter_2.ppm`: 53122
+- `027_page_f2_setup.ppm`: 53099
+- `028_page_flt_route.ppm`: 53388
+- `029_page_osc_b.ppm`: 35691
+- `030_page_b_warp.ppm`: 35491
+- `031_page_b_table.ppm`: 35350
+- `032_page_b_tune.ppm`: 35655
+- `033_page_sub.ppm`: 53374
+- `034_page_sub_2.ppm`: 54425
+- `035_page_noise.ppm`: 53245
+- `036_page_noise_2.ppm`: 53145
+- `037_page_amp_env.ppm`: 53069
+- `038_page_amp_env_2.ppm`: 55083
+- `039_page_env_2.ppm`: 53302
+- `040_page_env_3.ppm`: 53295
+- `041_page_env_2_goes_to.ppm`: 54790
+- `042_page_env_3_goes_to.ppm`: 54789
+- `043_page_lfo_1.ppm`: 53092
+- `044_page_lfo_1_goes_to.ppm`: 53892
+- `045_page_lfo_2.ppm`: 53090
+- `046_page_lfo_2_goes_to.ppm`: 53812
+- `047_page_shape_draw.ppm`: 32423
+- `048_page_shape_curve.ppm`: 32476
+- `049_page_mod_1.ppm`: 54260
+- `050_page_mod_2.ppm`: 54162
+- `051_page_mod_3.ppm`: 54099
+- `052_page_mod_4.ppm`: 54112
+- `053_page_mod_5.ppm`: 54096
+- `054_page_mod_6.ppm`: 54093
+- `055_page_mod_7.ppm`: 54115
+- `056_page_mod_8.ppm`: 54087
+- `057_page_steps.ppm`: 31082
+- `058_page_pattern.ppm`: 53034
+- `059_page_generate.ppm`: 53047
+- `060_page_pattern_length.ppm`: 53562
+- `061_page_remove_bars.ppm`: 53496
+- `062_page_pattern_2.ppm`: 53941
+- `063_page_play_setup.ppm`: 53943
+- `064_page_save.ppm`: 53549
+- `065_page_synth_fx.ppm`: 53020
+- `066_page_synth_fx_2.ppm`: 55802
+- `067_page_chorus.ppm`: 53299
+- `068_page_compress.ppm`: 55936
+- `069_page_delay.ppm`: 53202
+- `070_page_delay_2.ppm`: 53209
+- `071_page_tape.ppm`: 55186
+- `072_page_reverb.ppm`: 53131
+- `073_page_reverb_2.ppm`: 53990
+- `074_page_eq.ppm`: 53631
+- `075_page_eq_2.ppm`: 53256
+- `076_page_fx_reset.ppm`: 55937
+- `077_page_arp.ppm`: 53465
+- `078_page_arp_2.ppm`: 54294
+- `079_page_voice.ppm`: 53323
+- `080_page_unison.ppm`: 55962
+- `081_page_scale.ppm`: 54220
+- `082_page_midi.ppm`: 54070
+- `083_page_sync.ppm`: 53458
+- `084_page_performance.ppm`: 54954
+- `085_page_levels.ppm`: 53055
+- `086_page_about.ppm`: 56275
+- `087_sel_list_top.ppm`: 19518
+- `088_sel_list_scrolled.ppm`: 19516
+- `089_header_scale_on.ppm`: 53017
+- `090_header_cpu_save.ppm`: 53054
+- `091_patch_changed.ppm`: 35535
+- `092_effect_bypassed.ppm`: 53215
+- `093_synth_fx2_clip_active.ppm`: 55781
+- `094_synth_fx2_clip_inactive.ppm`: 55781
+- `095_osc_b_off.ppm`: 35505
+- `096_sync_waiting.ppm`: 53576
+- `097_sync_locked.ppm`: 53308
+- `098_shortcuts_sel.ppm`: 19722
+- `099_shortcuts_edit.ppm`: 30358
+- `100_shortcuts_home.ppm`: 19851
+- `101_shortcuts_arp.ppm`: 40570
+- `102_shortcuts_fx.ppm`: 19602
+- `103_shortcuts_env.ppm`: 31666
+- `104_shortcuts_lfo.ppm`: 19878
+- `105_shortcuts_seq.ppm`: 22453
+- `106_shortcuts_glo.ppm`: 19925
+- `107_toast_table_osc_a.ppm`: 34713
+- `108_toast_table_osc_b.ppm`: 34731
+- `109_toast_panic.ppm`: 39526
+- `110_toast_lfo_shape.ppm`: 31075
+- `111_shape_draw_point1.ppm`: 32488
+- `112_shape_curve_point1.ppm`: 32302
+- `113_steps_empty.ppm`: 31054
+- `114_steps_pattern.ppm`: 30978
+- `115_steps_held.ppm`: 30857
+- `116_steps_page2.ppm`: 30975
+- `117_steps_playing.ppm`: 30978
+- `118_steps_rec.ppm`: 31612
+- `119_steps_loop_bar.ppm`: 54841
+- `120_pattern2_cleared.ppm`: 53919
+- `121_generate_rolled.ppm`: 52982
+- `122_length_doubled.ppm`: 39973
+- `123_save_patch.ppm`: 53331
+- `124_save_naming.ppm`: 53324
+- `125_save_armed.ppm`: 47425
+- `126_save_saved.ppm`: 53174
+- `127_save_what_patterns.ppm`: 53600
+- `128_save_what_setup.ppm`: 53430
+- `129_save_what_all.ppm`: 53171
+- `130_save_what_erase.ppm`: 53579
+- `131_save_erased.ppm`: 53602
+- `132_save_failed.ppm`: 53262
+- `133_update_mode_countdown.ppm`: 48615
+- `134_rc6_metronome_off.ppm`: 4534
+- `135_rc6_metronome_on.ppm`: 4534
+- `136_rc6_count_in.ppm`: 4534
+- `137_rc6_transpose_d_sharp.ppm`: 4534
+- `138_rc6_step_entry.ppm`: 30873
+- `139_rc6_step12_editor.ppm`: 4063
+- `140_rc6_step17_editor.ppm`: 4063
+- `141_rc8_filter2_lp24.ppm`: 53058
+- `142_rc8_filter2_vowel.ppm`: 52930
+- `143_rc8_f2_setup.ppm`: 53032
+- `144_rc8_f1_setup.ppm`: 55032
+- `145_rc8_filter_routes.ppm`: 53094
+- `146_rc8_list_SEL.ppm`: 19537
+- `147_rc8_list_EDIT.ppm`: 30519
+- `148_rc8_list_HOME.ppm`: 19745
+- `149_rc8_list_ARP.ppm`: 40531
+- `150_rc8_list_FX.ppm`: 19563
+- `151_rc8_list_ENV.ppm`: 31619
+- `152_rc8_list_LFO.ppm`: 19839
+- `153_rc8_list_SEQ.ppm`: 22337
+- `154_rc8_list_GLO.ppm`: 19655
+- `155_rc8_effects_reset.ppm`: 41825
+- `156_rc8_pattern_popup.ppm`: 28324
+- `157_rc8_save_confirm.ppm`: 47554
+- `158_rc8_metronome_reference.ppm`: 4570
+- `159_rc8_count_in.ppm`: 4570
+- `160_rc8_transpose.ppm`: 4570
+- `161_rc8_fsharp_jump.ppm`: 30974
+- `162_rc8_gsharp_select.ppm`: 30957
+- `163_rc8_step_editor_on.ppm`: 4105
+- `164_rc8_step_editor_off.ppm`: 4105
+
+## Unchanged
+
+- `000_boot_splash.ppm`
+- `001_boot_building_tables.ppm`
+- `002_boot_after_crash.ppm`
+- `003_boot_table_build_failed.ppm`
+- `004_safe_mode.ppm`
+- `005_safe_mode_restarting.ppm`
+- `006_crash.ppm`
+- `007_calibration_press.ppm`
+- `008_calibration_turn.ppm`
+- `009_uboot.ppm`
+- `010_update_1.ppm`
+- `011_update_2.ppm`
+- `012_update_3.ppm`
+- `013_update_4.ppm`
+- `014_update_5.ppm`
+- `015_update_6.ppm`
+- `016_update_7.ppm`
+- `017_landing.ppm`

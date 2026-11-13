@@ -30,6 +30,25 @@ cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefine
 # WT-2 chord headroom, the gain rider, unison shedding, and a host CPU/RAM printout
 cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/chord_test tests/chord_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/chord_test
+# rc8: Filter 2 on the actual integer device code path; includes pre-F2 WT-2 golden hashes.
+cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/filter2_test tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+./build/filter2_test
+cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/filter2_bench tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+./build/filter2_bench --bench
+# rc16: the reverb's HI CUT on the device code path; open = rc15 bit for bit (tests/rv_hicut_golden.txt, rendered by the rc15 core)
+cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/rv_hicut_test tests/rv_hicut_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+./build/rv_hicut_test
+# rc6 metronome: dry stereo click, timing, accent, count-in and external clock hold.
+cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/metronome_test tests/metronome_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/metronome_test
+cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/transpose_test tests/transpose_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/transpose_test
+# rc7: real LCD driver with traced SPI/backlight HAL, plus actual startup variant ordering.
+for NODRUMS in 0 1; do
+  cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -DWT_NODRUMS=$NODRUMS -Ifirmware/src -o build/lcd_boot_test_$NODRUMS tests/lcd_boot_test.c
+  ./build/lcd_boot_test_$NODRUMS
+done
+python3 tests/boot_order_test.py
 # the device's screens and controls on the Mac, under the memory and undefined-behaviour checkers (needs build/gen/felucca_font.h: run ./build-fw.sh once)
 if [ -f build/gen/felucca_font.h ]; then
   mkdir -p build/ui
@@ -44,9 +63,20 @@ if [ -f build/gen/felucca_font.h ]; then
   cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -D'__attribute__(x)=' -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
      -o build/ui_host_w2 tests/ui_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
   ./build/ui_host_w2 build/ui_w2
+  # rc9: exact screen hashes; native PPM only (no 4x renders/contact sheet/editor build).
+  SCREEN_DIR=${WT_TEST_TMPDIR:-build/screen_goldens}
+  mkdir -p "$SCREEN_DIR/raw"
+  cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
+     -o "$SCREEN_DIR/screens_host" tools/screens/screens_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+  "$SCREEN_DIR/screens_host" "$SCREEN_DIR"
+  python3 tests/screen_golden_test.py "$SCREEN_DIR"
 fi
 ./build-host.sh >/dev/null
-if command -v emcc >/dev/null 2>&1; then ./web/build.sh >/dev/null && node web/test_wasm.mjs && ./web/build-wt2.sh >/dev/null && node web/test_wasm2.mjs; fi
+if [ "${WT_FIRMWARE_ONLY:-0}" = 1 ]; then
+  echo "Firmware-only validation: editor/WASM rebuild and WASM suites explicitly skipped (WT_FIRMWARE_ONLY=1)."
+elif command -v emcc >/dev/null 2>&1; then
+  ./web/build.sh >/dev/null && node web/test_wasm.mjs && ./web/build-wt2.sh >/dev/null && node web/test_wasm2.mjs
+fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="
   for N in 256 512; do

@@ -55,6 +55,7 @@ int plat_battery(void)
         return -1;
     return batt_raw >= 591 ? 3 : batt_raw >= 561 ? 2 : batt_raw >= 531 ? 1 : 0;
 }
+int plat_battery_raw(void) { return batt_raw ? (int)batt_raw : -1; }
 
 #if BOARD_SMK37
 /* SMK-37 Pro LEDs (smk_input.h, lcd.c): the button LEDs are on / off (no dim layer: no glow); the 16 RGB pads

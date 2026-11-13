@@ -96,6 +96,26 @@ static void held_add(wt_synth_t *s, int note, int32_t off_in)
     q->held[oldest].note = (uint8_t)note; q->held[oldest].off_in = off_in;
 }
 
+static int held_has(const wt_seq_t *q, int note)
+{
+    int i;
+    for (i = 0; i < 8; i++) if (q->held[i].used && q->held[i].note == note) return 1;
+    return 0;
+}
+
+/* a slide: the notes held "until the next step" end, except the one that slides on */
+static void seq_off_open_but(wt_synth_t *s, int keep)
+{
+    wt_seq_t *q = &s->seq;
+    int i;
+    for (i = 0; i < 8; i++)
+        if (q->held[i].used && q->held[i].off_in < 0 && q->held[i].note != keep) {
+            wt_synth_note_off(s, q->held[i].note);
+            if (wt_seq_log) wt_seq_log(0, q->held[i].note, 0, 0, q->t);
+            q->held[i].used = 0;
+        }
+}
+
 static int held_count(const wt_seq_t *q)
 {
     int i, n = 0;
@@ -112,6 +132,87 @@ static void loop_range(const wt_pat_t *p, int len, int *lo, int *n)
     *lo = ls; *n = ll > len - ls ? len - ls : ll;
 }
 
+int wt_tc_ab(int a, int b)
+{
+    if (b < 2 || b > 8 || a < 1 || a > b) return 0;
+    return TC_AB + (b * (b - 1)) / 2 - 1 + (a - 1);            /* B = 2 starts at 101, B = 3 at 103, ... 8:8 = 135 */
+}
+int wt_tc_nab(int a, int b) { int c = wt_tc_ab(a, b); return c ? c - TC_AB + TC_NAB : 0; }
+
+static int tc_ab_hit(uint16_t loops, int k)                     /* k = 0..34 in A:B order: is this pass A of B */
+{
+    int b = 2;
+    while (k >= b) { k -= b; b++; }
+    return (int)(loops % (uint16_t)b) == k;
+}
+
+void wt_seq_set_ext(wt_synth_t *s, int pat, const wt_patx_t *x) { if (pat >= 0 && pat < WT_NPAT) s->seq.ext[pat] = x; }
+void wt_seq_set_fill(wt_synth_t *s, int on) { s->seq.fill = (uint8_t)(on != 0); }
+
+/* a trig condition (prob 101..143): does the step play this time */
+static int tc_pass(wt_seq_t *q, int c)
+{
+    int r;
+    if (c >= TC_AB && c <= TC_AB_LAST) r = tc_ab_hit(q->loops, c - TC_AB);
+    else if (c >= TC_NAB && c <= TC_NAB_LAST) r = !tc_ab_hit(q->loops, c - TC_NAB);
+    else switch (c) {
+        case TC_FILL: r = q->fill; break;
+        case TC_NFILL: r = !q->fill; break;
+        case TC_PRE: return q->pre;                                 /* PRE / NEI read the last result, they do not set it */
+        case TC_NPRE: return !q->pre;
+        case TC_NEI: return 0;
+        case TC_NNEI: return 1;
+        case TC_FIRST: r = q->loops == 0; break;
+        case TC_NFIRST: r = q->loops != 0; break;
+        case TC_LAST: r = q->next != 255; break;                     /* a pattern is queued: this pass is the last */
+        case TC_NLAST: r = q->next == 255; break;
+        default: return 1;                                          /* unknown: plays (as old firmware does with prob > 100) */
+    }
+    q->pre = (uint8_t)r;
+    return r;
+}
+
+/* the names of the conditions tc_pass() plays, in the same order and decoding (A:B as wt_tc_ab / tc_ab_hit): the device's COND knob shows these */
+const char *wt_tc_name(int c, char *b)
+{
+    static const char *const LOGIC[TC_NAB - TC_FILL] = {"FILL", "!FILL", "PRE", "!PRE", "NEI", "!NEI", "1ST", "!1ST"};
+    int n = 0, k, a, bb = 2;
+    b[0] = 0;
+    if (c >= TC_FILL && c < TC_NAB) { const char *s = LOGIC[c - TC_FILL]; while ((b[n] = s[n]) != 0) n++; return b; }
+    if (c == TC_LAST || c == TC_NLAST) { const char *s = c == TC_LAST ? "LST" : "!LST"; while ((b[n] = s[n]) != 0) n++; return b; }
+    if (c >= TC_AB && c <= TC_AB_LAST) k = c - TC_AB;
+    else if (c >= TC_NAB && c <= TC_NAB_LAST) { k = c - TC_NAB; b[n++] = '!'; }
+    else return b;
+    while (k >= bb) { k -= bb; bb++; }
+    a = k + 1;
+    b[n++] = (char)('0' + a); b[n++] = ':'; b[n++] = (char)('0' + bb); b[n] = 0;
+    return b;
+}
+
+static void locks_restore(wt_synth_t *s)
+{
+    wt_seq_t *q = &s->seq;
+    while (q->nlk) { q->nlk--; wt_synth_set_param(s, q->lk_par[q->nlk], q->lk_base[q->nlk]); }
+}
+
+static void locks_apply(wt_synth_t *s, const wt_patx_t *x, int pos, int played)
+{
+    wt_seq_t *q = &s->seq;
+    int i;
+    for (i = 0; i < x->nlock; i++) {
+        const wt_lock_t *l = &x->lock[i];
+        int k;
+        if ((l->step & 63) != pos || l->param >= P_COUNT) continue;
+        if (!played && !(l->step & WT_LOCK_TRIGLESS)) continue;
+        for (k = 0; k < q->nlk && q->lk_par[k] != l->param; k++) {}
+        if (k == q->nlk) {
+            if (q->nlk >= WT_SEQ_LKSTEP) continue;
+            q->lk_par[k] = l->param; q->lk_base[k] = s->p[l->param]; q->nlk++;
+        }
+        wt_synth_set_param(s, l->param, l->value);
+    }
+}
+
 static int next_is_tie(const wt_pat_t *p, int pos, int lo, int hi)
 {
     int n;
@@ -121,6 +222,21 @@ static int next_is_tie(const wt_pat_t *p, int pos, int lo, int hi)
     return (p->step[n % WT_NSTEP].flags & (SF_ON | SF_TIE)) == (SF_ON | SF_TIE);
 }
 
+static int seq_pitch(const wt_synth_t *s, int raw, int trans, int snap)
+{
+#if WT_NODRUMS
+    /* Quantise the source note first: transpose must remain exact half steps,
+     * even when HOLD SEQ TO SCALE is on. The scale travels with the pattern. */
+    if (snap) raw = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], raw);
+    raw += trans;
+    return raw < 0 ? 0 : raw > 127 ? 127 : raw;
+#else
+    raw += trans;
+    raw = raw < 0 ? 0 : raw > 127 ? 127 : raw;
+    return snap ? wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], raw) : raw;
+#endif
+}
+
 static void fire_step(wt_synth_t *s)
 {
     wt_seq_t *q = &s->seq;
@@ -128,6 +244,8 @@ static void fire_step(wt_synth_t *s)
     const wt_step_t *st;
     int len, lo, nn, hi, wrapped = 0, i, played = 0, nnotes = 0, trans, hold_on;
     int32_t step_samples, gate_samples, dur_samples;
+    const wt_patx_t *x;
+    locks_restore(s);                                               /* the last step's locks end as the next step starts */
     /* 1. the next step */
     p = &q->pat[q->cur % WT_NPAT];
     len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
@@ -142,8 +260,10 @@ static void fire_step(wt_synth_t *s)
         case SD_REV: pos--; if (pos < lo || pos >= hi) { pos = hi - 1; wrapped = 1; } break;
         case SD_PING:
             pos += q->pp;
-            if (pos >= hi) { pos = nn > 1 ? hi - 2 : lo; q->pp = -1; wrapped = 1; }
-            else if (pos < lo) { pos = nn > 1 ? lo + 1 : lo; q->pp = 1; wrapped = 1; }
+            /* one pass = there and back (1 2 3 4 3 2): a new pass starts when the step comes back to the first one */
+            if (pos >= hi) { pos = nn > 1 ? hi - 2 : lo; q->pp = -1; wrapped = nn > 1 ? 2 : 1; }   /* 2: the far end, no new pass */
+            else if (pos < lo) { pos = nn > 1 ? lo + 1 : lo; q->pp = 1; wrapped = nn > 1 ? 0 : 1; }
+            if (nn > 1 && q->pp == -1 && pos == lo) { q->pp = 1; wrapped = 1; pos = lo; }
             break;
         case SD_RAND: pos = lo + (int)(seq_rand(q) % (uint32_t)nn); wrapped = (q->n % (uint32_t)nn) == 0; break;
         default: pos++; if (pos >= hi || pos < lo) { pos = lo; wrapped = 1; }
@@ -155,12 +275,15 @@ static void fire_step(wt_synth_t *s)
         len = p->len < 1 ? 1 : p->len > WT_NSTEP ? WT_NSTEP : p->len;
         loop_range(p, len, &lo, &nn); hi = lo + nn;
         q->pos = (int16_t)(p->dir == SD_REV ? hi - 1 : lo);                    /* the queued pattern starts at the start of its loop */
-    }
+        q->loops = 0;
+    } else if (wrapped == 1) q->loops = (uint16_t)(q->loops + 1);   /* a new pass */
+    x = q->ext[q->cur % WT_NPAT];
     st = &p->step[q->pos % WT_NSTEP];
     q->len_q8 = step_len_q8(s, p, q->n);                           /* how long until the next step fires: this step's length */
     step_samples = (int32_t)(q->len_q8 >> 8);
     gate_samples = step_samples * (st->gate < 5 ? 5 : st->gate > 100 ? 100 : st->gate) / 100;
-    {   int L = ((st->flags >> 4) & 15) + 1, k;                        /* a note's length in steps (flags bits 4..7): the steps in between, then the gate of the last one */
+    {   int L = ((st->flags >> 4) & 15) + 1, k;
+        if (x && x->len[q->pos % WT_NSTEP]) L = x->len[q->pos % WT_NSTEP] > WT_NSTEP ? WT_NSTEP : x->len[q->pos % WT_NSTEP];   /* v2: 1..64 steps */                        /* a note's length in steps (flags bits 4..7): the steps in between, then the gate of the last one */
         int64_t sum = 0;
         dur_samples = gate_samples;
         if (L > 1) {
@@ -172,7 +295,12 @@ static void fire_step(wt_synth_t *s)
     hold_on = (st->flags & SF_SLIDE) || next_is_tie(p, q->pos, lo, hi);          /* held until the next step starts */
     /* 2. what this step does */
     for (i = 0; i < 4; i++) nnotes += st->note[i] != 0;
-    if ((st->flags & SF_ON) && st->prob < 100 && (int)(seq_rand(q) % 100u) >= (int)st->prob) { nnotes = 0; }   /* the dice: a rest */
+    if ((st->flags & SF_ON) && st->prob > 100) { if (!tc_pass(q, st->prob)) nnotes = 0; }   /* v2: a trig condition */
+    else if ((st->flags & SF_ON) && st->prob < 100) {                 /* the dice (a condition for PRE, as on Elektron) */
+        q->pre = (uint8_t)((int)(seq_rand(q) % 100u) < (int)st->prob);
+        if (!q->pre) nnotes = 0;
+    }
+    if (x && x->nlock) locks_apply(s, x, q->pos % WT_NSTEP, (st->flags & SF_ON) && nnotes);   /* v2: the step's locks, before its notes start */
     if ((st->flags & SF_ON) && (st->flags & SF_TIE) && held_count(q)) {
         for (i = 0; i < 8; i++)                                   /* a tie: the notes go on, to the end of this step's gate */
             if (q->held[i].used) q->held[i].off_in = hold_on ? -1 : gate_samples;
@@ -181,14 +309,16 @@ static void fire_step(wt_synth_t *s)
         return;
     }
     if ((st->flags & SF_ON) && nnotes) {
-        int slide = q->slide_from >= 0 && nnotes == 1 && held_count(q) == 1;
+        /* a slide: one note slides from the held one, also while other (poly, long) notes ring on */
+        int slide = q->slide_from >= 0 && nnotes == 1 && held_has(q, q->slide_from);
         int sf = q->slide_from, note0 = st->note[0] + trans;
+        int snap = s->p[P_SCALE] && s->p[P_SCALE_SEQ] && !(x && (x->micro[q->pos % WT_NSTEP] & WT_MICRO_INCID));   /* v2: an incidental keeps its note */
         if (!slide) seq_off_open(s);                              /* a slid / tied note before this one ends here (timed ones run on) */
+        else seq_off_open_but(s, sf);
         for (i = 0; i < 4; i++) {
             int note = st->note[i] ? st->note[i] + trans : 0;
-            if (!note) continue;
-            note = note < 0 ? 0 : note > 127 ? 127 : note;
-            if (s->p[P_SCALE] && s->p[P_SCALE_SEQ]) note = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note);
+            if (!st->note[i]) continue;
+            note = seq_pitch(s, st->note[i], trans, snap);
             if (slide) {
                 wt_synth_slide(s, sf, note, st->vel, (st->flags & SF_ACCENT) != 0);
                 if (wt_seq_log) wt_seq_log(2, note, st->vel, (st->flags & SF_ACCENT) != 0, q->t);
@@ -206,8 +336,7 @@ static void fire_step(wt_synth_t *s)
         q->slide_from = -1;
         if (played && (st->flags & SF_SLIDE) && nnotes == 1) {
             int n0 = st->note[0] + trans;
-            n0 = n0 < 0 ? 0 : n0 > 127 ? 127 : n0;
-            if (s->p[P_SCALE] && s->p[P_SCALE_SEQ]) n0 = wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], n0);
+            n0 = seq_pitch(s, st->note[0], trans, snap);
             q->slide_from = (int16_t)n0;
         }
     } else {                                                        /* a rest: a note held "until the next step" ends now, timed ones run on */
@@ -217,21 +346,87 @@ static void fire_step(wt_synth_t *s)
     q->n++;
 }
 
+/* Metronome shares the sequencer's planned clock increments, independent of step
+ * rate, swing and pattern length. No allocation, floating point or voice stealing. */
+void wt_metro_set(wt_synth_t *s, int field, int value)
+{
+    if (field == 0) { s->metro.on = value != 0; if (!value && !s->metro.counting) s->metro.left = 0; }
+    if (field == 1) s->metro.volume = (uint8_t)(value < 0 ? 0 : value > 100 ? 100 : value);
+    if (field == 2) s->metro.countin = value != 0;
+}
+static void metro_click(wt_synth_t *s, int accent)
+{
+    s->metro.left = 1323;                 /* 30 ms, linear decay */
+    s->metro.phase = 0;
+    s->metro.period = (uint16_t)(accent ? 28 : 40);
+    s->metro.amp = accent ? 7000 : 4500;
+}
+int32_t wt_metro_sample(wt_synth_t *s)
+{
+    int32_t tri, out;
+    if (!s->metro.left) return 0;
+    tri = (int32_t)s->metro.phase * 4 * 1024 / s->metro.period;
+    tri = tri < 2048 ? tri - 1024 : 3072 - tri;
+    out = tri * s->metro.amp / 1024;
+    out = out * s->metro.left / 1323;
+    out = out * s->metro.volume / 100;     /* bounded 32-bit products, no per-sample 64-bit division */
+    if (++s->metro.phase >= s->metro.period) s->metro.phase = 0;
+    s->metro.left--;
+    return out;
+}
+void wt_seq_count_in(wt_synth_t *s)
+{
+    wt_seq_play(s, 0);
+    s->metro.counting = 1; s->metro.first = 1; s->metro.beat = 0; s->metro.acc_q8 = 0;
+}
+static int metro_block(wt_synth_t *s)
+{
+    uint32_t beat, tempo;
+    if (!s->seq.run && !s->metro.counting) return 0;
+    tempo = wt_bpm_x16(s);
+    if (tempo != s->metro.tempo) {
+        s->metro.tempo = tempo;
+        s->metro.beat_q8 = (uint32_t)(((uint64_t)2646000u << 12) / tempo);
+    }
+    beat = s->metro.beat_q8;
+    if (s->p[P_CLK_SRC] && !s->blk_inc[s->cur_blk & 15]) return s->metro.counting;
+    if (s->metro.first) {
+        s->metro.first = 0;
+        if (s->metro.on || s->metro.counting) metro_click(s, 1);
+    } else s->metro.acc_q8 += s->blk_inc[s->cur_blk & 15];
+    if (s->metro.acc_q8 >= beat) {
+        s->metro.acc_q8 -= beat;
+        s->metro.beat++;
+        if (s->metro.counting && s->metro.beat == 4) {
+            /* Keep this boundary as the first playback downbeat, no extra block. */
+            uint32_t rem = s->metro.acc_q8;
+            s->metro.counting = 0;
+            wt_seq_play(s, 1);
+            s->metro.first = 0; s->metro.acc_q8 = rem;
+        }
+        s->metro.beat &= 3;
+        if (s->metro.on || s->metro.counting) metro_click(s, s->metro.beat == 0);
+    }
+    return s->metro.counting;
+}
+
 void wt_seq_play(wt_synth_t *s, int on)
 {
     wt_seq_t *q = &s->seq;
     if (on) {
         if (q->run) return;
         seq_note_off_all(s);
-        q->pos = -1; q->n = 0; q->t = 0; q->slide_from = -1;
+        q->pos = -1; q->n = 0; q->t = 0; q->slide_from = -1; q->loops = 0; q->pre = 0;
         if (s->p[P_LFO1_SYNC]) s->lfo_ph[0] = 0;                    /* a synced LFO starts its cycle with the pattern */
         if (s->p[P_LFO2_SYNC]) s->lfo_ph[1] = 0;
         q->len_q8 = step_len_q8(s, &q->pat[q->cur % WT_NPAT], 0);
         q->acc_q8 = q->len_q8;                                      /* the first step fires in the first block */
         q->run = 1;
+        s->metro.counting = 0; s->metro.first = 1; s->metro.beat = 0; s->metro.acc_q8 = 0;
     } else {
-        q->run = 0;
+        q->run = 0; s->metro.counting = 0; s->metro.left = 0;
         seq_note_off_all(s);
+        locks_restore(s);
         q->pos = -1; q->slide_from = -1;
     }
 }
@@ -247,7 +442,7 @@ void wt_seq_block(wt_synth_t *s)
 {
     wt_seq_t *q = &s->seq;
     int i;
-    if (!q->run) return;
+    if (metro_block(s) || !q->run) return;
     q->t += WT_CTL;
     for (i = 0; i < 8; i++)
         if (q->held[i].used && q->held[i].off_in >= 0) {

@@ -4172,6 +4172,11 @@ static void wui_perf(void)
 #endif
 #ifdef X0X_VERSION
 #define WT_FW_VER X0X_VERSION
+#elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
+#ifndef WT2_VERSION
+#define WT2_VERSION "rc20"
+#endif
+#define WT_FW_VER WT2_VERSION
 #else
 #define WT_FW_VER "dev"
 #endif
@@ -4950,7 +4955,32 @@ static void wui_content(void)
     }
 }
 
-/* the WT-2 landing screen, one 60-row band: black on white (also drawn by the boot code, so there is one screen, not two) */
+#if WT_W2
+/* rc20 (card #1447, Manish's reference picture): the WT-2 landing screen, one 60-row band (also drawn by the boot code, so there
+ * is one screen, not two). Black; WT-2 large in green, two green lines, the address in orange, and the version at the bottom.
+ * The two faces are in wt2_landing.h (tools/gen_wt2_landing.py): the firmware's own Barlow Bold, 60 px and 19 px */
+#include "wt2_landing.h"
+#define LAND_GREEN RGB(0, 255, 29)
+#define LAND_ORANGE RGB(255, 122, 2)
+static void land_line(const char *s, int base, uint16_t c)     /* a centred line with its baseline on row base */
+{
+    const felucca_font_t *f = text_w(&WT2_LAND, s) <= 236 ? &WT2_LAND : &FONT_B;       /* a long release version: the smaller face */
+    cv_text(120 - text_w(f, s) / 2, base - (f == &WT2_LAND ? WT2_LAND_BASE : 12), f, s, c);
+}
+static void landing_band(int band)
+{
+    cv_begin(240, 60, C_BLACK);
+    cv_oy = -band * 60;
+    cv_text(120 - text_w(&WT2_LOGO, "WT-2") / 2, 15, &WT2_LOGO, "WT-2", LAND_GREEN);
+    land_line("Firmware for FM-1", 86, LAND_GREEN);
+    land_line("Manual & Editor At", 126, LAND_GREEN);
+    land_line("thatsoundshot.com/wt-2/", 150, LAND_ORANGE);
+    land_line("version " WT_FW_VER, 208, LAND_GREEN);
+    cv_oy = 0;
+    cv_blit(0, (uint32_t)band * 60u);
+}
+#else
+/* the landing screen, one 60-row band: black on white (also drawn by the boot code, so there is one screen, not two) */
 static void landing_band(int band)
 {
     static const char *const L4 = "thatsoundshot.com/wt-2/";
@@ -4964,6 +4994,7 @@ static void landing_band(int band)
     cv_oy = 0;
     cv_blit(0, (uint32_t)band * 60u);
 }
+#endif
 static void boot_landing(void) { int band; for (band = 0; band < 4; band++) landing_band(band); lcd_sync(); }
 
 static void wui_draw(void)

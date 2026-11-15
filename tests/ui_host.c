@@ -331,14 +331,35 @@ int main(int argc, char **argv)
         wui_input(); CHECK(!wui.splash && wui.page == pg0, "landing did not expire at 3.5 seconds");
         wui.splash = 1; wui.splash_t = 0;
         boot_landing();
-        CHECK(fb[0] == C_WHITE && fb[239 * 240 + 239] == C_WHITE, "boot landing corners are not white");
+        {   /* rc20 (card #1447): black, WT-2 large in green, the address in orange, the version at the bottom; nothing touches the edges */
+            int x, y, green_logo = 0, green_l2 = 0, orange = 0, green_ver = 0, edge = 0, other = 0, logo_x0 = 240, logo_x1 = -1, ver_x0 = 240, ver_x1 = -1;
+            CHECK(fb[0] == C_BLACK && fb[239] == C_BLACK && fb[239 * 240] == C_BLACK && fb[239 * 240 + 239] == C_BLACK, "boot landing corners are not black");
+            for (y = 0; y < 240; y++)
+                for (x = 0; x < 240; x++) {
+                    uint16_t c = fb[y * 240 + x];
+                    if (c == C_BLACK) continue;
+                    if (x < 4 || x >= 236 || y < 4 || y >= 236) edge++;
+                    if (c == LAND_GREEN && y >= 14 && y < 62) { green_logo++; if (x < logo_x0) logo_x0 = x; if (x > logo_x1) logo_x1 = x; }
+                    else if (c == LAND_GREEN && y >= 70 && y < 132) green_l2++;
+                    else if (c == LAND_ORANGE && y >= 132 && y < 158) orange++;
+                    else if (c == LAND_GREEN && y >= 190 && y < 214) { green_ver++; if (x < ver_x0) ver_x0 = x; if (x > ver_x1) ver_x1 = x; }
+                    else if (c == LAND_GREEN || c == LAND_ORANGE) other++;      /* full-strength ink outside the five lines' rows */
+                }
+            CHECK(!edge, "landing: %d lit pixels within 4 px of an edge", edge);
+            CHECK(green_logo > 2000 && logo_x1 - logo_x0 > 115 && logo_x0 + logo_x1 >= 236 && logo_x0 + logo_x1 <= 244, "landing: the WT-2 logo (%d px, x %d..%d)", green_logo, logo_x0, logo_x1);
+            CHECK(green_l2 > 400, "landing: the two green lines (%d px)", green_l2);
+            CHECK(orange > 250, "landing: the address is not orange (%d px)", orange);
+            CHECK(green_ver > 120 && ver_x0 + ver_x1 >= 234 && ver_x0 + ver_x1 <= 246, "landing: the version line (%d px, x %d..%d)", green_ver, ver_x0, ver_x1);
+            CHECK(!other, "landing: %d full-strength pixels outside the five lines", other);
+            CHECK(text_w(&WT2_LAND, "version " WT_FW_VER) <= 236 && text_w(&WT2_LAND, "thatsoundshot.com/wt-2/") <= 236, "landing: a line is wider than the screen");
+        }
         snap("rc7_landing");
         CHECK(wui.splash, "landing dismissed during its first draw");
         press(B_HOME);
     }
 #endif
 #if WT_W2
-    {   /* rc9: every page uses true black, independent of theme; white landing tested above. */
+    {   /* rc9: every page uses true black, independent of theme; the landing screen (black since rc20) is tested above. */
         int saved_page = wui.page;
         CHECK(C_BG == C_BLACK && C_BG == 0x0000, "WT-2 page ground is not RGB565 black");
         cv_begin(240, 60, C_BG);
@@ -500,7 +521,11 @@ int main(int argc, char **argv)
 #ifdef X0X_VERSION
             CHECK(!strcmp(ABOUT_LINE[2], X0X_VERSION), "version %s", ABOUT_LINE[2]);
 #else
+#if WT_W2                                       /* rc20 (card #1447): the build's name (the landing screen shows the same string) */
+            CHECK(!strcmp(ABOUT_LINE[2], WT2_VERSION) && !strcmp(WT2_VERSION, "rc20"), "version %s", ABOUT_LINE[2]);
+#else
             CHECK(!strcmp(ABOUT_LINE[2], "dev"), "version %s", ABOUT_LINE[2]);
+#endif
 #endif
             CHECK(!strcmp(ABOUT_LINE[3], FELUCCA_ID), "identity %s", ABOUT_LINE[3]);
             CHECK(P_COUNT == 206, "still 206 parameters");

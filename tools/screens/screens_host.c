@@ -185,7 +185,7 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
-    shot("System", "landing", "Power on: the landing screen (about 3.5 s after ready, or until any button or key)", "WT-2 / Firmware for FM-1 / Manual & Editor At / thatsoundshot.com/wt-2/, black on white.");
+    shot("System", "landing", "Power on: the landing screen (about 3.5 s after ready, or until any button or key)", "Black: WT-2 large in green / Firmware for FM-1 / Manual & Editor At (green) / thatsoundshot.com/wt-2/ (orange) / version rc20 (green).");
     wui.splash = 0;
     for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
     for (k = 0; k < 30; k++) frame();

@@ -14,6 +14,7 @@
 # rc17 (card #1187): SEL shift only (SEL lists gone), HOME jump list (13 rows, filters first), SEL+ALG envelope jump list, ENV HOLD page (/69); 12 rc17 screens appended (215..226). See tests/wt2-screen-rc17-changes.md.
 # rc18 (cards #1406 #1407 #1408 #1409 #1414): grid dials (PAT LEN / RATE / BPM / METRONOME), held-step dials, STEP EDIT 3 knob pages on OCT, MOD MATRIX + METRONOME pages (/71), PERFORM macro rows, dial source tags, GOES TO slot info, SAVE PATTERN to a slot; 26 rc18 screens appended (229..254). See tests/wt2-screen-rc18-changes.md.
 # rc18 QA round 1: source tag on small dials moved under the arc ends (021, 093, 097, 244 changed); 255..257 appended (REC stopped, ENV2+ on a small dial, locks left out).
+# rc20 (card #1447): 2 changed (017_landing: black, green WT-2 logo, orange address, version line; 088_page_about: version rc20, was dev); 256 identical to rc19. tests/wt2-screen-rc20-changes.md
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 a010f0beaadafe74459f60a83c357dd5ccedfa745c2abbd2182aab6d62c40bf2  002_boot_after_crash.ppm
@@ -31,7 +32,7 @@ dd94d47a01fedf9a8d5853610dff931deaf1e9a469bface528cb6e9209862962  013_update_4.p
 675a0cdc5e1e3518e6bc22e98ec2fd36a5223fbb109cd28097c45681f91a02f9  014_update_5.ppm
 2c7b64d31975f58484261d1cd7530a8451c1077c60ab37658fd1560f84812a32  015_update_6.ppm
 22d9d1d61d26f87ac640ea53749c29c41df77a2a8aae1d606a2b779c95f677cb  016_update_7.ppm
-7e46c3f12db7e523fc8aa6fb84cd7ddc176dea9db9db184bcde1d123f7e6e610  017_landing.ppm
+74300ced8deb41d2d033fb2f4052d8eee50a0dab06323610b154eac0ac4e77dd  017_landing.ppm
 50e799257c2b12feb1e57bb3a627abeb9a9de1ac18b9fef63e51222003a1b6f0  018_first_screen.ppm
 d69aa626c57e33c62d7ae05c6032a7e4a136b6015fc8c2580913ea88b008db21  019_page_perform.ppm
 ffff06eac625e251456a72d0a5542328a0ddb01e5e7217efc913ca7a1972461a  020_page_mod_matrix.ppm
@@ -102,7 +103,7 @@ e4cb3acac3844d32aeebb83e676eafd0063e370f7ab9e8c759dc4867685647d5  084_page_midi.
 b5bc3b71c623d16bcd36f5c35ff0a5f2c18eb7256e32d26346b2ae235cd6803e  085_page_sync.ppm
 96f32040412781767b65df1a0b5fa53ee61b5bc2ac4d416dbbe6169558df9927  086_page_performance.ppm
 90c2436a16e33b68d862ff8a3e18174acf6b1b80f074392c6d91a4b84eb3093e  087_page_levels.ppm
-f571053d21413f411fe89815568f7b35e677add0bede34afada3993c9540ac32  088_page_about.ppm
+08a25d198509c984bf4ceb1fe979b953746ff528074deb2408ed7356f5ac9edf  088_page_about.ppm
 33dbd3be40fd904fc9b3e91b886d888e7d961faf4bd9b5d129163661d2c9c1ec  089_home_list_top.ppm
 1d0827a6d95da9ff4bc66163c2c4e99673f7e6527845ccb8856da81a670894cf  090_home_list_bottom.ppm
 e5935a2869b0efdeeef96a46301920e7b5620692c7a3675b7f42a16f393998b2  091_header_scale_on.ppm

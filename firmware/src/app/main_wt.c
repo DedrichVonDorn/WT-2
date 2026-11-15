@@ -275,7 +275,7 @@ static void fm1_main(void)
     lcd_init();
     palette_set(5);
 #if WT_NODRUMS && !WT_P37
-    boot_landing();                                 /* WT-2: render all four white bands while the display is still hidden */
+    boot_landing();                                 /* WT-2: render all four landing bands while the display is still hidden */
     lcd_boot_present();                             /* finish DMA, enable display, then backlight */
 #else
     draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);

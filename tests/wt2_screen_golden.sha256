@@ -13,6 +13,7 @@
 # rc16: REVERB 2 K4 HI CUT (072, 209, 210 changed; 215, 216 appended). Nothing else changed.
 # rc17 (card #1187): SEL shift only (SEL lists gone), HOME jump list (13 rows, filters first), SEL+ALG envelope jump list, ENV HOLD page (/69); 12 rc17 screens appended (215..226). See tests/wt2-screen-rc17-changes.md.
 # rc18 (cards #1406 #1407 #1408 #1409 #1414): grid dials (PAT LEN / RATE / BPM / METRONOME), held-step dials, STEP EDIT 3 knob pages on OCT, MOD MATRIX + METRONOME pages (/71), PERFORM macro rows, dial source tags, GOES TO slot info, SAVE PATTERN to a slot; 26 rc18 screens appended (229..254). See tests/wt2-screen-rc18-changes.md.
+# rc18 QA round 1: source tag on small dials moved under the arc ends (021, 093, 097, 244 changed); 255..257 appended (REC stopped, ENV2+ on a small dial, locks left out).
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 a010f0beaadafe74459f60a83c357dd5ccedfa745c2abbd2182aab6d62c40bf2  002_boot_after_crash.ppm
@@ -34,7 +35,7 @@ dd94d47a01fedf9a8d5853610dff931deaf1e9a469bface528cb6e9209862962  013_update_4.p
 50e799257c2b12feb1e57bb3a627abeb9a9de1ac18b9fef63e51222003a1b6f0  018_first_screen.ppm
 d69aa626c57e33c62d7ae05c6032a7e4a136b6015fc8c2580913ea88b008db21  019_page_perform.ppm
 ffff06eac625e251456a72d0a5542328a0ddb01e5e7217efc913ca7a1972461a  020_page_mod_matrix.ppm
-951c2eb1591aa598d3aed3f5317d731815057e3c19de90acb474663a77d5dd8d  021_page_osc_a.ppm
+bf078f24577d04bdb83485909569c2152d1c55cd68b4fc103cd47539e38cca14  021_page_osc_a.ppm
 55ce0d160a55db067e4df9006f5bfe4ffab7e67c3e35c77096a35293433b53e7  022_page_a_warp.ppm
 221671f82d5f0273db0527b8b368552896c8cedd05c997934ad112e68b638b72  023_page_a_table.ppm
 175d1846420e0e9bf5ee657efb83ea1cdd08b82a074dbf5c763244602a4eaa48  024_page_a_tune.ppm
@@ -106,11 +107,11 @@ f571053d21413f411fe89815568f7b35e677add0bede34afada3993c9540ac32  088_page_about
 1d0827a6d95da9ff4bc66163c2c4e99673f7e6527845ccb8856da81a670894cf  090_home_list_bottom.ppm
 e5935a2869b0efdeeef96a46301920e7b5620692c7a3675b7f42a16f393998b2  091_header_scale_on.ppm
 ba9fa3d5bece3f5654dd1bbec82c8cd35cad521788c29b856281caa30e80a1e5  092_header_cpu_save.ppm
-a75f473c5d8f62f72259df2918f9ff13c535fb76730be3c94e65d3b00b27b5b8  093_patch_changed.ppm
+272822354fac24fdf7f7f58d16a8d9c81875a139bdb499f31736afc25fb102f5  093_patch_changed.ppm
 c6a63e94090365073e47759b881c1c1dac9296309a09c0830e8ac77bd45b4927  094_effect_bypassed.ppm
 eb8b348652ffca51ba91c80a77872bc3cde3127a803d3b310fa0528754a73bd2  095_synth_fx2_clip_active.ppm
 eb8b348652ffca51ba91c80a77872bc3cde3127a803d3b310fa0528754a73bd2  096_synth_fx2_clip_inactive.ppm
-9f298a597ab09c45e35aeb5a506d9bb5504c1fd1fa3bcccf285127399e8ce581  097_osc_b_off.ppm
+d85b3432fc09b42c1b6e2a2661a39790e89298b544dad450751ed9c0fb303a00  097_osc_b_off.ppm
 6e88b7ad3772bb869d45989d7ccfbc123bd003877d8e470c629d47d420000e30  098_sync_waiting.ppm
 a56ee8314572d7daafb6c1bb9d1bc9c58f0dfeed9635003099b82f6fce61789d  099_sync_locked.ppm
 7392a77295bef8e5d149e2797108af89fd4c8c2d2adebaff02b74bf774a7da86  100_shortcuts_edit.ppm
@@ -257,7 +258,7 @@ ed7b237a03c21e1989eec477e0a7214549f94af9b9a979a16c34139aad26c243  238_rc18_seq_l
 3e64311c44903de9212d99c085d1af35dd644bf11a011e3eb3f81dcff626e65b  241_rc18_glo_list.ppm
 57ed14e8ec832bad547e61211208c8f045bf12b30891e9e85926a2fc6e0f01c4  242_rc18_dial_source_filter.ppm
 7ca925cfae76b3c1b76c252775b9c0fa36b32a761ee383c3190bfd6fcc885a44  243_rc18_dial_source_delay.ppm
-33d80599bb63128d5fc1f4a70bf5cfdb5591f1ff878a4687f1d8a51644e7aa3d  244_rc18_dial_source_osc_a.ppm
+ac7144e87c6e1f0fc3e49c087fb6daed60f18941169ca9e18bf5be5c8e326e3c  244_rc18_dial_source_osc_a.ppm
 bd1c3898c73b763cff99f6bcf819e5d1cc2002b5f9ada4ead29a46072dd14fa5  245_rc18_goes_to_full_page.ppm
 059330e4599b2aac357214ff15c1508dcc660834c62e736b9ab7bd19fd7ca92a  246_rc18_goes_to_full_toast.ppm
 d8c43d48ca0ec9414700aee68d6759aac242b0bc4c47f11ece3e292ab50ecdef  247_rc18_goes_to_slot.ppm
@@ -268,3 +269,6 @@ d6b593a33a30b4d254aa9ad296590ffa0aead1d27a9a439692f3d82a2359c8bd  250_rc18_save_
 0c1021b6068e8ec9375b813e6ce96eaf8bdaab881d4410ac5d816b49145932fa  252_rc18_save_all_patterns_confirm.ppm
 eb4e91d2c86685c5d69f8c8b39d63aa0ce74a073882dff1171212be58f2a0711  253_rc18_save_patch_confirm.ppm
 e6bd70b50420adf20e6f1b2d018c182ebec1fed421c002b6cc845cd64e892b5f  254_rc18_save_all_confirm.ppm
+b855aa9b7faf2ea5c214c08043cd636bc7131dff1315b829a5936c98e41b2a4f  255_rc18_grid_rec_stopped.ppm
+d33a7a9aa914f2c42ee5536f369029c9ecf65a6eb56088b488277014b9d74955  256_rc18_dial_source_small_plus.ppm
+1643ef43641953cb246b4d9b75c24719f479f1f119940ac71e1a6a70547a6439  257_rc18_save_locks_left_out.ppm

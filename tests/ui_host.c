@@ -1739,6 +1739,96 @@ int main(int argc, char **argv)
             for (i = 0; i < WT_NPAT; i++) { lk_clear_pat(i); pn_set(i, "", 0); }
             pat_saved = 0; user_scan();
         }
+        {   /* ---- rc18 QA round 1 (WT-2 QA, Nov 15): #1409 stale slot / partial saves / cancel, #1408 the + on small dials, #1414 REC stopped, #1438 stuck hold ---- */
+            int sv = page_named("SAVE"), sp2 = page_named("STEPS"), k2, p2;
+            wui_load_patch(0); wt_seq_play(&synth, 0); drain(); wui.rec = 0; wui.toast_t = 0;
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); synth.seq.pat[i].step[0].note[0] = (uint8_t)(40 + i); synth.seq.pat[i].step[0].flags = SF_ON; }
+            pat_saved = 0; synth.seq.cur = 0; synth.seq.next = 255;
+            /* #1409 (1): the slot follows the pattern being edited every time the SAVE page is opened */
+            wui.page = (int8_t)sp2; frame(); wui.what = W_PAT; wui.pslot = 0;
+            press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.page == sv && wui.pslot == 0, "QA1: SAVE opens on P01 (%d)", wui.pslot);
+            pn_set(0, "ONE", 3); press(B_SAVE); press(B_SAVE); CHECK(wui.msg == 1, "QA1: P01 saved");
+            wui.page = (int8_t)sp2; frame(); synth.seq.cur = 1; frame();
+            ui_toast("PATTERN", "2");
+            press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.page == sv && wui.what == W_PAT && wui.pslot == 1 && ui_p[VP_SLOT] == 2 && !strncmp(wui.qname, "        ", 8), "QA1: coming back to SAVE while editing P02, the slot is P02, not the last one (slot %d, name '%s')", wui.pslot, wui.qname);
+            ui_toast("PATTERN", "2"); press(B_SAVE);
+            CHECK(wui.armed && !wui.toast_t, "QA1: arming the confirm clears a toast over it");
+            /* #1409 (3): any knob cancels the confirm, K3 and a knob at its end stop included, and changes nothing */
+            { int np = wui.npos; turn(EN_K3, 1); CHECK(!wui.armed && wui.npos == np, "QA1: K3 cancels the confirm and does not move the place (%d)", wui.npos); }
+            press(B_SAVE); turn(EN_K1, -1); CHECK(!wui.armed && wui.pslot == 1, "QA1: K1 cancels and leaves the slot");
+            wui.what = W_PATCH; wui.slot = 0; for (i = 0; i < 20; i++) frame();
+            press(B_SAVE); CHECK(wui.armed, "QA1: PATCH armed"); turn(EN_K1, -1); CHECK(!wui.armed && wui.slot == 0, "QA1: K1 at its end stop (U1, turned left) cancels");
+            press(B_SAVE); turn(EN_K2, -1); CHECK(!wui.armed && wui.what == W_PATCH, "QA1: K2 at its end stop (PATCH, turned left) cancels");
+            press(B_SAVE); turn(EN_K4, 1); CHECK(!wui.armed, "QA1: K4 cancels");
+            /* #1409 (2a): copying into a group whose lock space is nearly full says how many locks were left out */
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 30); k2++) { lk_write(p2, k2, k2 & 63, cut, 100 + k2); } 
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 30);
+            for (k2 = 0; k2 < 20; k2++) lk_set(7, k2, cut, 200 + k2);
+            CHECK(lk_group_n(0) == 158 && ui_px[7].nlock == 20, "QA1: 158 locks in P01-P06, 20 on P08");
+            synth.seq.cur = 7; wui.page = (int8_t)sp2; frame(); wui.what = W_PAT; press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            turn(EN_K1, -1); turn(EN_K1, -1); turn(EN_K1, -1); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 4, "QA1: slot P05 (%d)", wui.pslot);
+            wui.toast_t = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && ui_px[4].nlock == 4 && wui.toast_t && !strcmp(wui.toast, "LOCK SPACE IS FULL") && !strcmp(wui.toast2, "16 LOCKS LEFT OUT"), "QA1: a copy that cannot take every lock says so (%d kept, '%s' / '%s')", ui_px[4].nlock, wui.toast, wui.toast2);
+            snap("rc18_save_locks_left_out"); wui.toast_t = 0;
+            /* #1409 (2b): the flash's other slots are fuller than RAM's: the trim is reported */
+            for (i = 0; i < WT_NPAT; i++) lk_clear_pat(i);
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 34); k2++) lk_write(p2, k2, k2 & 63, cut, 100 + k2);
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 34);
+            CHECK(!pat_save_group(0) && lk_group_n(0) == 162, "QA1: 162 locks of P01-P03 in the flash");
+            lk_clear_pat(0); lk_clear_pat(1);
+            for (k2 = 0; k2 < 60; k2++) lk_set(3, k2, cut, 300 + k2);
+            synth.seq.cur = 3; wui.page = (int8_t)sp2; frame(); press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 3 && ui_px[3].nlock == 60, "QA1: P04 with 60 locks, saved in place");
+            wui.toast_t = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && wui.toast_t && !strcmp(wui.toast2, "47 LOCKS LEFT OUT"), "QA1: locks trimmed against the flash's other slots are reported ('%s')", wui.toast2);
+            for (i = 0; i < WT_NPAT; i++) lk_clear_pat(i);
+            pat_load(); CHECK(ui_px[3].nlock == 13 && ui_px[0].nlock == 64, "QA1: and the flash has what was said (%d, %d)", ui_px[3].nlock, ui_px[0].nlock);
+            wui.toast_t = 0;
+            /* #1409 (2c): a group with no room left for names: the name is not kept, and the page says so */
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { lk_clear_pat(i); pn_set(i, "", 0); }
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 47); k2++) lk_write(p2, k2, k2 & 63, cut, 100 + k2);
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 47);
+            CHECK(!pat_save_group(0) && fs_len[OBJ_PAT0] == (int)(LK_OFF + 4 + 6 + 4 * 175), "QA1: an rc17-size group, 175 locks (%d bytes)", fs_len[OBJ_PAT0]);
+            synth.seq.cur = 0; wui.page = (int8_t)sp2; frame(); press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            wui.qname[0] = 'Z'; wui.toast_t = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && wui.toast_t && !strcmp(wui.toast2, "NAME NOT KEPT"), "QA1: a name with no room is reported ('%s' / '%s')", wui.toast, wui.toast2);
+            pn_set(0, "", 0); pat_load(); CHECK(!pat_name[0][0] && ui_px[0].nlock == 64 && ui_px[2].nlock == 47, "QA1: the locks are all there, the name is not");
+            wui.toast_t = 0; wui.msg = 0;
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); }
+            pat_saved = 0; synth.seq.cur = 0; wui.what = W_PATCH; user_scan();
+            /* #1408: on a small dial the whole source tag shows, + included (ENV2 and MAC4 both on OSC A's WT POS) */
+            {   int x, y, plus = 0, one = 0, pg = page_named("OSC A"), wp = wt_param_find("A_WTPOS");
+                wui_load_patch(6); wui.page = (int8_t)pg; wui.dirty = 1; frame();
+                for (y = 198; y < 213; y++) for (x = 8; x < 52; x++) one += fb[y * 240 + x] == C_KRANGE;
+                ui_p[P_MX(7, 1)] = dest_of[wp]; wq_put(WC_PARAM, (uint8_t)P_MX(7, 1), dest_of[wp]); drain(); wui.dirty = 1; frame();
+                for (y = 198; y < 213; y++) for (x = 8; x < 52; x++) plus += fb[y * 240 + x] == C_KRANGE;
+                CHECK(pid[pg][0] == wp && one > 20 && plus >= one + 5, "QA1: the + of ENV2+ shows on a small dial (%d green pixels in the tag, %d with one source)", plus, one);
+                snap("rc18_dial_source_small_plus");
+                wui_load_patch(0);
+            }
+            /* #1414: REC on with the sequencer stopped is not LIVE (the keys write step by step); #1438: a hold ends when the page changes */
+            wui.page = (int8_t)sp2; wui.smode = SM_GRID; frame(); cur_pat()->len = 16;
+            wui.play_t = 0; press(B_PLAY); press(B_REC); CHECK(wui.rec && synth.seq.run, "QA1: recording live");
+            wui.play_t = 0; press(B_PLAY); drain(); frame();
+            CHECK(wui.rec && !synth.seq.run, "QA1: stopped with REC still on");
+            snap("rc18_grid_rec_stopped");
+            press(B_REC); wui.rec = 0; wui.play_t = 0;
+            cur_pat()->step[2].note[0] = 50; cur_pat()->step[2].flags = SF_ON;
+            sim_keys = 1u << slot_key[2]; frame(); CHECK(wui.held == 2, "QA1: step 3 held");
+            press(B_GLO); sim_keys = 0; frame();
+            CHECK(wui.held < 0 && !on_steps_page(), "QA1: a page button with a step held ends the hold (%d)", wui.held);
+            press(B_SEQ); frame();
+            { int l0 = cur_pat()->len; turn(EN_K1, -1); CHECK(on_steps_page() && cur_pat()->len == l0 - 1 && cur_pat()->step[2].note[0] == 50, "QA1: back on STEPS, K1 is PAT LEN again (%d)", cur_pat()->len); turn(EN_K1, 1); }
+            sim_keys = 1u << slot_key[4]; frame(); frame(); sim_keys = 0; frame();
+            CHECK(cur_pat()->step[2].note[0] == 50 && (cur_pat()->step[4].flags & SF_ON), "QA1: and a tap on another step toggles that step");
+            wt_seq_clear(cur_pat());
+        }
         sim_buttons = 0; sim_keys = 0; wui.toast_t = 0; frame();
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);

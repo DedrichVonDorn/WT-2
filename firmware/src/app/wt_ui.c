@@ -371,6 +371,7 @@ static struct {
     uint32_t held_t;                            /* rc18 (card #1406): when the held grid step went down: a short tap switches it, a long press only edits it */
     uint8_t mx_row;                             /* rc18 (card #1408): the MOD MATRIX page's cursor (slot 0..7) */
     uint8_t pslot; char qname[9];               /* rc18 (card #1409): SAVE page, WHAT = PATTERN: the pattern slot (0..15) and the name being typed (8 places, space padded) */
+    uint8_t save_open;                          /* the SAVE page is showing (so coming to it is seen: the slot starts on the pattern being edited each time) */
 #endif
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -1014,6 +1015,7 @@ static void lk_take(int first, int n, const uint8_t *q, uint32_t len)  /* the lo
  * exact). pat_saved has a bit for every slot whose stored pattern has notes: the confirm pop-up says REPLACES for those. */
 static char pat_name[WT_NPAT][PN_LEN + 1];
 static uint16_t pat_saved;
+static int pat_lost_locks, pat_lost_name;       /* what the last pattern save could not keep (QA, card #1409): locks left out, a name with no room */
 static uint8_t pq_tmp[4 + 6 + 4 * LK_GRP_LOAD + PN_BYTES];      /* the new trailers of one object, built aside */
 static int pat_has_notes(const wt_pat_t *q) { int i; for (i = 0; i < WT_NSTEP; i++) if (q->step[i].note[0] || (q->step[i].flags & SF_TIE)) return 1; return 0; }
 static int grp_n(int g) { return 16 - g * 6 < 6 ? 16 - g * 6 : 6; }
@@ -1059,6 +1061,7 @@ static int pat_save_group(int g)                /* one store object, whole, from
     bcopy_(sbuf + sizeof *h, &synth.seq.pat[first], (uint32_t)n * sizeof(wt_pat_t));
     len += lk_put(first, n, sbuf + len);        /* rc12: the locks after the patterns, only if they have any */
     if (len + 4u + (uint32_t)n * PN_LEN <= PLAT_STORE_MAX) len += pn_put(first, n, sbuf + len);      /* rc18: then the names, when they fit */
+    else for (k = 0; k < n; k++) if (pat_name[first + k][0]) pat_lost_name = 1;
     rc = plat_store_save(QOBJ[g], sbuf, len);
     if (!rc) for (k = 0; k < n; k++) pat_saved_put(first + k, pat_has_notes(&synth.seq.pat[first + k]));
     return rc;
@@ -1071,7 +1074,7 @@ static void pat_copy(int src, int dst)          /* RAM: pattern src into slot ds
     lk_count_put(dst, 0);
     synth.seq.pat[dst] = synth.seq.pat[src];
     room = LK_GRP - lk_group_n(dst);
-    if (n > room) n = room < 0 ? 0 : room;
+    if (n > room) { pat_lost_locks += n - (room < 0 ? 0 : room); n = room < 0 ? 0 : room; }
     for (i = 0; i < n; i++) ui_lk[dst][i] = ui_lk[src][i];
     lk_count_put(dst, n);
 }
@@ -1088,7 +1091,11 @@ static int pat_save_one(int dst)                /* the flash's slot dst = RAM pa
     if (ll) { oc = sbuf + base + 4; orc = oc + n; }
     if (pn_is(sbuf + base + ll, rest - ll, n)) on = sbuf + base + ll + 4;
     for (j = 0; j < n; j++) if (j != k && oc) others += oc[j];
-    if (others + nk > LK_GRP_LOAD) nk = LK_GRP_LOAD - others;        /* (cannot happen through the UI: lk_set and pat_copy keep under LK_GRP) */
+    if (others + nk > LK_GRP_LOAD) {            /* the flash's other slots hold more locks than RAM's do now (locks cleared there and not saved): what fits goes in, and the SAVE page says how many did not */
+        int fit = LK_GRP_LOAD - others;
+        if (fit < 0) fit = 0;
+        pat_lost_locks += nk - fit; nk = fit;
+    }
     if (others + nk) {
         *t++ = 'L'; *t++ = 'K'; *t++ = 'S'; *t++ = '1';
         for (j = 0; j < n; j++) *t++ = (uint8_t)(j == k ? nk : oc ? oc[j] : 0);
@@ -1102,6 +1109,7 @@ static int pat_save_one(int dst)                /* the flash's slot dst = RAM pa
     }
     any = pat_name[dst][0];
     for (j = 0; j < n && on; j++) if (j != k) any |= on[j * PN_LEN];
+    if (any && base + lklen + 4u + (uint32_t)n * PN_LEN > PLAT_STORE_MAX) pat_lost_name = 1;
     if (any && base + lklen + 4u + (uint32_t)n * PN_LEN <= PLAT_STORE_MAX) {
         *t++ = 'P'; *t++ = 'N'; *t++ = 'M'; *t++ = '1';
         for (j = 0; j < n; j++) for (i = 0; i < PN_LEN; i++) *t++ = (uint8_t)(j == k ? pat_name[dst][i] : on ? on[j * PN_LEN + i] : 0);
@@ -1474,12 +1482,19 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
 static void wui_save_press(void)                /* the SAVE page's button: the first press arms, the second does it */
 {
     int rc = 0;
-    if (!wui.armed) { wui.armed = 1; wui.armed_t = fm1_ms; wui.msg = 0; wui.dirty = 1; return; }
+    if (!wui.armed) {
+        wui.armed = 1; wui.armed_t = fm1_ms; wui.msg = 0; wui.dirty = 1;
+#if WT_W2
+        wui.toast_t = 0;                        /* rc18 (QA, card #1409): nothing over the confirm's lines (a PATTERN n toast hid what it replaces) */
+#endif
+        return;
+    }
     wui.armed = 0;
     wq_put(WC_ALLOFF, 0, 0);
     if (wui.what == W_ERASE) { rc = user_write(wui.slot, 0, 0); wui.msg = (uint8_t)(rc ? 3 : 2); }
     else {
 #if WT_W2
+        pat_lost_locks = 0; pat_lost_name = 0;
         if (wui.what == W_PAT) {                /* rc18 (card #1409): the pattern being edited into the chosen slot, named, and only that slot to the flash */
             int src = synth.seq.cur % WT_NPAT, dst = wui.pslot % WT_NPAT;
             pat_copy(src, dst);
@@ -1499,6 +1514,10 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
         if (wui.what == W_PATS || wui.what == W_ALL) rc |= pat_save();
         if (wui.what == W_SETUP || wui.what == W_ALL) rc |= drums_save();
         wui.msg = (uint8_t)(rc ? 3 : 1);
+#if WT_W2   /* rc18 (QA, card #1409): a save that could not keep everything says what it left out, instead of only SAVED */
+        if (!rc && pat_lost_locks) { char lb[24]; fmt_int(lb, pat_lost_locks); str_cpy(lb + str_len(lb), " LOCKS LEFT OUT", 16); ui_toast("LOCK SPACE IS FULL", lb); }
+        else if (!rc && pat_lost_name) ui_toast("LOCKS FILL THE SPACE", "NAME NOT KEPT");
+#endif
     }
     wui.msg_t = fm1_ms; wui.dirty = 1;
 }
@@ -1860,6 +1879,11 @@ static void wui_knob(int k, int32_t d)
         wui.dirty = 1; return;
     }
     if (wui.popup == 1) { metro_knob(k, d); return; }
+    if (wui.armed && PAGES[wui.page].btn == B_SAVE) {   /* rc18 (QA, card #1409): the confirm's NO is K1-K4, whichever knob, wherever it stands (K3, or a knob at its end stop, did not cancel); that turn only cancels */
+        wui.armed = 0; wui.dirty = 1;
+        if (wui.sel_down) wui.sel_used = 1;
+        return;
+    }
     if (on_steps_page() && wui.smode) { seq_knob(k, d); return; }      /* STEP EDIT, ENTRY, ACCENT own the knobs */
     if (on_steps_page() && k == 3) { if (wui.seq_arm) wui.seq_used = 1; metro_knob(0, d); return; }    /* rc18 (card #1414): the grid's K4 is the metronome, right for ON, left for OFF */
     if (PAGES[wui.page].kind == K_METRO) { if (wui.sel_down) wui.sel_used = 1; metro_knob(k, d); return; }
@@ -3293,6 +3317,11 @@ static void wui_input(void)
 #endif
 #if WT_W2
     if (wui.smode && !on_steps_page()) { wui.smode = SM_GRID; wui.ch_step = -1; }      /* any other page leaves the sequencer's modes */
+    if (wui.held >= 0 && !on_steps_page()) { wui.held = -1; wui.dirty = 1; }           /* rc18 (card #1438): and ends a step's hold (a page button pressed with its key down left it "held") */
+    {   int sv = PAGES[wui.page].btn == B_SAVE;    /* rc18 (QA, card #1409): coming to the SAVE page with WHAT = PATTERN, the slot is the pattern being edited now (it kept the last one) */
+        if (sv && !wui.save_open && wui.what == W_PAT) { wui.pslot = (uint8_t)(synth.seq.cur % WT_NPAT); qname_load(); if (wui.npos >= PN_LEN) wui.npos = 0; wui.armed = 0; wui.dirty = 1; }
+        wui.save_open = (uint8_t)sv;
+    }
 ui_leds:
 #endif
     wui_vsync();
@@ -3452,8 +3481,10 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
         if (n) {
             str_cpy(tg, wt_src_names[first % S_COUNT], 8); k = (int)str_len(tg);
             if (n > 1) { tg[k++] = '+'; tg[k] = 0; }
-            while (k > 2 && text_w(&FONT_XS, tg) > (r > 25 ? 44 : 30)) tg[--k] = 0;     /* a small dial: what fits between the arc's ends */
-            cv_text(cx - text_w(&FONT_XS, tg) / 2, cy + 10, &FONT_XS, tg, C_KRANGE);
+            /* a big dial: inside the arc, under the value. A small one (r 21, the oscillator pages): below the arc's ends and above the
+             * label, where the whole name and its + fit (QA: 30 px between the ends cut the + off LFO1+, ENV2+, MAC4+ ...) */
+            while (k > 2 && text_w(&FONT_XS, tg) > (r > 25 ? 44 : 56)) tg[--k] = 0;
+            cv_text(cx - text_w(&FONT_XS, tg) / 2, cy + (r > 25 ? 10 : 14), &FONT_XS, tg, C_KRANGE);
         }
     }
 #endif
@@ -3690,6 +3721,7 @@ static const hint_t HG1[] = {{H_KEYS, 0, 0, "TAP ON/OFF  HOLD EDIT"}};
 static const hint_t HG2[] = {{H_KNOB, "SELECT", 0, "STEP EDIT"}, {H_BTN, "REC", 0, "ENTRY"}};
 static const hint_t HR1[] = {{H_KEYS, 0, 0, "WRITE THE NEAREST STEP"}};                             /* GRID, recording live (rc18, card #1414) */
 static const hint_t HR2[] = {{H_KNOB, "K4", 0, "METRONOME"}, {H_BTN, "REC", 0, "DONE"}};
+static const hint_t HR0[] = {{H_KEYS, 0, 0, "WRITE STEP BY STEP"}};                                 /* GRID, REC on with the sequencer stopped */
 static const hint_t HH1[] = {{H_BTN, "ENV", 0, "ACCENT"}, {H_BTN, "LFO", 0, "SLIDE"}};              /* GRID with a step held */
 static const hint_t HH2[] = {{H_BTN, "SAVE", 0, "CLEAR"}, {H_BTN, "OCT -/+", 0, "OCTAVE"}};
 static const hint_t HE1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KEYS, 0, 0, "NOTE"}};
@@ -3775,7 +3807,7 @@ static void wui_seq(void)
     seq_rtext(232, 2, &FONT_S, b, C_WHITE);
     if (m == SM_GRID) {                                                 /* rc18: "PG 1/4", after REC LIVE or LOOP BAR 2 when that is so (the knobs' row is the four dials now) */
         b[0] = 0;
-        if (wui.rec) str_cpy(b, "REC LIVE  ", 12);
+        if (wui.rec) str_cpy(b, synth.seq.run ? "REC LIVE  " : "REC  ", 12);    /* (stopped, the keys write step by step) */
         else if (q->rsv[1]) { str_cpy(b, "LOOP BAR ", 12); fmt_int(b + 9, wt_pat_loop_bar(q)); n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n] = 0; }
         n = (int)str_len(b); b[n++] = 'P'; b[n++] = 'G'; b[n++] = ' '; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1);
     }
@@ -3805,7 +3837,8 @@ static void wui_seq(void)
             seq_dial(92, "RATE", E_RATE[q->rate & 3], (q->rate & 3) * 1000 / 3);
             fmt_int(b, ui_p[P_BPM]); seq_dial(148, "BPM", b, (ui_p[P_BPM] - pmin(P_BPM)) * 1000 / (pmax(P_BPM) - pmin(P_BPM)));
             seq_dial(204, "METRONOME", wui.metro_on ? "ON" : "OFF", wui.metro_on ? 1000 : 0);
-            if (wui.rec) hint_rows(HR1, NH(HR1), HR2, NH(HR2), 8);     /* recording live: what the keys write, and where the metronome is */
+            if (wui.rec && synth.seq.run) hint_rows(HR1, NH(HR1), HR2, NH(HR2), 8);     /* recording live: what the keys write, and where the metronome is */
+            else if (wui.rec) hint_rows(HR0, NH(HR0), HR2, NH(HR2), 8);
             else hint_rows(HG1, NH(HG1), HG2, NH(HG2), 8);
         }
     } else if (m == SM_EDIT) {

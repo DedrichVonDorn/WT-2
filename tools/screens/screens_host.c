@@ -684,6 +684,27 @@ int main(int argc, char **argv)
         wui.armed = 0; wui.what = W_ALL; frame(); press(B_SAVE);
         shot("rc18", "rc18_save_all_confirm", "SAVE: K2 = ALL, press SAVE once", "SAVE ALL? PATCH + ALL PATTERNS + SETUP.");
         wui.armed = 0; wui.what = W_PATCH; wui.msg = 0;
+        /* QA round 1 (appended): REC on while stopped, the + on a small dial, a save that leaves locks out */
+        clear_ui_state(); seq_demo(); cur_pat()->len = 16;
+        wui.play_t = 0; press(B_PLAY); press(B_REC); wui.play_t = 0; press(B_PLAY); drain(); frame();
+        shot("rc18", "rc18_grid_rec_stopped", "STEPS: PLAY, REC, PLAY (stopped with REC still on)", "REC (not REC LIVE) in the header; hint KEYS WRITE STEP BY STEP: stopped, the keys write one step after another.");
+        press(B_REC); wui.rec = 0; wui.play_t = 0; clear_ui_state();
+        wui_load_patch(kp); drain();
+        { int wp = wt_param_find("A_WTPOS"); ui_p[P_MX(7, 1)] = dest_of[wp]; wq_put(WC_PARAM, (uint8_t)P_MX(7, 1), dest_of[wp]); drain(); }
+        wui.page = (int8_t)page_named("OSC A");
+        shot("rc18", "rc18_dial_source_small_plus", "OSC A (d-quantum, slot 8's DEST turned to A_WTPOS)", "Two sources on WT POS: ENV2+ in full, under the small dial's arc and above its label.");
+        wui_load_patch(0); drain(); clear_ui_state(); seq_demo(); cur_pat()->len = 16;
+        {   int p2, k2;
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 30); k2++) lk_write(p2, k2, k2 & 63, P_F_CUTOFF, 100 + k2);
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 30);
+            for (k2 = 0; k2 < 20; k2++) lk_set(7, k2, P_F_CUTOFF, 200 + k2);
+            synth.seq.pat[7] = synth.seq.pat[0]; synth.seq.cur = 7;
+            wui.page = (int8_t)page_named("STEPS"); frame(); wui.what = W_PAT; press(B_SAVE); for (k = 0; k < 20; k++) frame();
+            turn(EN_K1, -1); turn(EN_K1, -1); turn(EN_K1, -1); for (k = 0; k < 20; k++) frame();
+            press(B_SAVE); press(B_SAVE);
+            shot("rc18", "rc18_save_locks_left_out", "SAVE: PATTERN P08 (20 locks) into P05 when P01-P06 already hold 158 locks", "LOCK SPACE IS FULL / 16 LOCKS LEFT OUT over PATTERN SAVED: the copy took the 4 locks that fit.");
+            wui.toast_t = 0; synth.seq.cur = 0;
+        }
         for (k = 0; k < OBJ_NOBJ; k++) fs_len[k] = -1;
         for (k = 0; k < WT_NPAT; k++) { lk_clear_pat(k); pn_set(k, "", 0); }
         pat_saved = 0; user_scan(); qname_load();

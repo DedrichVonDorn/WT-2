@@ -1826,6 +1826,22 @@ int main(int argc, char **argv)
                 CHECK(synth.seq.cur == 2 && !wui.armed && wui.pslot == 4, "QA2: a hand-picked slot stays, the confirm drops (armed %d slot %d)", wui.armed, wui.pslot);
                 wt_seq_play(&synth, 0); wui.play_t = 0; drain(); synth.seq.cur = 0; synth.seq.next = 255; wui.msg = 0;
                 wui.page = (int8_t)sp2; frame();
+                /* QA round 3: SAVE pressed in the very frame after the queued pattern came in (before the page has seen the change) saves nothing */
+                {   wt_pat_t q1 = synth.seq.pat[0];
+                    wui.what = W_PAT; wui.play_t = 0; press(B_PLAY); wq_put(WC_QUEUE, 1, 0); drain();
+                    press(B_SAVE); for (i = 0; i < 5; i++) frame();
+                    press(B_SAVE); CHECK(wui.armed && wui.pslot == 0 && synth.seq.cur == 0, "QA3: armed for P01 with P02 queued");
+                    for (i = 0; i < 4000 && synth.seq.cur != 1; i++) { wui.armed_t = fm1_ms; frame(); }
+                    CHECK(synth.seq.cur == 1 && wui.armed, "QA3: the pattern changed in this frame's audio; the page has not seen it yet (armed %d)", wui.armed);
+                    saves = fs_saves; wui.msg = 0;
+                    sim_buttons |= 1u << B_SAVE; frame(); sim_buttons &= ~(1u << B_SAVE);
+                    CHECK(fs_saves == saves && !wui.msg && !wui.armed && !memcmp(&synth.seq.pat[0], &q1, sizeof q1), "QA3: SAVE in that frame saves nothing and drops the confirm (saves %d msg %d)", fs_saves - saves, wui.msg);
+                    frame(); CHECK(wui.pslot == 1 && !wui.armed, "QA3: and the slot follows to P02 (%d)", wui.pslot);
+                    press(B_SAVE); press(B_SAVE);
+                    CHECK(wui.msg == 1 && fs_saves == saves + 1 && !memcmp(&synth.seq.pat[0], &q1, sizeof q1), "QA3: a fresh confirm then saves P02 in place");
+                    wt_seq_play(&synth, 0); wui.play_t = 0; drain(); synth.seq.cur = 0; synth.seq.next = 255; wui.msg = 0;
+                    wui.page = (int8_t)sp2; frame();
+                }
             }
             for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
             for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); }

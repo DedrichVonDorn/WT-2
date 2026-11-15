@@ -17,6 +17,10 @@
  * On WT-2 (rc10) STEPS has four modes: GRID (as above; SELECT pages, OCT is the keyboard octave), STEP EDIT (EDIT: a cursor, a key replaces
  * its note, K1 NOTE K2 VEL K3 GATE K4 COND, a SEL tap K1 LEN K2 SLIDE K3 TIE, SEL+REC clears), STEP ENTRY (REC while stopped: keys write
  * and the cursor moves on by INC, OCT- rest, OCT+ tie) and ACCENT (SEL+SEQ: white keys toggle accents). SEQ or EDIT go back to GRID.
+ * rc18 (WT-2): the grid's knobs are PAT LEN, RATE, BPM and the METRONOME; a tap switches a step, a long press edits it (K1 NOTE K2 VEL
+ * K3 NOTE LEN K4 GATE); SEL + ALGORITHM shifts the pattern's notes; STEP EDIT has three knob pages on OCT- / OCT+ (3/3: the step's own
+ * CUTOFF, RESO, DRIVE, WT POS); REC in STEP ENTRY is the next step. GLOBAL has MOD MATRIX (the eight slots on one screen) after PERFORM
+ * (the macros and what they move); SAVE can store one pattern into a named pattern slot; METRONOME is SEQ's last page.
  *
  * SAVE: the SAVE button opens the SAVE page: K1 picks a user slot (U1..U18: NUSER, as many as the two patch objects hold), K2 what to store (the patch, the 16 patterns, both, or erase the slot);
  * press SAVE again to do it. ALGORITHM steps through the factory patches and the saved ones. Stored in the flash store (plat_store_*).
@@ -60,9 +64,16 @@
 #define WT_DSTEPS 64
 #endif
 typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; const char *l[4]; } wpage_t;
-enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT, K_BATT, K_ENV };
+enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT, K_BATT, K_ENV,
+       K_MACROS, K_MATRIX,                      /* rc18 (card #1408), WT-2: PERFORM lists what each macro moves; MOD MATRIX is the eight slots on one screen */
+       K_METRO };                               /* rc18 (card #1414), WT-2: the metronome as a page of SEQ's ring */
 static const wpage_t PAGES[] = {
+#if WT_W2   /* rc18 (card #1408): GLOBAL opens on the macros (each with what it moves), then the whole modulation matrix */
+    {"PERFORM", BT_PERF, K_MACROS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
+    {"MOD MATRIX", B_GLO, K_MATRIX, {0, 0, 0, 0}, {0, 0, 0, 0}},
+#else
     {"PERFORM", BT_PERF, K_DIALS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
+#endif
 #if !WT_NODRUMS
     {"MIXER", B_HOME, K_MIXER, {0, 0, 0, 0}, {0, 0, 0, 0}},
     {"DRUMS", B_HOME, K_DSTEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
@@ -128,13 +139,20 @@ static const wpage_t PAGES[] = {
     {"MOD 6", BT_MOD, K_DIALS, {"MX6_SRC", "MX6_DST", "MX6_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 7", BT_MOD, K_DIALS, {"MX7_SRC", "MX7_DST", "MX7_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
     {"MOD 8", BT_MOD, K_DIALS, {"MX8_SRC", "MX8_DST", "MX8_AMT", 0}, {"SOURCE", "DEST", "AMOUNT", 0}},
+#if WT_W2   /* rc18 (cards #1406, #1414): on the grid, with no step held, the knobs are the pattern's length and rate, the tempo, and K4 the metronome (ON / OFF) */
+    {"STEPS", B_SEQ, K_STEPS, {"VP_LEN", "VP_RATE", "BPM", 0}, {"PAT LEN", "RATE", "BPM", "METRONOME"}},
+#else
     {"STEPS", B_SEQ, K_STEPS, {0, 0, 0, 0}, {0, 0, 0, 0}},
+#endif
     {"PATTERN", B_SEQ, K_DIALS, {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR"}, {"LENGTH", "RATE", "SWING", "DIRECTION"}},
     {"GENERATE", B_SEQ, K_DIALS, {"VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL"}, {"DENSITY", "RANGE", "SPICE", "ROLL"}},
     {"PATTERN LENGTH", B_SEQ, K_DIALS, {"VP_LDBL", "VP_LHALF", "VP_LLOOP", 0}, {"DOUBLE", "HALVE", "LOOP BAR", 0}},
     {"REMOVE BARS", B_SEQ, K_DIALS, {"VP_RFROM", "VP_RCNT", "VP_RGO", 0}, {"FROM BAR", "HOW MANY", "REMOVE", 0}},
     {"PATTERN 2", B_SEQ, K_DIALS, {"VP_PAT", "VP_TRANS", "VP_CLEAR", 0}, {"PATTERN", "TRANSPOSE", "CLEAR", 0}},
     {"PLAY SETUP", B_SEQ, K_DIALS, {"BPM", "ACCENT", "SLIDE", 0}, {"TEMPO", "ACCENT", "SLIDE TIME", 0}},
+#if WT_W2   /* rc18 (card #1414): the metronome where the recording is done: SEQ's last page (it is still the SEL + SEQ pop-up on the other pages) */
+    {"METRONOME", B_SEQ, K_METRO, {0, 0, 0, 0}, {"METRONOME", "VOLUME", "COUNT-IN", 0}},
+#endif
     {"SAVE", B_SAVE, K_DIALS, {"VP_SLOT", "VP_WHAT", "VP_NPOS", "VP_NCH"}, {"SLOT", "WHAT", "PLACE", "LETTER"}},
 #if !WT_W2
     {"MASTER FX", B_FX, K_DIALS, {"FX_DIST", "FX_DRIVE", "FX_COMP", "FX_VOL"}, {"DISTORT", "DRIVE", "COMPRESS", "OUTPUT"}},
@@ -272,6 +290,13 @@ static const char NCHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 /* the flash store's user patch slots: as many as fit two store objects (9 each now, so U1..U18) */
 #define UPER ((int)((PLAT_STORE_MAX - 8) / (12 + 2 * P_COUNT)))      /* patches per store object */
 #define NUSER (2 * UPER)
+/* what the SAVE page's WHAT knob stores. rc18 (card #1409), WT-2: PATTERN is the pattern being edited, into a pattern slot
+ * P01..P16 picked with K1 (its own name, a confirm that says what it replaces); ALL PATTERNS is the old PATTERNS */
+#if WT_W2
+enum { W_PATCH, W_PAT, W_PATS, W_SETUP, W_ALL, W_ERASE, W_N };
+#else
+enum { W_PATCH, W_PATS, W_SETUP, W_ALL, W_ERASE, W_N };
+#endif
 enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_F2_TYPE, VP_F2_CUTOFF, VP_F2_RESO, VP_F2_DRIVE, VP_F2_KEYTRK, VP_F2_MIX, VP_F2_ENV, VP_F2_F1OUT,
 #if WT_W2
        VP_RV_PREDLY, VP_RV_HICUT,            /* rc16: REVERB 2 K1 / K4, the two halves of the RV_PRE word */
@@ -288,7 +313,7 @@ static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0
 #if WT_W2
     0, 0,
 #endif
-}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, NUSER, 4, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3,
+}, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, NUSER, W_N - 1, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3,
 #if WT_W2
     WT_RV_PRE_MAX, WT_RV_HC_MAX,              /* HI CUT on the knob: 127 = OPEN (stored 0) .. 0 = 1 kHz (stored 127) */
 #endif
@@ -343,6 +368,9 @@ static struct {
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
 #if WT_W2
     uint8_t eseg; uint32_t eseg_t;              /* rc15 envelope pages: the segment the last knob touched (1 DLY, 2 A, 3 HLD, 4 D, 5 SUS, 6 R), white for 1.5 s */
+    uint32_t held_t;                            /* rc18 (card #1406): when the held grid step went down: a short tap switches it, a long press only edits it */
+    uint8_t mx_row;                             /* rc18 (card #1408): the MOD MATRIX page's cursor (slot 0..7) */
+    uint8_t pslot; char qname[9];               /* rc18 (card #1409): SAVE page, WHAT = PATTERN: the pattern slot (0..15) and the name being typed (8 places, space padded) */
 #endif
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -389,7 +417,9 @@ static const char *const E_WARP[4] = {"OFF", "BEND", "SYNC", "MIRROR"};
 #endif
 
 static const char *const E_CPU[3] = {"FULL", "AUTO", "SAVE"};
-#if WT_NODRUMS
+#if WT_W2
+static const char *const E_WHAT[W_N] = {"PATCH", "PATTERN", "ALL PATTERNS", "SETUP+SHAPES", "ALL", "ERASE"};
+#elif WT_NODRUMS
 static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "SETUP+SHAPES", "ALL", "ERASE"};
 #else
 static const char *const E_WHAT[5] = {"PATCH", "PATTERNS", "DRUMS+SETUP", "ALL", "ERASE"};
@@ -447,7 +477,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
         ) return "BYPASSED";
     if (id == VP_RATE) return E_RATE[v & 3];
     if (id == VP_DIR) return E_DIR[v & 3];
-    if (id == VP_WHAT) return E_WHAT[v > 4 ? 4 : v];
+    if (id == VP_WHAT) return E_WHAT[v >= W_N ? W_N - 1 : v];
     if (id == VP_DRATE) return E_RATE[v & 3];
     if (id == VP_GROLL || id == VP_DGROLL) return v ? "ROLLED" : "TURN >";
     if (id == VP_DGSTYLE) return E_DGS[v > 2 ? 2 : v];
@@ -613,6 +643,9 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
 #endif
     { fmt_pct(b, v * 100 / 127); return; }
     if (id == VP_NCH) { b[0] = NCHARS[v % NNCH]; if (b[0] == ' ') b[0] = '_'; b[1] = 0; return; }
+#if WT_W2
+    if (id == VP_SLOT && wui.what == W_PAT) { b[0] = 'P'; b[1] = (char)('0' + (v / 10) % 10); b[2] = (char)('0' + v % 10); b[3] = 0; return; }   /* rc18: a pattern slot, P07 */
+#endif
     if (id == VP_SLOT) { b[0] = 'U'; fmt_int(b + 1, v); return; }
     if (id == P_BPM || id >= P_COUNT) { if (id == VP_SWING) fmt_pct(b, v); else fmt_int(b, v); return; }
     if (id >= P_FX0 && id <= P_FX_DLSEND && wt_param_desc[id].max == 127) {      /* the effects' pots: percent */
@@ -658,6 +691,11 @@ static int src_slot(int src, int create)
     return -1;
 }
 
+#if WT_W2
+/* rc18 (cards #1407, #1408): a matrix slot is in use when it has a source, a destination and an amount (what src_slot and wui_slot_for call free otherwise) */
+static int mx_used(int i) { return ui_p[P_MX(i, 0)] && ui_p[P_MX(i, 1)] && ui_p[P_MX(i, 2)]; }
+static int mx_free(void) { int i, n = 0; for (i = 0; i < 8; i++) n += !mx_used(i); return n; }
+#endif
 /* the pattern's settings into the mirror (a setting just changed here is left alone for a moment: the audio side confirms it later) */
 static void wui_vsync(void)
 {
@@ -668,6 +706,9 @@ static void wui_vsync(void)
     v[5] = (int16_t)((synth.seq.next != 255 ? synth.seq.next : synth.seq.cur) + 1);
     v[6] = (int16_t)(wui.clear_msg ? 1 : 0);
     v[7] = (int16_t)(wui.slot + 1); v[8] = wui.what;
+#if WT_W2
+    if (wui.what == W_PAT) v[7] = (int16_t)(wui.pslot + 1);     /* rc18: K1 is the pattern slot there */
+#endif
 #if WT_NODRUMS
     v[9] = v[10] = v[11] = v[12] = v[13] = 0;
 #else
@@ -685,7 +726,12 @@ static void wui_vsync(void)
 #endif
         v[32] = wui.rfrom; v[33] = wui.rcnt; v[34] = (int16_t)((wui.opf & 8) ? 1 : 0);
         v[35] = (int16_t)(wui.npos + 1);
+#if WT_W2
+        {   const char *cp = NCHARS; int k = 0; char cc = wui.what == W_PAT ? wui.qname[wui.npos % 8] : wui.sname[wui.npos];    /* rc18: the pattern's name there */
+            while (cp[k] && cp[k] != cc) k++; v[36] = (int16_t)(cp[k] ? k : 0); }
+#else
         { const char *cp = NCHARS; int k = 0; while (cp[k] && cp[k] != wui.sname[wui.npos]) k++; v[36] = (int16_t)(cp[k] ? k : 0); }
+#endif
         v[37] = 0;                                 /* VP_FXRST rests at TURN >; it is not a pattern setting */
     }
     for (i = 0; i < 4; i++) {                       /* where each LFO / envelope goes (the first matrix slot it is the source of) */
@@ -825,8 +871,11 @@ static int user_write(int slot, const char *name, const int16_t *vals)     /* na
  * each pattern, then {step, param, value low, value high} per lock), so an object without locks is what rc11 wrote. */
 #define LK_PAT WT_NSTEP                         /* locks per pattern at most */
 #define LK_OFF (sizeof(st_head_t) + 6u * sizeof(wt_pat_t))
-#define LK_GRP ((int)((PLAT_STORE_MAX - LK_OFF - 4u - 6u) / 4u))     /* per store object (6 patterns): what fits after them, 175 */
-_Static_assert(LK_OFF + 4u + 6u + 4u * (uint32_t)LK_GRP <= PLAT_STORE_MAX, "the locks do not fit after the patterns");
+#define PN_LEN 8                                /* rc18 (card #1409): a pattern's name, 8 characters, stored after the locks ("PNM1", then 8 bytes a pattern) */
+#define PN_BYTES (4u + 6u * PN_LEN)
+#define LK_GRP_LOAD ((int)((PLAT_STORE_MAX - LK_OFF - 4u - 6u) / 4u))     /* per store object (6 patterns): what fits after them, 175 (what rc12..rc17 could save, still read) */
+#define LK_GRP ((int)((PLAT_STORE_MAX - LK_OFF - 4u - 6u - PN_BYTES) / 4u))   /* what new locks may fill: 162, leaving room for the names */
+_Static_assert(LK_OFF + 4u + 6u + 4u * (uint32_t)LK_GRP + PN_BYTES <= PLAT_STORE_MAX, "the locks and names do not fit after the patterns");
 static wt_patx_t ui_px[WT_NPAT];
 static wt_lock_t ui_lk[WT_NPAT][LK_PAT], lk_tmp[LK_PAT];
 /* what a step can lock: the sound's continuous controls (no switches, tables or modes), with a short tag for the dial */
@@ -943,7 +992,7 @@ static void lk_take(int first, int n, const uint8_t *q, uint32_t len)  /* the lo
     for (k = 0; k < n; k++) lk_count_put(first + k, 0);
     if (len < 4u + (uint32_t)n || q[0] != 'L' || q[1] != 'K' || q[2] != 'S' || q[3] != '1') return;
     for (k = 0; k < n; k++) { if (cnt[k] > LK_PAT) return; tot += cnt[k]; }
-    if (tot > LK_GRP || len != 4u + (uint32_t)n + 4u * (uint32_t)tot) return;
+    if (tot > LK_GRP_LOAD || len != 4u + (uint32_t)n + 4u * (uint32_t)tot) return;
     for (k = 0; k < n; k++) {
         int m = 0;
         for (i = 0; i < cnt[k]; i++, r += 4) {
@@ -955,7 +1004,122 @@ static void lk_take(int first, int n, const uint8_t *q, uint32_t len)  /* the lo
         lk_count_put(first + k, m);
     }
 }
+/* ---- rc18 (card #1409): pattern slots with names, and saving one pattern into a slot ----
+ * The 16 patterns are the 16 pattern slots P01..P16 (three store objects: 6 + 6 + 4). SAVE with WHAT = PATTERN copies the
+ * pattern being edited into the chosen slot (in RAM, with its locks), names it, and writes that one slot to the flash:
+ * the other slots of its store object are written back as the flash has them, not as they are in RAM, so nothing else is
+ * saved by the way. (A store object the flash does not have yet is written whole, from RAM: there is nothing to keep.)
+ * Names follow the locks in the object: "PNM1", then 8 bytes for each of its patterns (0 padded), only when one is named.
+ * rc12..rc17 read the patterns of such an object; with names AND locks in it they drop its locks (their trailer check is
+ * exact). pat_saved has a bit for every slot whose stored pattern has notes: the confirm pop-up says REPLACES for those. */
+static char pat_name[WT_NPAT][PN_LEN + 1];
+static uint16_t pat_saved;
+static uint8_t pq_tmp[4 + 6 + 4 * LK_GRP_LOAD + PN_BYTES];      /* the new trailers of one object, built aside */
+static int pat_has_notes(const wt_pat_t *q) { int i; for (i = 0; i < WT_NSTEP; i++) if (q->step[i].note[0] || (q->step[i].flags & SF_TIE)) return 1; return 0; }
+static int grp_n(int g) { return 16 - g * 6 < 6 ? 16 - g * 6 : 6; }
+static uint32_t lk_trailer_len(const uint8_t *q, uint32_t len, int n)       /* a whole LKS1 trailer at q: its length, 0 = none */
+{
+    uint32_t tot = 0, need;
+    int k;
+    if (len < 4u + (uint32_t)n || q[0] != 'L' || q[1] != 'K' || q[2] != 'S' || q[3] != '1') return 0;
+    for (k = 0; k < n; k++) tot += q[4 + k];
+    need = 4u + (uint32_t)n + 4u * tot;
+    return need <= len ? need : 0;
+}
+static int pn_is(const uint8_t *q, uint32_t len, int n) { return len == 4u + (uint32_t)n * PN_LEN && q[0] == 'P' && q[1] == 'N' && q[2] == 'M' && q[3] == '1'; }
+static uint32_t pn_put(int first, int n, uint8_t *q)    /* the names of one object's patterns: the length, 0 = none is named, nothing written */
+{
+    int k, i, any = 0;
+    for (k = 0; k < n; k++) any |= pat_name[first + k][0];
+    if (!any) return 0;
+    *q++ = 'P'; *q++ = 'N'; *q++ = 'M'; *q++ = '1';
+    for (k = 0; k < n; k++) for (i = 0; i < PN_LEN; i++) *q++ = (uint8_t)pat_name[first + k][i];
+    return 4u + (uint32_t)n * PN_LEN;
+}
+static void pn_set(int p, const char *nm, int len)      /* slot p's name: len characters (trailing spaces dropped), 0 padded */
+{
+    int i;
+    while (len > 0 && nm[len - 1] == ' ') len--;
+    for (i = 0; i <= PN_LEN; i++) pat_name[p][i] = i < len && i < PN_LEN && nm[i] >= ' ' && nm[i] < 127 ? nm[i] : 0;
+}
+static void pn_take(int first, int n, const uint8_t *q, uint32_t len)
+{
+    int k;
+    for (k = 0; k < n; k++) pn_set(first + k, "", 0);
+    if (!pn_is(q, len, n)) return;
+    for (k = 0; k < n; k++) { int e = 0; while (e < PN_LEN && q[4 + k * PN_LEN + e]) e++; pn_set(first + k, (const char *)q + 4 + k * PN_LEN, e); }
+}
+static void pat_saved_put(int p, int on) { pat_saved = (uint16_t)(on ? pat_saved | (1u << p) : pat_saved & ~(1u << p)); }
+static int pat_save_group(int g)                /* one store object, whole, from RAM */
+{
+    int first = g * 6, n = grp_n(g), k, rc;
+    st_head_t *h = (st_head_t *)sbuf;
+    uint32_t len = (uint32_t)(sizeof *h + (uint32_t)n * sizeof(wt_pat_t));
+    h->magic = WTQ_MAGIC; h->nparams = sizeof(wt_pat_t); h->n = (uint16_t)n;
+    bcopy_(sbuf + sizeof *h, &synth.seq.pat[first], (uint32_t)n * sizeof(wt_pat_t));
+    len += lk_put(first, n, sbuf + len);        /* rc12: the locks after the patterns, only if they have any */
+    if (len + 4u + (uint32_t)n * PN_LEN <= PLAT_STORE_MAX) len += pn_put(first, n, sbuf + len);      /* rc18: then the names, when they fit */
+    rc = plat_store_save(QOBJ[g], sbuf, len);
+    if (!rc) for (k = 0; k < n; k++) pat_saved_put(first + k, pat_has_notes(&synth.seq.pat[first + k]));
+    return rc;
+}
+static int pat_save(void) { int g, rc = 0; for (g = 0; g < 3; g++) rc |= pat_save_group(g); return rc; }
+static void pat_copy(int src, int dst)          /* RAM: pattern src into slot dst, with as many of its locks as dst's store object has room for */
+{
+    int i, n = ui_px[src].nlock, room;
+    if (src == dst) return;
+    lk_count_put(dst, 0);
+    synth.seq.pat[dst] = synth.seq.pat[src];
+    room = LK_GRP - lk_group_n(dst);
+    if (n > room) n = room < 0 ? 0 : room;
+    for (i = 0; i < n; i++) ui_lk[dst][i] = ui_lk[src][i];
+    lk_count_put(dst, n);
+}
+static int pat_save_one(int dst)                /* the flash's slot dst = RAM pattern dst, its locks and its name; the object's other slots as the flash has them; 0 = ok */
+{
+    int g = dst / 6, first = g * 6, n = grp_n(g), k = dst - first, got, j, i, rc, nk = ui_px[dst].nlock, others = 0, any = 0;
+    st_head_t *h = (st_head_t *)sbuf;
+    uint32_t base = (uint32_t)(sizeof *h + (uint32_t)n * sizeof(wt_pat_t)), rest, ll, lklen = 0;
+    const uint8_t *oc = 0, *orc = 0, *on = 0;   /* the stored trailers: lock counts, lock records, names */
+    uint8_t *t = pq_tmp;
+    got = plat_store_load(QOBJ[g], sbuf, sizeof sbuf);
+    if (got < (int)base || h->magic != WTQ_MAGIC || h->nparams != sizeof(wt_pat_t) || h->n != n) return pat_save_group(g);
+    rest = (uint32_t)got - base; ll = lk_trailer_len(sbuf + base, rest, n);
+    if (ll) { oc = sbuf + base + 4; orc = oc + n; }
+    if (pn_is(sbuf + base + ll, rest - ll, n)) on = sbuf + base + ll + 4;
+    for (j = 0; j < n; j++) if (j != k && oc) others += oc[j];
+    if (others + nk > LK_GRP_LOAD) nk = LK_GRP_LOAD - others;        /* (cannot happen through the UI: lk_set and pat_copy keep under LK_GRP) */
+    if (others + nk) {
+        *t++ = 'L'; *t++ = 'K'; *t++ = 'S'; *t++ = '1';
+        for (j = 0; j < n; j++) *t++ = (uint8_t)(j == k ? nk : oc ? oc[j] : 0);
+        for (j = 0; j < n; j++) {
+            int c = oc ? oc[j] : 0;
+            if (j == k) for (i = 0; i < nk; i++) { const wt_lock_t *l = &ui_lk[dst][i]; *t++ = l->step; *t++ = l->param; *t++ = (uint8_t)((uint16_t)l->value & 255u); *t++ = (uint8_t)((uint16_t)l->value >> 8); }
+            else if (c) { bcopy_(t, orc, 4u * (uint32_t)c); t += 4 * c; }
+            if (oc) orc += 4 * c;
+        }
+        lklen = (uint32_t)(t - pq_tmp);
+    }
+    any = pat_name[dst][0];
+    for (j = 0; j < n && on; j++) if (j != k) any |= on[j * PN_LEN];
+    if (any && base + lklen + 4u + (uint32_t)n * PN_LEN <= PLAT_STORE_MAX) {
+        *t++ = 'P'; *t++ = 'N'; *t++ = 'M'; *t++ = '1';
+        for (j = 0; j < n; j++) for (i = 0; i < PN_LEN; i++) *t++ = (uint8_t)(j == k ? pat_name[dst][i] : on ? on[j * PN_LEN + i] : 0);
+    }
+    bcopy_(sbuf + sizeof *h + (uint32_t)k * sizeof(wt_pat_t), &synth.seq.pat[dst], sizeof(wt_pat_t));
+    bcopy_(sbuf + base, pq_tmp, (uint32_t)(t - pq_tmp));
+    rc = plat_store_save(QOBJ[g], sbuf, base + (uint32_t)(t - pq_tmp));
+    if (!rc) pat_saved_put(dst, pat_has_notes(&synth.seq.pat[dst]));
+    return rc;
+}
+static void qname_load(void)                    /* the name to start from on the SAVE page: the chosen pattern slot's own */
+{
+    int k;
+    for (k = 0; k < PN_LEN; k++) { char c = pat_name[wui.pslot % WT_NPAT][k]; wui.qname[k] = c ? c : ' '; }
+    wui.qname[PN_LEN] = 0;
+}
 #endif
+#if !WT_W2
 static int pat_save(void)
 {
     int g, rc = 0;
@@ -965,13 +1129,11 @@ static int pat_save(void)
         uint32_t len = (uint32_t)(sizeof *h + (uint32_t)n * sizeof(wt_pat_t));
         h->magic = WTQ_MAGIC; h->nparams = sizeof(wt_pat_t); h->n = (uint16_t)n;
         bcopy_(sbuf + sizeof *h, &synth.seq.pat[first], (uint32_t)n * sizeof(wt_pat_t));
-#if WT_W2
-        len += lk_put(first, n, sbuf + len);    /* rc12: the locks after the patterns, only if they have any */
-#endif
         rc |= plat_store_save(QOBJ[g], sbuf, len);
     }
     return rc;
 }
+#endif
 static int pat_load(void)                       /* the saved patterns into the sequencer (before audio runs, or with it stopped); patterns found */
 {
     int g, found = 0;
@@ -988,7 +1150,12 @@ static int pat_load(void)                       /* the saved patterns into the s
             bcopy_(&synth.seq.pat[first], sbuf + sizeof *h, (uint32_t)n * sizeof(wt_pat_t));
             found += n;
 #if WT_W2
-            lk_take(first, n, sbuf + base, (uint32_t)got - base);
+            {   uint32_t rest = (uint32_t)got - base, ll = lk_trailer_len(sbuf + base, rest, n);    /* rc18: the locks, then the names */
+                int k2;
+                lk_take(first, n, sbuf + base, ll);
+                pn_take(first, n, sbuf + base + ll, rest - ll);
+                for (k2 = 0; k2 < n; k2++) pat_saved_put(first + k2, pat_has_notes(&synth.seq.pat[first + k2]));
+            }
 #endif
         }
     }
@@ -1310,9 +1477,17 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
     if (!wui.armed) { wui.armed = 1; wui.armed_t = fm1_ms; wui.msg = 0; wui.dirty = 1; return; }
     wui.armed = 0;
     wq_put(WC_ALLOFF, 0, 0);
-    if (wui.what == 4) { rc = user_write(wui.slot, 0, 0); wui.msg = (uint8_t)(rc ? 3 : 2); }
+    if (wui.what == W_ERASE) { rc = user_write(wui.slot, 0, 0); wui.msg = (uint8_t)(rc ? 3 : 2); }
     else {
-        if (wui.what == 0 || wui.what == 3) {
+#if WT_W2
+        if (wui.what == W_PAT) {                /* rc18 (card #1409): the pattern being edited into the chosen slot, named, and only that slot to the flash */
+            int src = synth.seq.cur % WT_NPAT, dst = wui.pslot % WT_NPAT;
+            pat_copy(src, dst);
+            pn_set(dst, wui.qname, PN_LEN);
+            rc |= pat_save_one(dst);
+        }
+#endif
+        if (wui.what == W_PATCH || wui.what == W_ALL) {
             char nm[12];
             int e = 11, k;
             while (e > 0 && wui.sname[e - 1] == ' ') e--;
@@ -1321,8 +1496,8 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
             rc |= user_write(wui.slot, nm, ui_p);
             if (!rc) { str_cpy(wui.pname, nm, 13); wui.patch = (int8_t)(WT_NPATCHES + wui.slot); }
         }
-        if (wui.what == 1 || wui.what == 3) rc |= pat_save();
-        if (wui.what == 2 || wui.what == 3) rc |= drums_save();
+        if (wui.what == W_PATS || wui.what == W_ALL) rc |= pat_save();
+        if (wui.what == W_SETUP || wui.what == W_ALL) rc |= drums_save();
         wui.msg = (uint8_t)(rc ? 3 : 1);
     }
     wui.msg_t = fm1_ms; wui.dirty = 1;
@@ -1383,6 +1558,9 @@ static void wui_init(void)
     wui.fpend = 15; wui.ft_id = -1; wui.pheld = -1; wui.pl_pad = -1;             /* the faders do nothing until they meet their parameter's value */
 #endif
     wui.gdens = 60; wui.grange = 2; wui.gspice = 30; wui.dgstyle = 0; wui.dgdens = 40; wui.navbtn = -1; wui.rfrom = 1; wui.rcnt = 1;
+#if WT_W2
+    wui.pslot = 0; qname_load();
+#endif
 }
 
 /* ---- modulation by hand ---- */
@@ -1535,13 +1713,23 @@ static void wui_vset(int id, int v)
 #endif
     case VP_MD0: case VP_MD1: case VP_MD2: case VP_MD3: {
         int sl = src_slot(MSRC[id - VP_MD0], 1);
-        if (sl < 0) break;                          /* all eight matrix slots are in use */
+        if (sl < 0) {                               /* all eight matrix slots are in use */
+#if WT_W2   /* rc18 (card #1407): it used to move and spring back to NONE a moment later, with no word why */
+            ui_p[id] = 0; ui_toast("MOD MATRIX IS FULL", "FREE A SLOT");
+#endif
+            break;
+        }
         ui_p[P_MX(sl, 1)] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)P_MX(sl, 1), (int16_t)v);
         if (v && ui_p[P_MX(sl, 2)] == 0) { ui_p[P_MX(sl, 2)] = 500; wq_put(WC_PARAM, (uint8_t)P_MX(sl, 2), 500); }     /* a destination with nothing going to it would be silent */
         break; }
     case VP_MA0: case VP_MA1: case VP_MA2: case VP_MA3: {
         int sl = src_slot(MSRC[id - VP_MA0], 0);
-        if (sl < 0) break;                          /* choose where it goes first */
+        if (sl < 0) {                               /* choose where it goes first */
+#if WT_W2   /* rc18 (card #1407) */
+            ui_p[id] = 0; ui_toast("NOTHING TO MOVE YET", "SET GOES TO");
+#endif
+            break;
+        }
         ui_p[P_MX(sl, 2)] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)P_MX(sl, 2), (int16_t)v);
         break; }
 #if !WT_NODRUMS
@@ -1551,10 +1739,30 @@ static void wui_vset(int id, int v)
     case VP_DSWING: drums.pat[drums.cur % WT_NDPAT].swing = (uint8_t)v; break;
     case VP_DCLEAR: if (v) { wt_drums_clear(&drums.pat[drums.cur % WT_NDPAT]); wui.dclear = 1; wui.clear_t = fm1_ms; } break;
 #endif
+#if WT_W2   /* rc18 (card #1409): with WHAT = PATTERN, K1 is the pattern slot P01..P16 and K3 / K4 type the pattern's name (8 places) */
+    case VP_NPOS:
+        wui.npos = (uint8_t)(v - 1);
+        if (wui.what == W_PAT && wui.npos >= PN_LEN) { wui.npos = PN_LEN - 1; ui_p[VP_NPOS] = PN_LEN; }
+        break;
+    case VP_NCH:
+        if (wui.what == W_PAT) wui.qname[wui.npos % PN_LEN] = NCHARS[v % NNCH]; else wui.sname[wui.npos % 11] = NCHARS[v % NNCH];
+        wui.armed = 0; wui.msg = 0; break;
+    case VP_SLOT:
+        if (wui.what == W_PAT) {
+            if (v > WT_NPAT) { v = WT_NPAT; ui_p[VP_SLOT] = (int16_t)v; }
+            wui.pslot = (uint8_t)(v - 1); qname_load();
+        } else wui.slot = (uint8_t)(v - 1);
+        wui.armed = 0; wui.msg = 0; break;
+    case VP_WHAT:
+        wui.what = (uint8_t)v; wui.armed = 0; wui.msg = 0;
+        if (v == W_PAT) { wui.pslot = (uint8_t)(synth.seq.cur % WT_NPAT); qname_load(); if (wui.npos >= PN_LEN) wui.npos = 0; }    /* starts on the pattern being edited: saving it in place */
+        break;
+#else
     case VP_NPOS: wui.npos = (uint8_t)(v - 1); break;
     case VP_NCH: wui.sname[wui.npos % 11] = NCHARS[v % NNCH]; wui.armed = 0; wui.msg = 0; break;
     case VP_SLOT: wui.slot = (uint8_t)(v - 1); wui.armed = 0; wui.msg = 0; break;
     case VP_WHAT: wui.what = (uint8_t)v; wui.armed = 0; wui.msg = 0; break;
+#endif
 #if WT_NODRUMS
     case VP_FXRST:                              /* past halfway, so a nudge does not fire it */
         if (v >= 5) { fx_reset_init(); ui_p[VP_FXRST] = 0; ui_toast("EFFECTS", "RESET"); }
@@ -1630,6 +1838,16 @@ static void mixer_knob(int k, int32_t d);
 #if WT_W2
 static int on_steps_page(void);
 static void seq_knob(int k, int32_t d);
+static void matrix_knob(int k, int32_t d);
+#endif
+#if WT_W2
+static void metro_knob(int k, int32_t d)        /* the metronome's three settings: the SEL + SEQ pop-up, the METRONOME page, and (K1 only) the grid's K4 */
+{
+    if (k == 0) { wui.metro_on = d > 0; wq_put(WC_METRO, 0, wui.metro_on); }
+    if (k == 1) { int v = wui.metro_volume + d; wui.metro_volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v); wq_put(WC_METRO, 1, wui.metro_volume); }
+    if (k == 2) { wui.metro_countin = d > 0; wq_put(WC_METRO, 2, wui.metro_countin); }
+    wui.dirty = 1;
+}
 #endif
 static void wui_knob(int k, int32_t d)
 {
@@ -1641,13 +1859,11 @@ static void wui_knob(int k, int32_t d)
         }
         wui.dirty = 1; return;
     }
-    if (wui.popup == 1) {
-        if (k == 0) { wui.metro_on = d > 0; wq_put(WC_METRO, 0, wui.metro_on); }
-        if (k == 1) { int v = wui.metro_volume + d; wui.metro_volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v); wq_put(WC_METRO, 1, wui.metro_volume); }
-        if (k == 2) { wui.metro_countin = d > 0; wq_put(WC_METRO, 2, wui.metro_countin); }
-        wui.dirty = 1; return;
-    }
+    if (wui.popup == 1) { metro_knob(k, d); return; }
     if (on_steps_page() && wui.smode) { seq_knob(k, d); return; }      /* STEP EDIT, ENTRY, ACCENT own the knobs */
+    if (on_steps_page() && k == 3) { if (wui.seq_arm) wui.seq_used = 1; metro_knob(0, d); return; }    /* rc18 (card #1414): the grid's K4 is the metronome, right for ON, left for OFF */
+    if (PAGES[wui.page].kind == K_METRO) { if (wui.sel_down) wui.sel_used = 1; metro_knob(k, d); return; }
+    if (PAGES[wui.page].kind == K_MATRIX) { matrix_knob(k, d); return; }  /* rc18: MOD MATRIX: K1 the slot, K2 SOURCE K3 DEST K4 AMOUNT */
     if (PAGES[wui.page].kind == K_BATT) {                               /* rc13 BATTERY: K1 LOW ALERT, OFF or 5..30 % in steps of 5 */
         if (k == 0) { int t = wui.batt_thr / 5 + (int)d;   /* one detent, 5 % */ wui.batt_thr = (uint8_t)((t < 0 ? 0 : t > BATT_THR_MAX / 5 ? BATT_THR_MAX / 5 : t) * 5); }
         if (wui.sel_down) wui.sel_used = 1;
@@ -1683,6 +1899,9 @@ static void wui_knob(int k, int32_t d)
 #endif
     span = pmax(id) - pmin(id);
     step = span >= 200 ? span / 100 : 1;
+#if WT_W2
+    if (id == P_BPM && on_steps_page()) step = 1;      /* rc18 (card #1406): the grid's BPM knob moves 1 BPM a detent */
+#endif
     if (d > 1 || d < -1) d *= 2;
     v = ui_p[id] + (int)d * step;
     if (id < P_COUNT && ui_p[id] < 0 && wt_param_byp(id)) v = -ui_p[id] + (int)d * step;   /* a bypassed effect: turning it switches it back on from its kept amount */
@@ -1711,7 +1930,12 @@ static void wui_knob(int k, int32_t d)
 static int on_steps_page(void) { return PAGES[wui.page].kind == K_STEPS; }
 
 /* hold a page button and press a white key: jump straight to one of its pages (the keys light, the screen lists them) */
-static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = {
+#if WT_W2
+#define NAV_MAX 10                              /* rc18: GLOBAL has ten rows (MOD MATRIX) */
+#else
+#define NAV_MAX 9
+#endif
+static const struct { int8_t btn; const char *name; const char *t[NAV_MAX]; } NAV[] = {
 #if WT_W2     /* rc17 (card #1187): no SEL list (SEL is only a shift) and no HOME row here: HOME's list is HOME_SCREENS (the jump lists, below) */
     {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2", 0}},     /* rc15: SUB and NOISE with the sources */
     {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
@@ -1741,16 +1965,20 @@ static const struct { int8_t btn; const char *name; const char *t[9]; } NAV[] = 
 #else
     {B_HOME, "HOME", {"PERFORM", "MIXER", "DRUMS", "DRUM KIT", "SOUND 1", "DRUM GENERATE", "DRUM ACCENT", "DRUM LENGTH", "DRUM REMOVE BARS"}},
 #endif
-    {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
 #if WT_W2
-    {B_GLO, "GLOBAL", {"PERFORM", "VOICE", "UNISON", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", "ABOUT"}},
+    {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", "METRONOME", 0}},
+#else
+    {B_SEQ, "SEQ", {"STEPS", "PATTERN", "PATTERN LENGTH", "REMOVE BARS", "GENERATE", "PLAY SETUP", 0, 0}},
+#endif
+#if WT_W2
+    {B_GLO, "GLOBAL", {"PERFORM", "MOD MATRIX", "VOICE", "UNISON", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", "ABOUT"}},
 #else
     {B_GLO, "GLOBAL", {"VOICE", "LEVELS", "SCALE", "MIDI", "SYNC", "PERFORMANCE", 0, 0}},
 #endif
 };
 #define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
 static int nav_index(int btn) { int i; for (i = 0; i < NNAV; i++) if (NAV[i].btn == btn) return i; return -1; }
-static int nav_count(int ni) { int n = 0; while (n < 9 && NAV[ni].t[n]) n++; return n; }
+static int nav_count(int ni) { int n = 0; while (n < NAV_MAX && NAV[ni].t[n]) n++; return n; }
 static int title_page(const char *t);
 #define NAV_ROWS 7                              /* rows the shortcut list shows at once; longer lists scroll */
 static int nav_sel(int ni) { int j, n = nav_count(ni); for (j = 0; j < n; j++) if (title_page(NAV[ni].t[j]) == wui.page) return j; return -1; }
@@ -1902,7 +2130,7 @@ static void jl_key(int slot)                    /* white key slot (0 = the lowes
 #endif
 
 #if WT_W2
-static int is_mod_page(int pg) { const char *t = PAGES[pg].title; return t[0] == 'M' && t[1] == 'O' && t[2] == 'D'; }
+static int is_mod_page(int pg) { const char *t = PAGES[pg].title; return PAGES[pg].btn == BT_MOD && t[0] == 'M' && t[1] == 'O' && t[2] == 'D'; }   /* MOD 1..8 (not GLOBAL's MOD MATRIX) */
 #endif
 static void wui_button(int btn)                 /* a button was pressed: its first page, or its next one if it is already showing */
 {
@@ -1942,6 +2170,9 @@ static void step_press(int slot, uint32_t b)    /* a white key went down on the 
     if (i >= WT_NSTEP) return;
     st = &cur_pat()->step[i];
     wui.held = (int8_t)i; wui.held_used = 0;
+#if WT_W2
+    wui.held_t = fm1_ms;
+#endif
     if (b & (1u << B_ENV)) { st->flags ^= SF_ACCENT; wui.held_used = 1; }                    /* ENV held: accent */
     else if (b & (1u << B_LFO)) { st->flags ^= SF_SLIDE; wui.held_used = 1; }                /* LFO held: slide */
     else if (!st->note[0] && !(st->flags & SF_TIE)) {                                          /* an empty step: on at once, with the last note */
@@ -1951,9 +2182,14 @@ static void step_press(int slot, uint32_t b)    /* a white key went down on the 
     wui.dirty = 1;
 }
 
+#define STEP_TAP_MS 350u                        /* rc18 (card #1406), WT-2: a press shorter than this is a tap (the step on / off); a longer one only edits */
 static void step_release(void)
 {
-    if (wui.held >= 0 && !wui.held_used) {      /* a tap on a step that had a note: switch it (and its ties) on / off */
+    if (wui.held >= 0 && !wui.held_used
+#if WT_W2
+        && fm1_ms - wui.held_t < STEP_TAP_MS    /* a long press never switches the step off: it is there to edit the note, velocity and length */
+#endif
+        ) {                                     /* a tap on a step that had a note: switch it (and its ties) on / off */
         wt_step_t *st = &cur_pat()->step[wui.held];
         st->flags ^= SF_ON;
     }
@@ -1968,6 +2204,9 @@ static void step_knob(int k, int32_t d)
     wt_step_t *st = &q->step[wui.held];
     int v;
     wui.held_used = 1;
+#if WT_W2                                       /* rc18 (card #1406): K3 is the NOTE LEN the screen shows, K4 the gate (with ARP held: the chance) */
+    k = k == 2 ? 3 : k == 3 ? 2 : k;
+#endif
     if (k == 3) {                               /* length: clockwise longer, anticlockwise shorter (1..16 steps) */
         int L = step_len(wui.held) + (d > 0 ? 1 : -1) * (int)(d > 0 ? d : -d);
         L = L < 1 ? 1 : L > 16 ? 16 : L;
@@ -2437,18 +2676,29 @@ static int cond_step(int v, int dir)                /* COND: 5..100 % chance in 
     return v > 101 ? v - 1 : v == 101 ? 100 : v - 5 < 5 ? 5 : v - 5;
 }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+/* rc18 (card #1408): the MOD MATRIX page. K1 moves the cursor through the eight slots; K2 / K3 / K4 are that slot's source,
+ * destination and amount (1 % a detent, 2 % fast): the same parameters the MOD 1-8 pages and the GOES TO pages write */
+static void matrix_knob(int k, int32_t d)
+{
+    int r = wui.mx_row & 7, id, v;
+    if (wui.sel_down) wui.sel_used = 1;
+    wui.dirty = 1;
+    if (k == 0) { wui.mx_row = (uint8_t)clampi(r + (d > 0 ? 1 : -1), 0, 7); return; }
+    id = P_MX(r, k - 1);
+    if (k == 3) { if (d > 1 || d < -1) d *= 2; v = ui_p[id] + (int)d * 10; }
+    else v = ui_p[id] + (int)(d > 64 ? 64 : d < -64 ? -64 : d);      /* a source or destination a detent */
+    v = clampi(v, pmin(id), pmax(id));
+    if (v == ui_p[id]) return;
+    ui_p[id] = (int16_t)v;
+    wq_put(WC_PARAM, (uint8_t)id, (int16_t)v);
+}
 /* STEP EDIT 2/2 K4 (rc12): SEL+K4 picks the parameter; K4 records its lock on the cursor step, about 1 % of the range a detent.
  * OFF (no lock) sits below the bottom of the range: turned right from OFF the lock starts from the sound's own value, turned
  * below the bottom it is OFF again (removed), and left from OFF does nothing. A step needs a note to take a lock */
-static void seq_lock_knob(int sel, int dir, int cnt)
+static void seq_lock_edit(int ls, int dir, int cnt)   /* the lock of parameter LKP[ls] on the cursor step */
 {
     int p = synth.seq.cur % WT_NPAT, at = seq_cur(), id, i, lo, hi, stp, v;
-    if (sel) {
-        wui.lk_sel = (uint8_t)clampi(wui.lk_sel + dir * cnt, 0, NLKP - 1);
-        ui_toast("LOCK PARAMETER", LKP[wui.lk_sel].label);
-        return;
-    }
-    id = lkp_id[wui.lk_sel % NLKP];
+    id = lkp_id[ls % NLKP];
     if (id < 0) return;
     if (!cur_pat()->step[at].note[0]) { ui_toast("LOCK NEEDS A NOTE", "PLAY A KEY FIRST"); return; }
     lo = pmin(id); hi = pmax(id); stp = (hi - lo) / 100; if (stp < 1) stp = 1;
@@ -2460,6 +2710,37 @@ static void seq_lock_knob(int sel, int dir, int cnt)
         v = clampi(v, lo, hi);
     }
     if (lk_set(p, at, id, v)) ui_toast("LOCKS FULL", "CLEAR SOME FIRST");
+}
+static void seq_lock_knob(int sel, int dir, int cnt)
+{
+    if (sel) {
+        wui.lk_sel = (uint8_t)clampi(wui.lk_sel + dir * cnt, 0, NLKP - 1);
+        ui_toast("LOCK PARAMETER", LKP[wui.lk_sel].label);
+        return;
+    }
+    seq_lock_edit(wui.lk_sel, dir, cnt);
+}
+/* rc18 (card #1406): STEP EDIT has three knob pages, turned with OCT- / OCT+ (a SEL tap still steps on):
+ *   1/3 NOTE VEL GATE COND   2/3 NOTE LEN SLIDE TIE LOCK   3/3 this step's own CUTOFF, RESONANCE, DRIVE and A WT POS.
+ * Page 3's knobs are parameter locks (rc12) of four fixed parameters: "--" is no lock (the sound's own value), turning right
+ * records one from the sound's value, turning below the bottom removes it. KP3[k] is the LKP row of knob k. */
+#define SEQ_KPAGES 3
+static const uint8_t KP3[4] = {0, 1, 2, 3};          /* F_CUTOFF, F_RESO, F_DRIVE, A_WTPOS in LKP */
+static const char *const KP3_LABEL[4] = {"CUTOFF", "RESO", "DRIVE", "WT POS"};
+/* rc18 (card #1406): SEL + ALGORITHM on the sequencer moves every step of the pattern one place later (dir 1) or earlier
+ * (dir -1), around the pattern's length; a step's parameter locks go with it. Steps past the length stay where they are. */
+static void seq_shift(int dir)
+{
+    wt_pat_t *q = cur_pat();
+    int L = seq_len(), i;
+    wt_step_t t;
+    int8_t src[WT_NSTEP];
+    if (L < 2) return;
+    if (dir > 0) { t = q->step[L - 1]; for (i = L - 1; i > 0; i--) q->step[i] = q->step[i - 1]; q->step[0] = t; }
+    else { t = q->step[0]; for (i = 0; i < L - 1; i++) q->step[i] = q->step[i + 1]; q->step[L - 1] = t; }
+    for (i = 0; i < WT_NSTEP; i++) src[i] = (int8_t)(i < L ? (i - dir + L) % L : i);
+    lk_remap(lk_pat_of(q), src, WT_NSTEP);
+    wui.ch_step = -1; wui.held = -1; wui.dirty = 1;
 }
 static void seq_knob(int k, int32_t d)
 {
@@ -2507,12 +2788,12 @@ static void seq_knob(int k, int32_t d)
         } else if (k == 1) st->vel = (uint8_t)clampi(st->vel + dir * cnt * (cnt > 1 ? 2 : 1), 1, 127);
         else if (k == 2) st->gate = (uint8_t)clampi(st->gate + dir * cnt * 5, 5, 100);
         else { v = st->prob < 5 ? 5 : st->prob > 180 ? 180 : st->prob; for (j = 0; j < cnt; j++) v = cond_step(v, dir); st->prob = (uint8_t)v; }
-    } else {
+    } else if (wui.kpage == 1) {
         if (k == 0) { v = clampi(((st->flags >> 4) & 15) + 1 + dir * cnt, 1, 16); st->flags = (uint8_t)((st->flags & 15) | ((v - 1) << 4)); }
         else if (k == 1) st->flags = (uint8_t)(dir > 0 ? st->flags | SF_SLIDE : st->flags & ~SF_SLIDE);
         else if (k == 2) st->flags = (uint8_t)(dir > 0 ? st->flags | SF_TIE | SF_ON : st->flags & ~SF_TIE);
         else seq_lock_knob(sel, dir, cnt);      /* K4 LOCK (rc12) */
-    }
+    } else seq_lock_edit(KP3[k & 3], dir, cnt); /* rc18, page 3/3: this step's CUTOFF, RESONANCE, DRIVE, A WT POS */
 }
 static void seq_select(int32_t d)                   /* SELECT on the sequencer: the step page (GRID, ACCENT) or the cursor (STEP EDIT, ENTRY) */
 {
@@ -2691,10 +2972,13 @@ static void wui_input(void)
         }
     wui.keys = k;
 #if WT_W2
-    if (steps && wui.smode == SM_ENTRY && (edge & ((1u << B_OCTUP) | (1u << B_OCTDN)))) {     /* STEP ENTRY: OCT- rest, OCT+ tie; SEL+OCT the keyboard octave */
+    if (steps && (wui.smode == SM_ENTRY || wui.smode == SM_EDIT) && (edge & ((1u << B_OCTUP) | (1u << B_OCTDN)))) {
+        /* STEP ENTRY: OCT- rest, OCT+ tie. STEP EDIT (rc18, card #1406): OCT- / OCT+ turn the knob pages 1/3 .. 3/3, around.
+         * SEL+OCT is the keyboard octave in both. */
         int up = (int)((edge >> B_OCTUP) & 1u);
         if (b & (1u << B_SEL)) { wui.oct = (int8_t)clampi(wui.oct + (up ? 1 : -1), -3, 3); wui.seq_used = 1; wui.dirty = 1; }
-        else seq_rest_tie(up);
+        else if (wui.smode == SM_ENTRY) seq_rest_tie(up);
+        else { wui.kpage = (uint8_t)((wui.kpage + (up ? 1 : SEQ_KPAGES - 1)) % SEQ_KPAGES); wui.toast_t = 0; wui.dirty = 1; }
         edge &= ~((1u << B_OCTUP) | (1u << B_OCTDN));
     }
     /* On a sequence page, SEL is the shift for Octave: previous / next pattern. SEL alone does nothing.
@@ -2759,7 +3043,9 @@ static void wui_input(void)
     }
     if (edge & (1u << B_REC)) {
 #if WT_W2
-        if (steps && wui.smode == SM_ENTRY) seq_mode(SM_GRID, -1);                                  /* REC leaves STEP ENTRY */
+        if (steps && wui.smode == SM_ENTRY) {                                                       /* rc18 (card #1406): REC in STEP ENTRY moves on one step, writing nothing (SEQ or EDIT leave) */
+            wui.cur = (int8_t)((seq_cur() + 1) % seq_len()); seq_follow(); wui.ch_step = -1; wui.dirty = 1;
+        }
         else if (steps && !wui.rec && !synth.metro.counting && !synth.seq.run)                    /* stopped, on the sequencer: STEP ENTRY (from STEP EDIT: at its cursor) */
             seq_mode(SM_ENTRY, wui.smode == SM_EDIT ? seq_cur() : seq_page_first());
         else {
@@ -2837,7 +3123,7 @@ static void wui_input(void)
     if (rel & (1u << B_SEL)) {                  /* SEL held while turning knobs: the mode ends on release. SEL tapped (nothing turned): the mode stays on until SEL is pressed again */
 #if WT_W2
         if (wui.seq_arm) {                      /* SEL is a shift on the sequence pages; a tap in STEP EDIT flips its knob page (1/2, 2/2) */
-            if (!wui.seq_used && steps && wui.smode == SM_EDIT) { wui.kpage ^= 1; wui.dirty = 1; }
+            if (!wui.seq_used && steps && wui.smode == SM_EDIT) { wui.kpage = (uint8_t)((wui.kpage + 1) % SEQ_KPAGES); wui.dirty = 1; }
             wui.seq_arm = 0; wui.seq_used = 0;
         }
 #endif
@@ -2937,6 +3223,12 @@ static void wui_input(void)
 #endif
 #if WT_W2
         if (wui.sel_down) wui.sel_used = 1;
+        if (on_steps_page() && (b & (1u << B_SEL)) && !wui.jl) {     /* rc18 (card #1406): SEL + ALGORITHM shifts the pattern's notes, a step a detent */
+            int n = (int)(d > 0 ? d : -d);
+            if (n > WT_NSTEP) n = WT_NSTEP;
+            while (n-- > 0) seq_shift(d > 0 ? 1 : -1);
+            wui.seq_used = 1; wui.sel_used = 1;
+        } else
         if (wui.jl) jl_move((int)d);                    /* rc17 (card #1187): a jump list open (HOME held, or SEL + ALGORITHM here): ALGORITHM is its cursor only */
         else if (wui.sel_down && PAGES[wui.page].kind == K_ENV) { jl_open(JL_ENV); wui.jl_moved = 1; }    /* rc17: SEL + ALGORITHM opens the envelope jump list, 1/5 row 1 */
         else if (PAGES[wui.page].kind == K_ENV && pid[wui.page][0] >= 0) {     /* rc15 (card #1050): ALGORITHM is DELAY (PRESETS still loads presets); rc17: HOLD is the ENV HOLD page */
@@ -3152,6 +3444,19 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
         cv_text(cx - text_w(ft, b) / 2, cy - ft->h / 2 + 1, ft, b, modmode && dest ? C_MODB : C_HI);
     }
     (void)e;
+#if WT_W2
+    if (dest && !dial_xs && (lo >= 0 || hi >= 0)) {     /* rc18 (card #1408): what is moving this knob: the source's name in the ring's green, under the value; a + when more than one */
+        char tg[12];
+        int n = 0, first = 0, k;
+        for (i = 0; i < 8; i++) if (mx_used(i) && ui_p[P_MX(i, 1)] == dest) { if (!n) first = ui_p[P_MX(i, 0)]; n++; }
+        if (n) {
+            str_cpy(tg, wt_src_names[first % S_COUNT], 8); k = (int)str_len(tg);
+            if (n > 1) { tg[k++] = '+'; tg[k] = 0; }
+            while (k > 2 && text_w(&FONT_XS, tg) > (r > 25 ? 44 : 30)) tg[--k] = 0;     /* a small dial: what fits between the arc's ends */
+            cv_text(cx - text_w(&FONT_XS, tg) / 2, cy + 10, &FONT_XS, tg, C_KRANGE);
+        }
+    }
+#endif
     if (dial_xs) { cv_text(cx - text_w(&FONT_XS, label) / 2, cy + 19, &FONT_XS, label, C_WHITE); return; }
     {   const felucca_font_t *lf = text_w(&FONT_S, label) <= (r > 25 ? 110 : 58) ? &FONT_S : &FONT_XS;
         cv_text(cx - text_w(lf, label) / 2, cy + r + (r > 25 ? 6 : 8), lf, label, C_GRAY);
@@ -3379,14 +3684,21 @@ static void hint_rows(const hint_t *r1, int n1, const hint_t *r2, int n2, int ga
     (void)hint_row(222, r2, n2, gap, 1);
 }
 /* the hints of each screen (tests check every row fits: right edge <= 236) */
-static const hint_t HG1[] = {{H_KNOB, "SELECT", 0, "PICK STEP"}, {H_BTN, "EDIT", 0, "STEPS"}};
-static const hint_t HG2[] = {{H_BTN, "REC", 0, "STEP ENTRY"}, {H_COMBO, "SEL", "SEQ", "ACCENTS"}};
+/* rc18 (card #1406): GRID says what a key does (tap: on / off, hold: edit) and where STEP EDIT and STEP ENTRY are; a held
+ * step lists its buttons; STEP EDIT's knob pages are on OCT- / OCT+; STEP ENTRY's REC is the next step, SEQ leaves */
+static const hint_t HG1[] = {{H_KEYS, 0, 0, "TAP ON/OFF  HOLD EDIT"}};
+static const hint_t HG2[] = {{H_KNOB, "SELECT", 0, "STEP EDIT"}, {H_BTN, "REC", 0, "ENTRY"}};
+static const hint_t HR1[] = {{H_KEYS, 0, 0, "WRITE THE NEAREST STEP"}};                             /* GRID, recording live (rc18, card #1414) */
+static const hint_t HR2[] = {{H_KNOB, "K4", 0, "METRONOME"}, {H_BTN, "REC", 0, "DONE"}};
+static const hint_t HH1[] = {{H_BTN, "ENV", 0, "ACCENT"}, {H_BTN, "LFO", 0, "SLIDE"}};              /* GRID with a step held */
+static const hint_t HH2[] = {{H_BTN, "SAVE", 0, "CLEAR"}, {H_BTN, "OCT -/+", 0, "OCTAVE"}};
 static const hint_t HE1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KEYS, 0, 0, "NOTE"}};
-static const hint_t HE2[] = {{H_BTN, "SEL", 0, "MORE KNOBS"}, {H_COMBO, "SEL", "REC", "CLEAR"}};
-static const hint_t HL1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KNOB, "K4", 0, "LOCK"}};             /* STEP EDIT 2/2 (not in the spec) */
-static const hint_t HL2[] = {{H_BTN, "SEL", 0, "MORE KNOBS"}, {H_COMBO, "SEL", "REC", "UNLOCK"}};
-static const hint_t HN1[] = {{H_KEYS, 0, 0, "WRITE NOTE"}, {H_BTN, "OCT-", 0, "REST"}};
-static const hint_t HN2[] = {{H_BTN, "OCT+", 0, "TIE"}, {H_BTN, "REC", 0, "DONE"}};
+static const hint_t HE2[] = {{H_BTN, "OCT -/+", 0, "KNOBS"}, {H_COMBO, "SEL", "REC", "CLEAR"}};
+static const hint_t HL1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KNOB, "K4", 0, "LOCK"}};             /* STEP EDIT 2/3 */
+static const hint_t HL2[] = {{H_BTN, "OCT -/+", 0, "KNOBS"}, {H_COMBO, "SEL", "REC", "UNLOCK"}};
+static const hint_t HK1[] = {{H_KNOB, "SELECT", 0, "STEP"}, {H_KNOB, "K1-K4", 0, "THIS STEP"}};     /* STEP EDIT 3/3 */
+static const hint_t HN1[] = {{H_KEYS, 0, 0, "WRITE NOTE"}, {H_BTN, "REC", 0, "NEXT STEP"}};
+static const hint_t HN2[] = {{H_BTN, "OCT-", 0, "REST"}, {H_BTN, "OCT+", 0, "TIE"}, {H_BTN, "SEQ", 0, "DONE"}};
 static const hint_t HA1[] = {{H_KEYS, 0, 0, "TOGGLE ACCENT"}, {H_KNOB, "SELECT", 0, "PAGE"}};
 static const hint_t HA2[] = {{H_BTN, "SEQ", 0, "DONE"}};
 static const hint_t HB1[] = {{H_KNOB, "K1", 0, "LOW ALERT"}, {H_BTN, "HOME", 0, "BACK"}};
@@ -3461,12 +3773,17 @@ static void wui_seq(void)
     b[0] = 'P'; fmt2(b + 1, synth.seq.cur + 1);
     if (m != SM_GRID) { n = (int)str_len(b); b[n++] = ' '; b[n++] = 'P'; b[n++] = 'G'; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
     seq_rtext(232, 2, &FONT_S, b, C_WHITE);
-    if (m == SM_GRID) { str_cpy(b, "PG ", 8); fmt_int(b + 3, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1); }
+    if (m == SM_GRID) {                                                 /* rc18: "PG 1/4", after REC LIVE or LOOP BAR 2 when that is so (the knobs' row is the four dials now) */
+        b[0] = 0;
+        if (wui.rec) str_cpy(b, "REC LIVE  ", 12);
+        else if (q->rsv[1]) { str_cpy(b, "LOOP BAR ", 12); fmt_int(b + 9, wt_pat_loop_bar(q)); n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n] = 0; }
+        n = (int)str_len(b); b[n++] = 'P'; b[n++] = 'G'; b[n++] = ' '; fmt_int(b + n, sp + 1); n = (int)str_len(b); b[n++] = '/'; fmt_int(b + n, maxp + 1);
+    }
     else if (m == SM_EDIT) {                                            /* "S05  C4" or "S05  ---" */
         const wt_step_t *st = &q->step[cur % WT_NSTEP];
         b[0] = 'S'; fmt2(b + 1, cur + 1); b[3] = ' '; b[4] = ' ';
         if (st->note[0]) seq_note_label(b + 5, st, (int)q->trans - 24); else str_cpy(b + 5, "---", 4);
-        n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n++] = (char)('1' + (wui.kpage & 1)); b[n++] = '/'; b[n++] = '2'; b[n] = 0;   /* rc13 review: the knob page here, "S05  C4  1/2", not on the knob row */
+        n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n++] = (char)('1' + wui.kpage % SEQ_KPAGES); b[n++] = '/'; b[n++] = (char)('0' + SEQ_KPAGES); b[n] = 0;   /* rc13 review: the knob page here, "S05  C4  1/3", not on the knob row */
     }
     else if (m == SM_ENTRY) { str_cpy(b, "INC ", 8); fmt_int(b + 4, E_INC[wui.e_inc & 3]); n = (int)str_len(b); b[n++] = ' '; b[n++] = ' '; b[n++] = 'S'; fmt2(b + n, cur + 1); }
     else { int a = 0; for (j = 0; j < 16; j++) { int si = sp * 16 + j; if (si < len && q->step[si].note[0] && (q->step[si].flags & SF_ACCENT)) a++; } fmt_int(b, a); str_cpy(b + str_len(b), " ON", 4); }
@@ -3475,20 +3792,22 @@ static void wui_seq(void)
     for (j = 0; j < 16; j++) seq_cell(q, sp, j, pos, cur);
     seq_cursor(cur, sp);
     if (m == SM_GRID) {
-        if (wui.held >= 0) {                                            /* a step held: its values */
+        if (wui.held >= 0) {                                            /* rc18 (card #1406): a step held: K1 NOTE K2 VEL K3 NOTE LEN K4 GATE, as dials */
             const wt_step_t *st = &q->step[wui.held % WT_NSTEP];
-            note_name(b, (st->note[0] ? st->note[0] : wui.last_note) + (int)q->trans - 24); cv_text(8, 152, &FONT_S, b, C_WHITE);
-            str_cpy(b, "VEL ", 8); fmt_int(b + 4, st->vel); seq_ctext(120, 152, &FONT_S, b, C_WHITE);
-            str_cpy(b, "LEN ", 8); fmt_int(b + 4, step_len(wui.held)); seq_rtext(232, 152, &FONT_S, b, C_WHITE);
-        } else if (wui.rec) seq_ctext(120, 152, &FONT_S, synth.seq.run ? "REC LIVE: KEYS WRITE" : "REC: KEYS WRITE STEPS", C_WHITE);
-        else {
-            if (q->rsv[1]) { str_cpy(b, "LOOP BAR ", 12); fmt_int(b + 9, wt_pat_loop_bar(q)); }
-            else { str_cpy(b, "LEN ", 8); fmt_int(b + 4, len); }
-            cv_text(8, 152, &FONT_S, b, C_WHITE);
-            str_cpy(b, "RATE ", 8); str_cpy(b + 5, E_RATE[q->rate & 3], 8); seq_ctext(120, 152, &FONT_S, b, C_WHITE);
-            str_cpy(b, "BPM ", 8); fmt_int(b + 4, ui_p[P_BPM]); seq_rtext(232, 152, &FONT_S, b, C_WHITE);
+            int L = step_len(wui.held), nn = st->note[0] ? st->note[0] : wui.last_note;
+            note_name(b, nn + (int)q->trans - 24); seq_dial(36, "NOTE", b, nn * 1000 / 127);
+            fmt_int(b, st->vel); seq_dial(92, "VEL", b, st->vel * 1000 / 127);
+            fmt_int(b, L); seq_dial(148, "NOTE LEN", b, (L - 1) * 1000 / 15);
+            fmt_pct(b, st->gate); seq_dial(204, "GATE", b, st->gate * 10);
+            hint_rows(HH1, NH(HH1), HH2, NH(HH2), 8);
+        } else {                                                        /* rc18: nothing held: K1 PAT LEN K2 RATE K3 BPM K4 METRONOME (the knobs set them) */
+            fmt_int(b, len); seq_dial(36, "PAT LEN", b, (len - 1) * 1000 / (WT_NSTEP - 1));
+            seq_dial(92, "RATE", E_RATE[q->rate & 3], (q->rate & 3) * 1000 / 3);
+            fmt_int(b, ui_p[P_BPM]); seq_dial(148, "BPM", b, (ui_p[P_BPM] - pmin(P_BPM)) * 1000 / (pmax(P_BPM) - pmin(P_BPM)));
+            seq_dial(204, "METRONOME", wui.metro_on ? "ON" : "OFF", wui.metro_on ? 1000 : 0);
+            if (wui.rec) hint_rows(HR1, NH(HR1), HR2, NH(HR2), 8);     /* recording live: what the keys write, and where the metronome is */
+            else hint_rows(HG1, NH(HG1), HG2, NH(HG2), 8);
         }
-        hint_rows(HG1, NH(HG1), HG2, NH(HG2), 6);
     } else if (m == SM_EDIT) {
         const wt_step_t *st = &q->step[cur % WT_NSTEP];
         if (wui.kpage == 0) {
@@ -3498,9 +3817,9 @@ static void wui_seq(void)
             fmt_pct(b, st->gate); seq_dial(148, "GATE", b, st->gate * 10);
             if (st->prob > 100) wt_tc_name(st->prob, t); else fmt_pct(t, st->prob);
             seq_dial(204, "COND", t, ((st->prob < 5 ? 5 : st->prob > 180 ? 180 : st->prob) - 5) * 1000 / 175);
-        } else {
+        } else if (wui.kpage == 1) {
             int L = ((st->flags >> 4) & 15) + 1;
-            fmt_int(b, L); seq_dial(36, "LEN", b, (L - 1) * 1000 / 15);
+            fmt_int(b, L); seq_dial(36, "NOTE LEN", b, (L - 1) * 1000 / 15);
             seq_dial(92, "SLIDE", (st->flags & SF_SLIDE) ? "ON" : "OFF", (st->flags & SF_SLIDE) ? 1000 : 0);
             seq_dial(148, "TIE", (st->flags & SF_TIE) ? "ON" : "OFF", (st->flags & SF_TIE) ? 1000 : 0);
             {   /* rc12 K4 LOCK: the parameter's tag and its locked value as % of its range (signed for a centred one), or OFF:
@@ -3516,14 +3835,26 @@ static void wui_seq(void)
                 if (text_w(&FONT_XS, t) <= 30) seq_dial(204, "LOCK", t, f);
                 else { str_cpy(lb, "LOCK ", 12); str_cpy(lb + 5, LKP[ls].tag, 6); seq_dial(204, lb, t + k2, f); }
             }
+        } else {                                                        /* rc18, 3/3: this step's own CUTOFF, RESONANCE, DRIVE, A WT POS (locks): "--" = the sound's value */
+            int lp = lk_pat_of(q), k3;
+            for (k3 = 0; k3 < 4; k3++) {
+                int id = lkp_id[KP3[k3]], li = id >= 0 ? lk_find(lp, cur, id) : -1, f = 0;
+                if (li >= 0) {
+                    int v = ui_lk[lp][li].value, lo = pmin(id), hi = pmax(id);
+                    fmt_int(b, lo < 0 ? v * 100 / hi : (v - lo) * 100 / (hi - lo));
+                    f = (v - lo) * 1000 / (hi - lo); if (f < 1) f = 1;
+                } else str_cpy(b, "--", 4);
+                seq_dial(36 + k3 * 56, KP3_LABEL[k3], b, f);
+            }
         }
         if (wui.kpage == 0) hint_rows(HE1, NH(HE1), HE2, NH(HE2), 8);
-        else hint_rows(HL1, NH(HL1), HL2, NH(HL2), 8);
+        else if (wui.kpage == 1) hint_rows(HL1, NH(HL1), HL2, NH(HL2), 8);
+        else hint_rows(HK1, NH(HK1), HL2, NH(HL2), 8);
     } else if (m == SM_ENTRY) {
         if (wui.e_vel) fmt_int(b, wui.e_vel); else str_cpy(b, "PLAY", 8);
         seq_dial(36, "VEL", b, wui.e_vel * 1000 / 127);
         fmt_pct(b, wui.e_gate); seq_dial(92, "GATE", b, wui.e_gate * 10);
-        fmt_int(b, wui.e_len); seq_dial(148, "LEN", b, (wui.e_len - 1) * 1000 / 15);
+        fmt_int(b, wui.e_len); seq_dial(148, "NOTE LEN", b, (wui.e_len - 1) * 1000 / 15);
         fmt_int(b, E_INC[wui.e_inc & 3]); seq_dial(204, "INC", b, (wui.e_inc & 3) * 1000 / 3);
         hint_rows(HN1, NH(HN1), HN2, NH(HN2), 8);
     } else {
@@ -3533,6 +3864,86 @@ static void wui_seq(void)
         seq_ctext(150, 174, &FONT_XS, "TOGGLES ACCENT", C_WHITE);
         hint_rows(HA1, NH(HA1), HA2, NH(HA2), 6);
     }
+}
+
+/* ---- rc18 (card #1408): MOD MATRIX (GLOBAL, after PERFORM) and PERFORM's macro rows ----
+ * MOD MATRIX: the eight slots as rows: number, source > destination, amount. The cursor row is a green bar; a slot doing
+ * nothing (no source, no destination or no amount) is dim. K1 moves the cursor, K2 / K3 / K4 edit that slot.
+ * PERFORM: one row per macro: a small dial with its value, its name, and under the name every destination the matrix
+ * sends it to ("NOT ASSIGNED" when none), so what a macro does is on the screen where its knob is. */
+#define MX_Y0 42
+#define MX_PITCH 19
+static const hint_t HM1[] = {{H_KNOB, "K1", 0, "SLOT"}, {H_KNOB, "K2", 0, "SOURCE"}};
+static const hint_t HM2[] = {{H_KNOB, "K3", 0, "DEST"}, {H_KNOB, "K4", 0, "AMOUNT"}};
+static const hint_t HP1[] = {{H_KNOB, "K1-K4", 0, "MACROS"}, {H_BTN, "GLO", 0, "MOD MATRIX"}};
+static void wui_matrix(void)
+{
+    char b[16];
+    int i;
+    for (i = 0; i < 8; i++) {
+        int32_t y = MX_Y0 + i * MX_PITCH;
+        int on = i == (wui.mx_row & 7), used = mx_used(i), sv = ui_p[P_MX(i, 0)], dv = ui_p[P_MX(i, 1)], a = ui_p[P_MX(i, 2)], n = 0;
+        uint16_t c = on ? C_BLACK : used ? C_WHITE : C_TERM_FG;
+        if (on) cv_rect(4, y, 232, MX_PITCH - 1, C_TERM_FG);
+        b[0] = (char)('1' + i); b[1] = 0;
+        cv_text(10, y + 1, &FONT_XS, b, on ? C_BLACK : C_TERM_FG);
+        cv_text(28, y + 1, &FONT_XS, wt_src_names[(sv < 0 ? 0 : sv) % S_COUNT], c);
+        cv_text(76, y + 1, &FONT_XS, ">", on ? C_BLACK : C_TERM_FG);
+        cv_text(90, y + 1, &FONT_XS, wt_dst_names[(dv < 0 ? 0 : dv) % D_COUNT], c);
+        if (a > 0) b[n++] = '+';
+        fmt_pct(b + n, a / 10);
+        seq_rtext(230, y + 1, &FONT_XS, b, c);
+    }
+    hint_rows(HM1, NH(HM1), HM2, NH(HM2), 8);
+}
+/* rc18 (card #1414): the METRONOME page (SEQ's last): the pop-up's three settings as the page's dials */
+static void raw_dial(int32_t cx, int32_t cy, const char *label, const char *val, int f)
+{
+    const felucca_font_t *ft = text_w(&FONT_B, val) <= 51 ? &FONT_B : text_w(&FONT_S, val) <= 51 ? &FONT_S : &FONT_XS;
+    arc(cx, cy, 34, -135, 135, 4, C_KTRACK);
+    arc(cx, cy, 34, -135, frac_deg(f), 4, C_AMB);
+    arc_dot(cx, cy, 34, frac_deg(f), 7, C_HI);
+    cv_text(cx - text_w(ft, val) / 2, cy - ft->h / 2 + 1, ft, val, C_HI);
+    cv_text(cx - text_w(&FONT_S, label) / 2, cy + 40, &FONT_S, label, C_GRAY);
+}
+static void wui_metro(void)
+{
+    char b[8];
+    const wpage_t *pg = &PAGES[wui.page];
+    raw_dial(60, 84, pg->l[0], wui.metro_on ? "ON" : "OFF", wui.metro_on ? 1000 : 0);
+    fmt_int(b, wui.metro_volume); raw_dial(180, 84, pg->l[1], b, wui.metro_volume * 10);
+    raw_dial(60, 184, pg->l[2], wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin ? 1000 : 0);
+    cv_text(124, 152, &FONT_XS, "CLICKS WHILE", C_WHITE);
+    cv_text(124, 168, &FONT_XS, "PLAY RUNS: 4/4,", C_WHITE);
+    cv_text(124, 184, &FONT_XS, "ACCENT ON 1.", C_WHITE);
+    cv_text(124, 204, &FONT_XS, "COUNT-IN: REC", C_TERM_FG);
+    cv_text(124, 220, &FONT_XS, "FROM STOP.", C_TERM_FG);
+}
+static void wui_macros(void)
+{
+    char b[16];
+    int m, i;
+    for (m = 0; m < 4; m++) {
+        int id = pid[wui.page][m], n = 0;
+        int32_t cy = 62 + m * 42, x = 58;
+        if (id < 0) continue;
+        wui_value(b, id, ui_p[id]);
+        arc(28, cy, 18, -135, 135, 4, C_KTRACK);
+        if (ui_p[id] > pmin(id)) arc(28, cy, 18, -135, frac_deg((ui_p[id] - pmin(id)) * 1000 / (pmax(id) - pmin(id))), 4, C_KARC);
+        seq_ctext(28, cy - FONT_XS.h / 2, &FONT_XS, b, C_WHITE);
+        cv_text(58, cy - 17, &FONT_S, PAGES[wui.page].l[m], C_WHITE);
+        for (i = 0; i < 8; i++)
+            if (mx_used(i) && ui_p[P_MX(i, 0)] == S_MAC1 + m) {
+                const char *dn = wt_dst_names[ui_p[P_MX(i, 1)] % D_COUNT];
+                int32_t w = text_w(&FONT_XS, dn);
+                if (x + w > 214) { cv_text(x, cy + 1, &FONT_XS, "...", C_TERM_FG); break; }     /* more than fit: the matrix page has them all */
+                cv_text(x, cy + 1, &FONT_XS, dn, C_TERM_FG);
+                x += w + 8; n++;
+            }
+        if (!n) cv_text(58, cy + 1, &FONT_XS, "NOT ASSIGNED", C_KTRACK);
+    }
+    cv_rect(0, 216, 240, 1, C_TERM_TRACK);
+    (void)hint_row(222, HP1, NH(HP1), 8, 1);
 }
 
 /* ---- rc13 (card 970, UI Designer's spec): the BATTERY page (GLOBAL, after PERFORMANCE) and the low-battery dot ---- */
@@ -3923,6 +4334,11 @@ static void wui_content_page(void)
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
     if (pg->kind == K_PERF) { wui_perf(); return; }
+#if WT_W2
+    if (pg->kind == K_MATRIX) { wui_matrix(); return; }     /* rc18 (card #1408) */
+    if (pg->kind == K_METRO) { wui_metro(); return; }       /* rc18 (card #1414) */
+    if (pg->kind == K_MACROS) { wui_macros(); wui.anim = 1; return; }
+#endif
 #if WT_NODRUMS
     if (pg->kind == K_ABOUT) { wui_about(); return; }
 #endif
@@ -3958,6 +4374,19 @@ static void wui_content_page(void)
     } else
     for (i = 0; i < 4; i++)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
+#if WT_W2
+    if (pid[wui.page][0] >= VP_MD0 && pid[wui.page][0] <= VP_MD3) {     /* rc18 (card #1407): a GOES TO page is one matrix slot: which one, and how many are left */
+        int src = MSRC[pid[wui.page][0] - VP_MD0], sl = src_slot(src, 0), n = 0, fr = mx_free(), k;
+        char tb[24];
+        for (i = 0; i < 8; i++) n += mx_used(i) && ui_p[P_MX(i, 0)] == src;
+        if (sl >= 0 && mx_used(sl)) { str_cpy(tb, "MOD SLOT ", 12); fmt_int(tb + 9, sl + 1); cv_text(126, 160, &FONT_XS, tb, C_WHITE); }
+        else cv_text(126, 160, &FONT_XS, "NOT ASSIGNED", C_WHITE);
+        if (n > 1) { tb[0] = '+'; fmt_int(tb + 1, n - 1); k = (int)str_len(tb); str_cpy(tb + k, " MORE", 8); cv_text(126, 176, &FONT_XS, tb, C_WHITE); }
+        if (fr) { fmt_int(tb, fr); k = (int)str_len(tb); str_cpy(tb + k, " OF 8 FREE", 12); cv_text(126, 192, &FONT_XS, tb, C_TERM_FG); }
+        else cv_text(126, 192, &FONT_XS, "MATRIX FULL 8/8", C_WARN);
+        cv_text(126, 208, &FONT_XS, "GLO: MOD MATRIX", C_TERM_FG);
+    }
+#endif
     if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4]) {      /* the SYNC page: what the clock is doing */
         char tb[24];
         if (!ui_p[P_CLK_SRC]) cv_text(6, 150, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
@@ -3968,6 +4397,38 @@ static void wui_content_page(void)
         cv_text(6, 204, &FONT_XS, "START / STOP ON: START, CONTINUE AND STOP", C_GRAY);
         cv_text(6, 218, &FONT_XS, "FROM THE CLOCK CONTROL THE SEQUENCERS.", C_GRAY);
     }
+#if WT_W2
+    if (pg->btn == B_SAVE && wui.what == W_PAT) {                                     /* rc18 (card #1409): the pattern's name, the pattern slots with their names, what SAVE will do */
+        int k, x = 6, top = wui.pslot > 0 ? wui.pslot - 1 : 0, cur = synth.seq.cur % WT_NPAT;
+        char c1[2], pb[8];
+        cv_text(6, 40, &FONT_XS, "PATTERN NAME", C_DIM);
+        for (k = 0; k < PN_LEN; k++) {
+            c1[0] = wui.qname[k] == ' ' ? '_' : wui.qname[k]; c1[1] = 0;
+            cv_text(x, 52, &FONT_M, c1, k == wui.npos ? C_HI : C_WHITE);
+            if (k == wui.npos) cv_rect(x, 72, 16, 2, C_HI);
+            x += 20;
+        }
+        if (top > WT_NPAT - 4) top = WT_NPAT - 4;
+        for (k = 0; k < 4; k++) {
+            int sl = top + k, on = sl == wui.pslot, has = ((pat_saved >> sl) & 1u) || pat_has_notes(&synth.seq.pat[sl]);
+            int32_t y = 158 + k * 16;
+            uint16_t c = on ? C_BLACK : C_WHITE;
+            const char *st = sl == cur ? "EDITING" : has && !((pat_saved >> sl) & 1u) ? "UNSAVED" : "";
+            if (on) cv_rect(4, y, 232, 15, C_TERM_FG);
+            pb[0] = 'P'; pb[1] = (char)('0' + (sl + 1) / 10); pb[2] = (char)('0' + (sl + 1) % 10); pb[3] = 0;
+            cv_text(10, y, &FONT_XS, pb, on ? C_BLACK : C_TERM_FG);
+            cv_text(46, y, &FONT_XS, pat_name[sl][0] ? pat_name[sl] : has ? "NO NAME" : "EMPTY", pat_name[sl][0] || on ? c : C_KTRACK);
+            cv_text(230 - text_w(&FONT_XS, st), y, &FONT_XS, st, on ? C_BLACK : C_TERM_FG);
+        }
+        if (wui.armed) { /* the confirm pop-up is drawn over the page */ }
+        else if (wui.msg) cv_text(6, 224, &FONT_S, wui.msg == 1 ? "PATTERN SAVED" : "FAILED", wui.msg == 3 ? C_WARN : C_HI);
+        else { pb[0] = 'P'; pb[1] = (char)('0' + (cur + 1) / 10); pb[2] = (char)('0' + (cur + 1) % 10); pb[3] = 0;
+               cv_text(6, 225, &FONT_XS, "SAVE: PATTERN", C_DIM); cv_text(6 + text_w(&FONT_XS, "SAVE: PATTERN ") , 225, &FONT_XS, pb, C_HI);
+               cv_text(6 + text_w(&FONT_XS, "SAVE: PATTERN P00 "), 225, &FONT_XS, "TO THE SLOT", C_DIM); }
+        if (wui.armed || wui.msg) wui.anim = 1;
+        return;                                                                       /* (the four dials are drawn above, as on every SAVE page) */
+    }
+#endif
     if (pg->btn == B_SAVE) {                                                          /* what the flash held at power-on (to see what an update left behind) */
         static const char *const SN[3] = {"NONE", "BAD", "OK"};
         char sb[40];
@@ -4002,7 +4463,7 @@ static void wui_content_page(void)
     }
     if (pg->btn == B_SAVE) {
         const char *nm = uname[wui.slot % NUSER];
-        if (wui.what == 0 || wui.what == 3) {               /* the name being typed, the place being edited underlined */
+        if (wui.what == W_PATCH || wui.what == W_ALL) {     /* the name being typed, the place being edited underlined */
             int k, x = 6; char c1[2];
             cv_text(6, 40, &FONT_XS, "NAME", C_DIM);
             for (k = 0; k < 11; k++) {
@@ -4012,14 +4473,14 @@ static void wui_content_page(void)
                 x += 20;
             }
         }
-        cv_text(6, 160, &FONT_XS, wui.what == 1 ? "STORES ALL 16 PATTERNS" : wui.what == 2 ? 
+        cv_text(6, 160, &FONT_XS, wui.what == W_PATS ? "STORES ALL 16 PATTERNS" : wui.what == W_SETUP ? 
 #if WT_NODRUMS
             "STORES MIDI, SCALE, CLOCK, SHAPES"
 #else
             "STORES DRUMS, KITS, MIDI SETUP"
 #endif
-            : wui.what == 4 ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
-        if (nm[0] && (wui.what == 0 || wui.what == 3 || wui.what == 4)) cv_text(100, 160, &FONT_XS, nm, C_HI);
+            : wui.what == W_ERASE ? "EMPTIES THE SLOT" : nm[0] ? "SLOT IN USE:" : "SLOT IS EMPTY", C_GRAY);
+        if (nm[0] && (wui.what == W_PATCH || wui.what == W_ALL || wui.what == W_ERASE)) cv_text(100, 160, &FONT_XS, nm, C_HI);
         if (wui.armed) { /* the confirm pop-up is drawn over the page */ }
         else if (wui.msg) cv_text(6, 176, &FONT_M, wui.msg == 1 ? "SAVED" : wui.msg == 2 ? "ERASED" : "FAILED", wui.msg == 3 ? C_WARN : C_HI);
         else cv_text(6, 176, &FONT_S, "SAVE TWICE TO CONFIRM", C_DIM);
@@ -4247,6 +4708,36 @@ static void pop_num_name(char *d, int n, int num, const char *name)
     if (k + 2 < n) { d[k++] = ' '; d[k++] = ' '; d[k] = 0; }
     str_cpy(d + k, name ? name : "-", (unsigned)(n - k));
 }
+#if WT_W2
+/* rc18 (card #1409): the confirm says exactly what SAVE will store and what it replaces, for every WHAT */
+static void pop_save(void)
+{
+    const char *title = "SAVE PATCH?", *nm = uname[wui.slot % NUSER];
+    char a[32], b[32];
+    int n;
+    a[0] = b[0] = 0;
+    if (wui.what == W_PATCH || wui.what == W_ALL || wui.what == W_ERASE) {       /* the patch slot's line */
+        if (nm[0]) { str_cpy(b, wui.what == W_ERASE ? "ERASES: " : "REPLACES: ", 12); str_cpy(b + str_len(b), nm, 12); }
+        else { str_cpy(b, "SLOT U", 8); fmt_int(b + 6, wui.slot + 1); str_cpy(b + str_len(b), " IS EMPTY", 12); }
+    }
+    if (wui.what == W_PATCH) { str_cpy(a, "THIS SOUND ONLY, TO U", 24); fmt_int(a + str_len(a), wui.slot + 1); }
+    else if (wui.what == W_PAT) {
+        int src = synth.seq.cur % WT_NPAT, dst = wui.pslot % WT_NPAT;
+        int used = ((pat_saved >> dst) & 1u) || (dst != src && pat_has_notes(&synth.seq.pat[dst]));
+        title = "SAVE PATTERN?";
+        str_cpy(a, "PATTERN P", 12); n = (int)str_len(a); a[n++] = (char)('0' + (src + 1) / 10); a[n++] = (char)('0' + (src + 1) % 10);
+        str_cpy(a + n, " TO SLOT P", 12); n = (int)str_len(a); a[n++] = (char)('0' + (dst + 1) / 10); a[n++] = (char)('0' + (dst + 1) % 10); a[n] = 0;
+        if (used) { str_cpy(b, "REPLACES: ", 12); str_cpy(b + 10, pat_name[dst][0] ? pat_name[dst] : "NO NAME", 12); }
+        else str_cpy(b, "SLOT IS EMPTY", 16);
+    }
+    else if (wui.what == W_PATS) { title = "SAVE ALL PATTERNS?"; str_cpy(a, "ALL 16 PATTERN SLOTS", 24); }
+    else if (wui.what == W_SETUP) { title = "SAVE SETUP?"; str_cpy(a, "MIDI, SCALE, CLOCK, SHAPES", 30); }
+    else if (wui.what == W_ALL) { title = "SAVE ALL?"; str_cpy(a, "PATCH + ALL PATTERNS + SETUP", 30); }
+    else if (wui.what == W_ERASE) { title = "ERASE SLOT?"; str_cpy(a, "EMPTIES PATCH SLOT U", 24); fmt_int(a + str_len(a), wui.slot + 1); }
+    /* K1-K4 already drop the arm; SAVE does the thing. YES is that key. */
+    pop_confirm(title, a, b[0] ? b : 0, "K1-K4", "SAVE", "NO", "YES", 1, "K1-K4  SAVE");
+}
+#else
 static void pop_save(void)
 {
     const char *title = "SAVE PATCH?", *a = "SLOT IS EMPTY", *b = 0;
@@ -4266,6 +4757,7 @@ static void pop_save(void)
     /* K1-K4 already drop the arm; SAVE does the thing. YES is that key. */
     pop_confirm(title, a, b, "K1-K4", "SAVE", "NO", "YES", 1, "K1-K4  SAVE");
 }
+#endif
 /* rows of S. More than nine keeps the selected row in the middle and shows the ones next to it.
  * sel < 0: nothing is the current row, so every row is the dim green bar. */
 static void pop_list(const char *const *rows, int n, int sel, const char *foot)
@@ -4302,9 +4794,9 @@ static void pop_list(const char *const *rows, int n, int sel, const char *foot)
 static void pop_nav(void)
 {
     int ni = nav_index(wui.navbtn), n = nav_count(ni), j, sel = -1;
-    char store[9][28];
-    const char *rows[9];
-    for (j = 0; j < n && j < 9; j++) {
+    char store[NAV_MAX][28];
+    const char *rows[NAV_MAX];
+    for (j = 0; j < n && j < NAV_MAX; j++) {
         pop_num_name(store[j], 28, j + 1, NAV[ni].t[j]);
         rows[j] = store[j];
         if (title_page(NAV[ni].t[j]) == wui.page) sel = j;

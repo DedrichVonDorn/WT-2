@@ -333,7 +333,7 @@ int main(int argc, char **argv)
     }
     shot("Sequencer", "steps_pattern", "SEQ with a pattern (accent on 5, slide on 7, 50% chance on 8, a 2-step note on 13)", "Cards tinted where a step has a note; bars = velocity; marks = accent / slide / tie / chance.");
     sim_keys = 1u << key_of_slot[4]; frame(); turn(EN_K1, 1); frame();
-    shot("Sequencer", "steps_held", "Hold a white key (step) on STEPS", "Held step outlined in white; K1 note, K2 velocity, K3 gate (with ARP held: chance), K4 length; ENV accent, LFO slide, SAVE clear, OCT -/+ octave.");
+    shot("Sequencer", "steps_held", "Hold a white key (step) on STEPS", "Held step outlined in white; rc18: four dials, K1 NOTE, K2 VEL, K3 NOTE LEN, K4 GATE (with ARP held: chance); ENV accent, LFO slide, SAVE clear, OCT -/+ octave. A tap switches a step on / off; a long press only edits it.");
     sim_keys = 0; frame(); wui.held = -1;
     turn(EN_SELECT, 1);
     shot("Sequencer", "steps_page2", "SELECT right on STEPS (pattern longer than 16)", "Steps 17-32.");
@@ -342,8 +342,8 @@ int main(int argc, char **argv)
     shot("Sequencer", "steps_playing", "Press PLAY", "Playhead step outlined in yellow.");
     press(B_PLAY); for (k = 0; k < 40; k++) frame();
     press(B_REC); frame();
-    shot("Sequencer", "steps_rec", "Press REC (stopped: STEP ENTRY)", "STEP ENTRY: a key writes the cursor step and the cursor moves on by INC; K1 VEL K2 GATE K3 LEN K4 INC; OCT- rest, OCT+ tie. REC again leaves.");
-    press(B_REC);
+    shot("Sequencer", "steps_rec", "Press REC (stopped: STEP ENTRY)", "STEP ENTRY: a key writes the cursor step and the cursor moves on by INC; K1 VEL K2 GATE K3 NOTE LEN K4 INC; OCT- rest, OCT+ tie. rc18: REC is the next step, SEQ leaves.");
+    press(B_SEQ);
     cur_pat()->rsv[0] = 16; cur_pat()->rsv[1] = 16; wui.sp = 0; frame();
     shot("Sequencer", "steps_loop_bar", "SEQ > PATTERN LENGTH: LOOP BAR = BAR 2", "Bar 1 is outside the looped bar 2, so its steps are blanked (they do not play).");
     cur_pat()->rsv[0] = 0; cur_pat()->rsv[1] = 0; wui.sp = 0;
@@ -368,7 +368,7 @@ int main(int argc, char **argv)
     press(B_SAVE);
     shot("Save", "save_saved", "Press SAVE again", "SAVED (3 s).");
     for (k = 0; k < 200; k++) frame();
-    turn(EN_K2, 1); shot("Save", "save_what_patterns", "SAVE page: K2 = PATTERNS", "Stores all 16 patterns.");
+    turn(EN_K2, 1); turn(EN_K2, 1); shot("Save", "save_what_patterns", "SAVE page: K2 = ALL PATTERNS (rc18: PATTERN, one pattern into a slot, comes before it)", "Stores all 16 patterns.");
     turn(EN_K2, 1); shot("Save", "save_what_setup", "SAVE page: K2 = SETUP+SHAPES", "Stores MIDI, scale, clock settings and the user LFO shapes.");
     turn(EN_K2, 1); shot("Save", "save_what_all", "SAVE page: K2 = ALL", "Patch, patterns and setup together.");
     turn(EN_K2, 1); shot("Save", "save_what_erase", "SAVE page: K2 = ERASE", "Empties the slot; shows the name in it.");
@@ -408,9 +408,9 @@ int main(int argc, char **argv)
     clear_ui_state(); seq_demo();
     press(B_EDIT); turn(EN_SELECT, 4);
     shot("rc10", "rc10_step_edit", "STEPS: press EDIT, SELECT to step 5", "STEP EDIT: white cursor; K1 NOTE K2 VEL K3 GATE K4 COND (5-100 %, then the trig conditions); a key replaces the note, keys within 50 ms a chord.");
-    press(B_SEL);
-    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: tap SEL", "Page 2/2 (shown at the end of header line 2): K1 LEN, K2 SLIDE, K3 TIE, K4 LOCK (rc12: the chosen parameter's lock on this step, OFF here).");
-    press(B_SEL); turn(EN_SELECT, 3); turn(EN_K4, 5); turn(EN_K4, 8);
+    press(B_OCTUP);
+    shot("rc10", "rc10_step_edit_page2", "STEP EDIT: press OCT+ (or tap SEL)", "Page 2/3 (shown at the end of header line 2): K1 NOTE LEN, K2 SLIDE, K3 TIE, K4 LOCK (rc12: the chosen parameter's lock on this step, OFF here).");
+    press(B_OCTDN); turn(EN_SELECT, 3); turn(EN_K4, 5); turn(EN_K4, 8);
     shot("rc10", "rc10_step_edit_cond", "STEP EDIT on step 8: K4 past 100 %", "A trig condition by name (here 1:3); the cond mark on the step.");
     press(B_SEQ); wui.sp = 0;
 #endif
@@ -460,8 +460,8 @@ int main(int argc, char **argv)
     /* rc10: STEP ENTRY, ACCENT and the red accent outline on the grid (in the places of the rc8 step-mode shots) */
     press(B_SEQ); clear_ui_state(); cur_pat()->trans = 24; seq_demo();
     press(B_REC); for (i = 0; i < 2; i++) { sim_keys = 1u << slot_key[i * 2]; frame(); sim_keys = 0; frame(); fm1_ms += 100; }
-    shot("rc10", "rc10_step_entry", "STEPS stopped: press REC, play two keys", "STEP ENTRY: the cursor moves on by INC; K1 VEL (PLAY = key velocity) K2 GATE K3 LEN K4 INC.");
-    press(B_REC); clear_ui_state();
+    shot("rc10", "rc10_step_entry", "STEPS stopped: press REC, play two keys", "STEP ENTRY: the cursor moves on by INC; K1 VEL (PLAY = key velocity) K2 GATE K3 NOTE LEN K4 INC. rc18: REC is the next step, SEQ leaves.");
+    press(B_SEQ); clear_ui_state();
     sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
     shot("rc10", "rc10_accent", "STEPS: SEL + SEQ", "ACCENT: white keys toggle accents (red outline); K1 the accent amount. The keys' lights blink on accents.");
     sim_buttons = 1u << B_SEL; frame(); press(B_SEQ); sim_buttons = 0; frame();
@@ -477,18 +477,18 @@ int main(int argc, char **argv)
         clear_ui_state(); seq_demo(); drain();
         lk_set(p0, 15, P_F_CUTOFF, 837); lk_set(p0, 15, P_F_RESO, 600); lk_set(p0, 2, P_F_CUTOFF, 300); lk_set(p0, 7, lkp_id[4], -1000); lk_set(p0, 10, lkp_id[21], 200);
         press(B_EDIT); turn(EN_SELECT, 15); press(B_SEL); wui.lk_sel = 0; wui.toast_t = 0;
-        shot("rc12", "rc12_step_edit_lock", "STEP EDIT on step 16, tap SEL (2/2); K4 turned right", "K4 LOCK: the cutoff locked to 62 % on this step (C 62). The white dot marks a step with locks. SEL+K4 picks the parameter, SEL+REC clears the step's locks.");
+        shot("rc12", "rc12_step_edit_lock", "STEP EDIT on step 16, tap SEL (2/3); K4 turned right", "K4 LOCK: the cutoff locked to 62 % on this step (C 62). The white dot marks a step with locks. SEL+K4 picks the parameter, SEL+REC clears the step's locks.");
         turn(EN_SELECT, -3);
-        shot("rc12", "rc12_step_edit_lock_off", "STEP EDIT 2/2, SELECT to step 13", "No cutoff lock on this step: C OFF. Turning K4 right records one, starting from the sound's own value.");
+        shot("rc12", "rc12_step_edit_lock_off", "STEP EDIT 2/3, SELECT to step 13", "No cutoff lock on this step: C OFF. Turning K4 right records one, starting from the sound's own value.");
         turn(EN_SELECT, -5); for (k2 = 0; k2 < 4; k2++) { sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, 1); sim_buttons &= ~(1u << B_SEL); frame(); } wui.toast_t = 0;
-        shot("rc12", "rc12_step_edit_lock_wide", "STEP EDIT 2/2 on step 8, SEL+K4 to A WARP", "A centred parameter locked at its bottom: -100 in the dial and the tag under it (LOCK XA), as XA -100 is wider than the dial.");
+        shot("rc12", "rc12_step_edit_lock_wide", "STEP EDIT 2/3 on step 8, SEL+K4 to A WARP", "A centred parameter locked at its bottom: -100 in the dial and the tag under it (LOCK XA), as XA -100 is wider than the dial.");
         sim_buttons |= 1u << B_SEL; frame(); turn(EN_K4, -3); sim_buttons &= ~(1u << B_SEL); frame();
-        shot("rc12", "rc12_lock_pick", "STEP EDIT 2/2: hold SEL and turn K4", "The parameter K4 locks, by name (here RESONANCE), for 1.5 s.");
+        shot("rc12", "rc12_lock_pick", "STEP EDIT 2/3: hold SEL and turn K4", "The parameter K4 locks, by name (here RESONANCE), for 1.5 s.");
         wui.toast_t = 0; turn(EN_SELECT, -6); turn(EN_K4, 1);
-        shot("rc12", "rc12_lock_needs_note", "STEP EDIT 2/2 on an empty step: turn K4", "A step takes locks only when it has a note.");
+        shot("rc12", "rc12_lock_needs_note", "STEP EDIT 2/3 on an empty step: turn K4", "A step takes locks only when it has a note.");
         wui.toast_t = 0; turn(EN_SELECT, 14);
         sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
-        shot("rc12", "rc12_locks_cleared", "STEP EDIT 2/2 on step 16: SEL + REC", "Clears that step's locks; its note stays (SEL + REC on page 1/2 clears the step and its locks).");
+        shot("rc12", "rc12_locks_cleared", "STEP EDIT 2/3 on step 16: SEL + REC", "Clears that step's locks; its note stays (SEL + REC on page 1/3 clears the step and its locks).");
         wui.toast_t = 0; lk_set(p0, 15, P_F_CUTOFF, 837); lk_set(p0, 15, P_F_RESO, 600);
         press(B_SEQ); wui.sp = 0;
         shot("rc12", "rc12_grid_locks", "STEPS (GRID) with parameter locks", "Steps 3, 8, 11 and 16 have locks: a 4 x 4 white dot at the cell's lower right (on filled steps).");
@@ -601,6 +601,92 @@ int main(int argc, char **argv)
         for (j = 0; j < 3; j++) wq_put(WC_PARAM, (uint8_t)P_ENV(j, E_HLD), ui_p[P_ENV(j, E_HLD)]);
         drain(); wui.page = (int8_t)page_named("ENV HOLD");
         shot("rc17", "rc17_env_hold", "ENV, four presses: ENV HOLD", "K1 AMP HOLD, K2 ENV 2 HOLD, K3 ENV 3 HOLD (standard dials), K4 empty, no hint rows.");
+        memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
+    }
+#endif
+
+#if WT_W2
+    /* rc18 (cards #1406, #1407, #1408, #1409, #1414; appended): the Nov 15 hardware-test fixes */
+    {   int16_t keep[P_COUNT];
+        int kp, mv = wui.metro_volume;
+        clear_ui_state(); wui.popup = 0; wui.jl = 0; memcpy(keep, ui_p, sizeof keep);
+        for (k = 0; k < WT_NPAT; k++) { lk_clear_pat(k); pn_set(k, "", 0); }
+        pat_saved = 0; wt_seq_play(&synth, 0); wui.play_t = 0; synth.seq.cur = 0; synth.seq.next = 255; drain();
+        cur_pat()->trans = 24; seq_demo(); cur_pat()->len = 16; wui.metro_on = 0; wt_metro_set(&synth, 0, 0);
+        shot("rc18", "rc18_grid", "SEQ: STEPS (the grid), nothing held", "Four dials the knobs turn: K1 PAT LEN, K2 RATE, K3 BPM (1 a detent), K4 METRONOME (right ON, left OFF). Hints: KEYS tap on/off, hold edit; SELECT step edit; REC entry.");
+        sim_keys = 1u << slot_key[2]; for (k = 0; k < 24; k++) frame();
+        shot("rc18", "rc18_grid_held", "STEPS: hold a step's white key", "The held step's dials: K1 NOTE, K2 VEL, K3 NOTE LEN, K4 GATE. Hints: ENV accent, LFO slide, SAVE clear, OCT -/+ octave. Letting go of a long press leaves the step on.");
+        sim_keys = 0; frame();
+        press(B_EDIT); turn(EN_SELECT, 2);
+        shot("rc18", "rc18_step_edit_page1", "STEPS: EDIT (or SELECT), SELECT to step 3", "STEP EDIT 1/3: NOTE VEL GATE COND. Hint: OCT -/+ KNOBS turns the knob pages.");
+        press(B_OCTUP); press(B_OCTUP); turn(EN_K1, 6); turn(EN_K2, 3);
+        shot("rc18", "rc18_step_edit_page3", "STEP EDIT: OCT+ twice; K1 and K2 turned right", "STEP EDIT 3/3: this step's own CUTOFF and RESO (parameter locks), DRIVE and WT POS not locked (--). SEL + REC unlocks.");
+        press(B_SEQ); press(B_REC);
+        shot("rc18", "rc18_step_entry", "STEPS stopped: press REC", "STEP ENTRY: hints KEYS write note, REC next step, OCT- rest, OCT+ tie, SEQ done. K3 is NOTE LEN.");
+        press(B_REC); press(B_REC);
+        shot("rc18", "rc18_step_entry_rec_twice", "STEP ENTRY: press REC twice", "The cursor two steps on; nothing was written.");
+        press(B_SEQ);
+        sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1); sim_buttons = 0; frame();
+        shot("rc18", "rc18_grid_shifted", "STEPS: hold SEL, turn ALGORITHM two clicks right", "Every note of the pattern two steps later (around the pattern's 16 steps); the locks went with them.");
+        sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, -1); turn(EN_ALGO, -1); sim_buttons = 0; frame();
+        turn(EN_K4, 1); wui.play_t = 0; press(B_PLAY); press(B_REC); for (k = 0; k < 400 && synth.seq.pos != 9; k++) frame();
+        wui.dirty = 1;
+        shot("rc18", "rc18_grid_rec_live", "STEPS: K4 right (metronome ON), PLAY, REC", "Recording live: REC LIVE in the header, K4 METRONOME ON, hints KEYS write the nearest step, K4 metronome, REC done.");
+        press(B_REC); wt_seq_play(&synth, 0); wui.play_t = 0; wui.rec = 0; drain();
+        wui.page = (int8_t)page_named("METRONOME"); turn(EN_K3, 1);
+        shot("rc18", "rc18_metronome_page", "SEQ, last page (or hold SEQ, white key 7)", "METRONOME: K1 ON / OFF, K2 VOLUME, K3 COUNT-IN. The same three settings as the SEL + SEQ pop-up.");
+        turn(EN_K3, -1); turn(EN_K1, -1); wui.metro_volume = (uint8_t)mv;
+        wui.page = (int8_t)page_named("PATTERN"); sim_buttons = 1u << B_SEQ; for (k = 0; k < 15; k++) frame();
+        shot("rc18", "rc18_seq_list", "Hold SEQ", "SEQ's list has METRONOME as row 7.");
+        clear_ui_state();
+        /* the matrix: d-quantum uses all eight slots */
+        for (kp = 0; kp < WT_NPATCHES && strcmp(wt_patch_names[kp], "d-quantum"); kp++) ;
+        wui_load_patch(kp); drain();
+        wui.page = (int8_t)page_named("PERFORM");
+        shot("rc18", "rc18_perform_macros", "GLO (d-quantum loaded)", "PERFORM: each macro with its value and what the matrix sends it to (NOT ASSIGNED when nothing). Hint: GLO again is MOD MATRIX.");
+        wui.page = (int8_t)page_named("MOD MATRIX"); wui.mx_row = 0; turn(EN_K1, 1); turn(EN_K1, 1);
+        shot("rc18", "rc18_mod_matrix", "GLO twice: MOD MATRIX; K1 two clicks", "The eight slots: source > destination, amount. K1 the cursor (slot 3), K2 SOURCE, K3 DEST, K4 AMOUNT.");
+        wui.page = (int8_t)page_named("PERFORM"); sim_buttons = 1u << B_GLO; for (k = 0; k < 15; k++) frame();
+        shot("rc18", "rc18_glo_list", "Hold GLO", "GLOBAL's list: MOD MATRIX is row 2 (10 rows; 9 show).");
+        clear_ui_state();
+        wui.page = (int8_t)page_named("FILTER");
+        shot("rc18", "rc18_dial_source_filter", "HOME: FILTER (d-quantum)", "CUTOFF is moved by ENV2 and one more source: ENV2+ in green under the value, inside the green range ring.");
+        wui.page = (int8_t)page_named("DELAY");
+        shot("rc18", "rc18_dial_source_delay", "FX: DELAY (d-quantum)", "SYNTH SEND is moved by MAC4 (macro 4).");
+        wui.page = (int8_t)page_named("OSC A");
+        shot("rc18", "rc18_dial_source_osc_a", "EDIT: OSC A (d-quantum)", "WT POS is moved by ENV2: the tag fits between the small dial's arc ends.");
+        wui.page = (int8_t)page_named("LFO 2 GOES TO"); frame();
+        shot("rc18", "rc18_goes_to_full_page", "LFO: LFO 2 GOES TO (d-quantum)", "NOT ASSIGNED, MATRIX FULL 8/8, GLO: MOD MATRIX: why GOES TO cannot take a destination here.");
+        turn(EN_K1, 1);
+        shot("rc18", "rc18_goes_to_full_toast", "LFO 2 GOES TO with the matrix full: turn K1", "MOD MATRIX IS FULL / FREE A SLOT; the dial stays at NONE (it used to move and spring back).");
+        wui.toast_t = 0;
+        wui.page = (int8_t)page_named("LFO 1 GOES TO"); wui_load_patch(1); drain(); frame();
+        shot("rc18", "rc18_goes_to_slot", "LFO: LFO 1 GOES TO (pad)", "MOD SLOT 1, +1 MORE (LFO 1 has two destinations), 6 OF 8 FREE.");
+        /* SAVE: one pattern into a slot */
+        wui_load_patch(0); drain(); clear_ui_state(); seq_demo(); cur_pat()->len = 16;
+        wui.page = (int8_t)page_named("SAVE"); wui.what = W_PATCH; wui.slot = 0; frame();
+        turn(EN_K2, 1); for (k = 0; k < 20; k++) frame();
+        { static const char NM8[] = "ACIDLINE"; for (k = 0; k < 8; k++) wui.qname[k] = NM8[k]; wui.npos = 7; }
+        turn(EN_K1, 1); turn(EN_K1, 1); for (k = 0; k < 20; k++) frame();
+        { static const char NM8[] = "ACIDLINE"; for (k = 0; k < 8; k++) wui.qname[k] = NM8[k]; }
+        shot("rc18", "rc18_save_pattern", "SAVE: K2 = PATTERN, K1 to P03, a name typed with K3 / K4", "The pattern's name (8 places), K1 the pattern slot P01-P16, and the slots with their names: P01 is the one being edited, P03 is empty.");
+        press(B_SAVE);
+        shot("rc18", "rc18_save_pattern_confirm", "SAVE: PATTERN, press SAVE once", "SAVE PATTERN? PATTERN P01 TO SLOT P03, SLOT IS EMPTY. NO (K1-K4), YES (SAVE).");
+        press(B_SAVE);
+        shot("rc18", "rc18_save_pattern_saved", "Press SAVE again", "PATTERN SAVED: P03 has the pattern and its name; only that slot went to the flash.");
+        wui.msg = 0; frame(); press(B_SAVE);
+        shot("rc18", "rc18_save_pattern_replaces", "SAVE: PATTERN into a slot that has a pattern, press SAVE once", "SAVE PATTERN? PATTERN P01 TO SLOT P03, REPLACES: ACIDLINE.");
+        turn(EN_K3, 1); wui.armed = 0;
+        turn(EN_K2, 1); press(B_SAVE);
+        shot("rc18", "rc18_save_all_patterns_confirm", "SAVE: K2 = ALL PATTERNS, press SAVE once", "SAVE ALL PATTERNS? ALL 16 PATTERN SLOTS.");
+        wui.armed = 0; wui.what = W_PATCH; frame(); for (k = 0; k < 20; k++) frame(); press(B_SAVE);
+        shot("rc18", "rc18_save_patch_confirm", "SAVE: K2 = PATCH, press SAVE once", "SAVE PATCH? THIS SOUND ONLY, TO U1; SLOT U1 IS EMPTY.");
+        wui.armed = 0; wui.what = W_ALL; frame(); press(B_SAVE);
+        shot("rc18", "rc18_save_all_confirm", "SAVE: K2 = ALL, press SAVE once", "SAVE ALL? PATCH + ALL PATTERNS + SETUP.");
+        wui.armed = 0; wui.what = W_PATCH; wui.msg = 0;
+        for (k = 0; k < OBJ_NOBJ; k++) fs_len[k] = -1;
+        for (k = 0; k < WT_NPAT; k++) { lk_clear_pat(k); pn_set(k, "", 0); }
+        pat_saved = 0; user_scan(); qname_load();
         memcpy(ui_p, keep, sizeof keep); wui_sync(); clear_ui_state();
     }
 #endif

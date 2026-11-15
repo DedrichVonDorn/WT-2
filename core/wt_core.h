@@ -276,6 +276,10 @@ typedef struct {
         const int16_t *p0[WT_MAXUNI], *p1[WT_MAXUNI], *p2[WT_MAXUNI], *p3[WT_MAXUNI];
         int sh[WT_MAXUNI];
         int32_t ff, ff2, morph, rawnorm;
+        /* rc18 (card #1415): what inc[] and wl[] / wr[] were made from, so a block that asks for the same again keeps them: the pitch and
+         * (bit 31 set) detune spread and lane count; (bit 31 set) blend, level and spread, and pan with the lane count. 0 = nothing yet. */
+        int32_t kpitch;
+        uint32_t kdet, kgain, kpan;
     } o[2];
     int32_t subinc, sub_wl, sub_wr;
     int subw, subflt, noiflt;

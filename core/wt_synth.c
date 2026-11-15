@@ -1342,8 +1342,9 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
                         (P[P_OSC(o, O_OCT)] * 12 + P[P_OSC(o, O_SEMI)]) * 256 + P[P_OSC(o, O_FINE)] * 256 / 100 +
                         mod[D_PITCH + o] * 24 * 256 / 1000;
         int32_t detmax = det * det * 256 / 1000000;
-        int32_t w[WT_MAXUNI], sumsq = 0, nrm, f0, f1, g0 = 0, g1 = 0;
+        int32_t w[WT_MAXUNI], sumsq = 0, nrm = 0, f0, f1, g0 = 0, g1 = 0;
         uint32_t ratio = 256;
+        int same_inc, same_gain;
         int mode = P[P_OSC(o, O_WARPMODE)], use2;
         v->o[o].on = P[P_OSC(o, O_ON)] && t && (lev > 0 || other_fm > 0 || other_pd > 0);
         if (!v->o[o].on) continue;
@@ -1365,18 +1366,35 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             else if (v->o[o].ff2 > 65536 - 256 && g0 < t2->nframes - 1) { g0++; v->o[o].ff2 = 0; }
             g1 = g0 + 1 < t2->nframes ? g0 + 1 : g0;
         }
-        for (u = 0; u < n; u++) {
-            int32_t centre = (n >= 3 && (n & 1) && u == n / 2);
-            w[u] = (n >= 3 && (n & 1) && !centre) ? P[P_OSC(o, O_BLEND)] * 1024 / 1000 : 1024;
-            sumsq += w[u] * w[u] / 16;
+        /* rc18 (card #1415): a held note asks for the same lane increments and the same lane gains block after block. The increments are
+         * a function of the pitch, the detune spread and the lane count; the gains of blend, level, pan, spread and the lane count. Both
+         * sets stay in the voice with what they were made from (kpitch / kdet, kgain / kpan), and a block with the same keys keeps them:
+         * no pitch table look-ups, no norm, no gain divides, no pan gains. The table levels and frame pointers below are always redone
+         * (a table may have been replaced under the same pointer). The keys are exact: a key that would not fit its bits is not kept. */
+        {   const int32_t blend = P[P_OSC(o, O_BLEND)], spread = P[P_OSC(o, O_SPREAD)];
+            const uint32_t kd = 0x80000000u | (uint32_t)detmax | ((uint32_t)n << 12);
+            const uint32_t kg = 0x80000000u | (uint32_t)blend | ((uint32_t)lev << 10) | ((uint32_t)spread << 20);
+            const uint32_t kp = (uint32_t)(pan + 524288) | ((uint32_t)n << 20);
+            const int fits = detmax >= 0 && detmax < 4096 && blend >= 0 && blend < 1024 && spread >= 0 && spread < 1024 && pan > -524288 && pan < 524288;
+            same_inc = fits && v->o[o].kpitch == pitch && v->o[o].kdet == kd;
+            same_gain = fits && v->o[o].kgain == kg && v->o[o].kpan == kp;
+            v->o[o].kpitch = pitch; v->o[o].kdet = fits ? kd : 0;
+            v->o[o].kgain = fits ? kg : 0; v->o[o].kpan = kp;
         }
-        /* rc18 (card #1415): the lanes' weights are at most 1024 each, so the sum is far inside 32 bits: the 32-bit root (the 64-bit
-         * one stays for a sum that would not fit) */
-        nrm = (uint32_t)sumsq < (1u << 28) ? (int32_t)isqrt32((uint32_t)sumsq * 16u) : (int32_t)wt_isqrt((uint64_t)sumsq * 16u);
+        if (!same_gain) {
+            for (u = 0; u < n; u++) {
+                int32_t centre = (n >= 3 && (n & 1) && u == n / 2);
+                w[u] = (n >= 3 && (n & 1) && !centre) ? P[P_OSC(o, O_BLEND)] * 1024 / 1000 : 1024;
+                sumsq += w[u] * w[u] / 16;
+            }
+            /* rc18 (card #1415): the lanes' weights are at most 1024 each, so the sum is far inside 32 bits: the 32-bit root (the 64-bit
+             * one stays for a sum that would not fit) */
+            nrm = (uint32_t)sumsq < (1u << 28) ? (int32_t)isqrt32((uint32_t)sumsq * 16u) : (int32_t)wt_isqrt((uint64_t)sumsq * 16u);
+        }
         for (u = 0; u < n; u++) {
             int32_t off = uni_off[n][u];
-            int32_t pu = pitch + (off * detmax >> 10), gain;
-            uint32_t inc = wt_pitch_inc(pu), ie = ratio == 256u ? inc : (uint32_t)(((uint64_t)inc * ratio) >> 8);   /* rc18: no SYNC = x 256 >> 8 = inc itself */
+            uint32_t inc = same_inc ? v->o[o].inc[u] : wt_pitch_inc(pitch + (off * detmax >> 10));
+            uint32_t ie = ratio == 256u ? inc : (uint32_t)(((uint64_t)inc * ratio) >> 8);   /* rc18: no SYNC = x 256 >> 8 = inc itself */
             uint32_t hmax;
             int L = 0, lg;
             if (fm) {   /* leave room for the modulation: ie x (1000 + 2 fm) / 1000, the low 32 bits. rc18 (card #1415): = ie + ie x fm / 500, taken
@@ -1393,13 +1411,15 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             v->o[o].p0[u] = t->lev[L] + ((size_t)f0 << lg);
             v->o[o].p1[u] = t->lev[L] + ((size_t)f1 << lg);
             if (use2) { v->o[o].p2[u] = t2->lev[L] + ((size_t)g0 << lg); v->o[o].p3[u] = t2->lev[L] + ((size_t)g1 << lg); }
-            /* rc18 (card #1415): the weight is an int16 x 1024 / 1000 at most, so w x 32768 fits 32 bits; and for a gain that is not
-             * negative, (gain x lev x 32768 / 1000) >> 15 is gain x lev / 1000 exactly (both round down). Two 64-bit divides per lane
-             * and control block became two 32-bit ones. */
-            gain = (w[u] * 32768) / (nrm ? nrm : 1);
-            if (gain >= 0 && gain <= 65536) gain = gain * lev / 1000;
-            else gain = (int32_t)(((int64_t)gain * lev * 32768 / 1000) >> 15);
-            pan_lr(gain, pan + off * P[P_OSC(o, O_SPREAD)] / 1024, &v->o[o].wl[u], &v->o[o].wr[u]);
+            if (!same_gain) {
+                /* rc18 (card #1415): the weight is an int16 x 1024 / 1000 at most, so w x 32768 fits 32 bits; and for a gain that is not
+                 * negative, (gain x lev x 32768 / 1000) >> 15 is gain x lev / 1000 exactly (both round down). Two 64-bit divides per lane
+                 * and control block became two 32-bit ones. */
+                int32_t gain = (w[u] * 32768) / (nrm ? nrm : 1);
+                if (gain >= 0 && gain <= 65536) gain = gain * lev / 1000;
+                else gain = (int32_t)(((int64_t)gain * lev * 32768 / 1000) >> 15);
+                pan_lr(gain, pan + off * P[P_OSC(o, O_SPREAD)] / 1024, &v->o[o].wl[u], &v->o[o].wr[u]);
+            }
         }
     }
     /* sub oscillator. rc18 (card #1415): SUB off = its gains 0 and nothing else worked out (voice_render reads the rest only when a

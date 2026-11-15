@@ -38,6 +38,11 @@ cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -I
 # rc16: the reverb's HI CUT on the device code path; open = rc15 bit for bit (tests/rv_hicut_golden.txt, rendered by the rc15 core)
 cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/rv_hicut_test tests/rv_hicut_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
 ./build/rv_hicut_test
+# rc19 (card #1415): the core's CPU work must not change a sample: 51 sustained-chord scenes on the device code path against the
+# hashes the rc17 core gave, and the 32-bit arithmetic that replaced 64-bit arithmetic against the rc17 lines (tests/cpu_bench.c).
+cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/cpu_bench tests/cpu_bench.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c
+./build/cpu_bench --check
+./build/cpu_bench --math
 # rc6 metronome: dry stereo click, timing, accent, count-in and external clock hold.
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/metronome_test tests/metronome_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/metronome_test

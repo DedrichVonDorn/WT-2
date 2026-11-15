@@ -1118,6 +1118,14 @@ static void wt2_alloc_lanes(wt_synth_t *s)
         s->lane_of[id] = (int8_t)w;
     }
 }
+#endif
+/* x x lv / 1000 (lv 0..1000). rc18 (card #1415): a sample under 2^20 (any sane mix) times 1000 fits 32 bits; a 64-bit divide otherwise, as before */
+static inline int32_t lvl1000(int32_t x, int32_t lv)
+{
+    if (x > -1048576 && x < 1048576 && lv >= 0 && lv <= 1000) return x * lv / 1000;
+    return (int32_t)(((int64_t)x * lv) / 1000);
+}
+#if WT_NODRUMS
 static void wt2_grab_gd(wt_synth_t *s)
 {
     int i, best = -1, k;
@@ -1127,13 +1135,25 @@ static void wt2_grab_gd(wt_synth_t *s)
     if (best < 0) return;
     for (k = 0; k < 6; k++) s->hold_gd[k] = s->v[best].gd[k];
 }
-static void wt2_q15_ramp(int32_t *L, int32_t *R, int n, int32_t g0, int32_t g1)
+/* The 1/sqrt(voices) gain, ramped over the block from g0 to g1, then the 6 dB of headroom (>> 1).
+ * rc18 (card #1415): a chord that is not changing has g0 = g1, and one voice has unity: no ramp to work out (it was a 64-bit divide
+ * per sample, moving or not), and at unity no multiply either. A moving gain differs by less than 2^16, so its ramp is 32-bit. */
+static void wt2_q15_ramp(int32_t *L, int32_t *R, int32_t g0, int32_t g1)
 {
     int i;
-    for (i = 0; i < n; i++) {
-        int32_t g = g0 + (int32_t)(((int64_t)(g1 - g0) * (i + 1)) / n);
-        L[i] = (int32_t)(((int64_t)L[i] * g) >> 15);
-        R[i] = (int32_t)(((int64_t)R[i] * g) >> 15);
+    if (g0 == g1) {
+        if (g0 == 32768) { for (i = 0; i < WT_CTL; i++) { L[i] >>= 1; R[i] >>= 1; } return; }     /* (x x 32768) >> 15 is x */
+        for (i = 0; i < WT_CTL; i++) {
+            L[i] = (int32_t)(((int64_t)L[i] * g0) >> 15) >> 1;
+            R[i] = (int32_t)(((int64_t)R[i] * g0) >> 15) >> 1;
+        }
+        return;
+    }
+    for (i = 0; i < WT_CTL; i++) {
+        int32_t d = g1 - g0;
+        int32_t g = g0 + (d >= -65536 && d <= 65536 ? d * (i + 1) / WT_CTL : (int32_t)(((int64_t)d * (i + 1)) / WT_CTL));
+        L[i] = (int32_t)(((int64_t)L[i] * g) >> 15) >> 1;
+        R[i] = (int32_t)(((int64_t)R[i] * g) >> 15) >> 1;
     }
 }
 /* ---- WT-2 Clipper (integer only, so the device, native and wasm builds agree to the bit) ---- */
@@ -1214,7 +1234,7 @@ static void wt2_ride(wt_synth_t *s, int32_t *L, int32_t *R)
     int32_t want = 32768, g, d;
     const int32_t thr = 26214;                                   /* about -2 dBFS */
     if (peak > thr) {
-        want = (int32_t)(((int64_t)thr << 15) / peak);
+        want = (thr << 15) / peak;                               /* rc18 (card #1415): 26214 << 15 fits 32 bits. A loud chord took a 64-bit divide here on every sample */
         if (want < 1024) want = 1024;
     }
     g = s->lim_g > 0 ? s->lim_g : 32768;
@@ -1952,7 +1972,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
-        memset(accL, 0, WT_CTL * sizeof(int32_t)); memset(accR, 0, WT_CTL * sizeof(int32_t));
+        for (k = 0; k < WT_CTL; k++) accL[k] = accR[k] = 0;      /* rc18 (card #1415): words, not the device's byte-at-a-time memset */
         s->cur_blk = b / WT_CTL;
         t0 = TICK();
         wt_seq_block(s);
@@ -2035,9 +2055,8 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         {   /* 1/sqrt(voices), then 6 dB of headroom before the chorus, the distortion and the effects. Made back up after the EQ. */
             int nv = blk_nact[(b / WT_CTL) & 15];
             int32_t tgt = wt2_vc_q15(nv), g0 = s->vc_g > 0 ? s->vc_g : 32768;
-            wt2_q15_ramp(accL, accR, WT_CTL, g0, tgt);
+            wt2_q15_ramp(accL, accR, g0, tgt);                    /* and the >> 1 */
             s->vc_g = tgt;
-            for (i = 0; i < WT_CTL; i++) { accL[i] >>= 1; accR[i] >>= 1; }
         }
 #endif
 #if !WT_NODRUMS
@@ -2078,6 +2097,10 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             if (mix && chr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
             if (mix) {
                 uint32_t inc = 9739u + (uint32_t)s->p[P_CH_RATE] * 380u;          /* 0.1 .. 4 Hz */
+                /* rc18 (card #1415): the sweep and the mix were two 64-bit divides per channel and sample (four a sample: library calls on
+                 * the device). tri x dep x 56320 / 32768000 is tri x dep x 11 / 6400 (the same fraction), under 2^31 for a DEPTH of 0..1000;
+                 * the wet sample is an int16 x 2 and the mix at most 1000. A DEPTH outside its range keeps the old line. */
+                const int dep32 = dep >= 0 && dep <= 1000;
                 ch_wrote = 1;
                 for (i = 0; i < WT_CTL; i++) {
                     int ch;
@@ -2087,13 +2110,13 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     for (ch = 0; ch < 2; ch++) {
                         uint32_t ph = s->ch_ph + (ch ? 0x40000000u : 0u);
                         int32_t p16 = (int32_t)(ph >> 16), tri = (p16 < 32768 ? p16 : 65535 - p16) * 2 - 32768;
-                        int32_t dq = 265 * 256 + (int32_t)(((int64_t)tri * dep * 56320) / 32768000);
+                        int32_t dq = 265 * 256 + (dep32 ? tri * dep * 11 / 6400 : (int32_t)(((int64_t)tri * dep * 56320) / 32768000));
                         int32_t di = dq >> 8, fr = dq & 255, x = *acc[ch], a, b2, wet;
                         int rp = (int)s->ch_w - di;
                         s->ch_buf[ch][s->ch_w] = (int16_t)clampi(x >> 1, -32768, 32767);
                         a = s->ch_buf[ch][rp & 511]; b2 = s->ch_buf[ch][(rp - 1) & 511];
                         wet = (a + (((b2 - a) * fr) >> 8)) * 2;
-                        *acc[ch] = x + (int32_t)(((int64_t)wet * mix) / 1000);
+                        *acc[ch] = x + wet * mix / 1000;
                     }
                     s->ch_w = (uint16_t)((s->ch_w + 1) & 511);
                 }
@@ -2120,8 +2143,8 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     rp2 = w - 320 - (drift >> 1);
                     aL = s->ch_buf[1][rp1 & 511]; bL = s->ch_buf[1][rp2 & 511];
                     aR = s->ch_buf[0][rp1 & 511]; bR = s->ch_buf[0][rp2 & 511];
-                    accL[i] = xL + (int32_t)(((int64_t)(aL + bL) * hm) / 1000);
-                    accR[i] = xR + (int32_t)(((int64_t)(aR + bR) * hm) / 1000);
+                    accL[i] = xL + (aL + bL) * hm / 1000;        /* rc18 (card #1415): two int16 x at most 1000: 32-bit divides, not 64-bit ones */
+                    accR[i] = xR + (aR + bR) * hm / 1000;
                     w = (w + 1) & 511;
                 }
                 if (!ch_wrote) s->ch_w = (uint16_t)w;
@@ -2134,7 +2157,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         if (s->p[P_SYN_LEVEL] != 1000) {                         /* the mixer: the synth's level (the drums' levels are their own pots) */
             int32_t lv = s->p[P_SYN_LEVEL];
-            for (i = 0; i < WT_CTL; i++) { accL[i] = (int32_t)(((int64_t)accL[i] * lv) / 1000); accR[i] = (int32_t)(((int64_t)accR[i] * lv) / 1000); }
+            for (i = 0; i < WT_CTL; i++) { accL[i] = lvl1000(accL[i], lv); accR[i] = lvl1000(accR[i], lv); }
         }
         if (s->p[P_SYN_DIST] > 0 || (s->p[P_SYN_DIST] < 0 && s->sdist[0].fade > 0.0f)) {   /* the synth's own distortion, before the drums join; negative = bypassed, fading out */
             wt_sdist_t *sd = &s->sdist[0];
@@ -2210,7 +2233,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             if (!cr) con = 0;
             if (s->hold_gd[5]) {
                 int32_t mv = clampi((int)s->p[P_MASTER] + s->hold_gd[5], 0, 1000);
-                mg = (int32_t)(((int64_t)mv * mv / 1000) * 32768 / 1000);
+                mg = (mv * mv / 1000) * 32768 / 1000;                /* rc18: 0..1000 squared: 32-bit */
             }
             for (i = 0; i < WT_CTL; i++) {
                 int32_t L = wt2_shl(accL[i]), R = wt2_shl(accR[i]);   /* the 6 dB back, after the effects */
@@ -2222,7 +2245,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     else { int32_t cl = clip_one(&cc, L), crr = clip_one(&cc, R);
                         L += (int32_t)((float)(cl - L) * gcl[i]); R += (int32_t)((float)(crr - R) * gcl[i]); }
                 }
-                { int32_t click = wt_metro_sample(s); L += click; R += click; }
+                if (s->metro.left) { int32_t click = wt_metro_sample(s); L += click; R += click; }   /* rc18: no click sounding = no call (it returns 0) */
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;
                 out[2 * (b + i)] = (int16_t)L;
@@ -2231,7 +2254,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         }
 #else
         for (i = 0; i < WT_CTL; i++) {
-            int32_t click = wt_metro_sample(s);
+            int32_t click = s->metro.left ? wt_metro_sample(s) : 0;   /* rc18 (card #1415): no click sounding = no call */
             out[2 * (b + i)] = (int16_t)clampi(limiter((int32_t)(((int64_t)accL[i] * g) >> 15)) + click, -32768, 32767);
             out[2 * (b + i) + 1] = (int16_t)clampi(limiter((int32_t)(((int64_t)accR[i] * g) >> 15)) + click, -32768, 32767);
         }
@@ -2254,7 +2277,7 @@ int wt_voice_lanes(const wt_synth_t *s, int i)
 void wt_synth_render(wt_synth_t *s, int16_t *out, int frames)
 {
     int b = 0;
-    int32_t g = (int32_t)(((int64_t)s->p[P_MASTER] * s->p[P_MASTER] / 1000) * 32768 / 1000);
+    int32_t g = (s->p[P_MASTER] * s->p[P_MASTER] / 1000) * 32768 / 1000;     /* rc18: MASTER is 0..1000: 32-bit */
     while (b + WT_CTL <= frames) {                              /* chunks of up to 256 frames: the drums render a chunk at a time */
         int n = frames - b < 256 ? frames - b : 256;
         n -= n % WT_CTL;

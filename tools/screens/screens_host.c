@@ -122,17 +122,13 @@ int main(int argc, char **argv)
     rec("System", "boot_splash", "Power on", "The first thing drawn at power-on: product name.");
     draw_text_box(0, 168, 240, &FONT_S, "BUILDING WAVETABLES...", C_AMB, 1);
     rec("System", "boot_building_tables", "Power on (about a second after the splash)", "The three factory wavetables are being built in RAM.");
-    lcd_fill(0, 0, 240, 240, C_BLACK);
-    draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
-    draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
-    draw_text_box(0, 176, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
-    draw_text_box(0, 196, 240, &FONT_S, "PC 0012A4F0", C_GRAY, 1);
+    /* rc20: these two as WT-2 really draws them (main_wt.c): over the landing screen, in the rows it leaves free */
+    boot_landing();
+    draw_text_box(0, LAND_NOTE_Y1, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+    draw_text_box(0, LAND_NOTE_Y2, 240, &FONT_S, "PC 0012A4F0", C_GRAY, 1);
     rec("System", "boot_after_crash", "Power on after the firmware crashed (shown 2.5 s)", "Notice that the last run crashed; PC = code address of the crash (example value).");
-    lcd_fill(0, 0, 240, 240, C_BLACK);
-    draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
-    draw_text_box(0, 134, 240, &FONT_S, "WAVETABLE SYNTH", C_GRAY, 1);
-    draw_text_box(0, 168, 240, &FONT_S, "BUILDING WAVETABLES...", C_AMB, 1);
-    draw_text_box(0, 190, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+    boot_landing();
+    draw_text_box(0, LAND_FAIL_Y, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
     rec("System", "boot_table_build_failed", "Only if building the wavetables fails (not normally reachable)", "Boot stops here; after two failed boots SAFE MODE takes over.");
     lcd_fill(0, 0, 240, 240, C_BLACK);
     draw_text_box(0, 18, 240, &FONT_B, WT_PRODUCT " SAFE MODE", C_HI, 1);
@@ -185,7 +181,7 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
-    shot("System", "landing", "Power on: the landing screen (about 3.5 s after ready, or until any button or key)", "Black: WT-2 large in green / Firmware for FM-1 / Manual & Editor At (green) / thatsoundshot.com/wt-2/ (orange) / version rc20 (green).");
+    shot("System", "landing", "Power on: the landing screen (about 3.5 s after ready, or until any button or key)", "Black: WT-2 large in green / Firmware for FM-1 / Manual & Editor At (green) / thatsoundshot.com/wt-2/ (orange) / version rc20b (green).");
     wui.splash = 0;
     for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
     for (k = 0; k < 30; k++) frame();

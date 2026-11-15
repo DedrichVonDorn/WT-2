@@ -294,8 +294,13 @@ static void fm1_main(void)
         b[1] = 'C';
         b[2] = ' ';
         hexs(b + 3, fm1_crash.pc);
+#if WT_NODRUMS && !WT_P37                           /* rc20: over the WT-2 landing screen, in the rows it leaves free (its version line is lower down) */
+        draw_text_box(0, LAND_NOTE_Y1, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+        draw_text_box(0, LAND_NOTE_Y2, 240, &FONT_S, b, C_GRAY, 1);
+#else
         draw_text_box(0, 176, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
         draw_text_box(0, 196, 240, &FONT_S, b, C_GRAY, 1);
+#endif
         fm1_wdt_feed();
         fm1_delay_ms(2500);
         fm1_wdt_feed();
@@ -313,7 +318,11 @@ static void fm1_main(void)
     {
         uint32_t t0 = fm1_ticks();
         if (wt_boot() != 0) {
+#if WT_NODRUMS && !WT_P37
+            draw_text_box(0, LAND_FAIL_Y, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+#else
             draw_text_box(0, 190, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+#endif
             for (;;) fm1_wdt_feed();                /* safe mode takes over after the boot guard trips */
         }
         x0x_dbg.stage = (fm1_ticks() - t0) / (FM1_TICKS_PER_US * 1000u);   /* ms the build took (console) */

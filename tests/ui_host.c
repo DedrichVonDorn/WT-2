@@ -332,28 +332,68 @@ int main(int argc, char **argv)
         wui.splash = 1; wui.splash_t = 0;
         boot_landing();
         {   /* rc20 (card #1447): black, WT-2 large in green, the address in orange, the version at the bottom; nothing touches the edges */
-            int x, y, green_logo = 0, green_l2 = 0, orange = 0, green_ver = 0, edge = 0, other = 0, logo_x0 = 240, logo_x1 = -1, ver_x0 = 240, ver_x1 = -1;
+            int x, y, green_logo = 0, green_l2 = 0, green_l3 = 0, free_rows = 0, orange = 0, green_ver = 0, edge = 0, other = 0, logo_x0 = 240, logo_x1 = -1, ver_x0 = 240, ver_x1 = -1;
             CHECK(fb[0] == C_BLACK && fb[239] == C_BLACK && fb[239 * 240] == C_BLACK && fb[239 * 240 + 239] == C_BLACK, "boot landing corners are not black");
             for (y = 0; y < 240; y++)
                 for (x = 0; x < 240; x++) {
                     uint16_t c = fb[y * 240 + x];
                     if (c == C_BLACK) continue;
                     if (x < 4 || x >= 236 || y < 4 || y >= 236) edge++;
+                    if (y >= 154 && y < 192) free_rows++;                       /* the boot notices' rows (LAND_NOTE_Y1 .. ) must be empty */
                     if (c == LAND_GREEN && y >= 14 && y < 62) { green_logo++; if (x < logo_x0) logo_x0 = x; if (x > logo_x1) logo_x1 = x; }
-                    else if (c == LAND_GREEN && y >= 70 && y < 132) green_l2++;
+                    else if (c == LAND_GREEN && y >= 70 && y < 96) green_l2++;
+                    else if (c == LAND_GREEN && y >= 106 && y < 132) green_l3++;
                     else if (c == LAND_ORANGE && y >= 132 && y < 158) orange++;
                     else if (c == LAND_GREEN && y >= 190 && y < 214) { green_ver++; if (x < ver_x0) ver_x0 = x; if (x > ver_x1) ver_x1 = x; }
                     else if (c == LAND_GREEN || c == LAND_ORANGE) other++;      /* full-strength ink outside the five lines' rows */
                 }
             CHECK(!edge, "landing: %d lit pixels within 4 px of an edge", edge);
             CHECK(green_logo > 2000 && logo_x1 - logo_x0 > 115 && logo_x0 + logo_x1 >= 236 && logo_x0 + logo_x1 <= 244, "landing: the WT-2 logo (%d px, x %d..%d)", green_logo, logo_x0, logo_x1);
-            CHECK(green_l2 > 400, "landing: the two green lines (%d px)", green_l2);
+            CHECK(green_l2 > 400 && green_l3 > 400, "landing: the two green lines (%d and %d px)", green_l2, green_l3);
+            CHECK(!free_rows && LAND_NOTE_Y1 >= 154 && LAND_NOTE_Y2 >= LAND_NOTE_Y1 + 16 && LAND_NOTE_Y2 + 16 <= 192 && LAND_FAIL_Y >= 154 && LAND_FAIL_Y + 16 <= 192,
+                  "landing: rows 154..191 are not free for the boot notices (%d px lit)", free_rows);
             CHECK(orange > 250, "landing: the address is not orange (%d px)", orange);
             CHECK(green_ver > 120 && ver_x0 + ver_x1 >= 234 && ver_x0 + ver_x1 <= 246, "landing: the version line (%d px, x %d..%d)", green_ver, ver_x0, ver_x1);
             CHECK(!other, "landing: %d full-strength pixels outside the five lines", other);
-            CHECK(text_w(&WT2_LAND, "version " WT_FW_VER) <= 236 && text_w(&WT2_LAND, "thatsoundshot.com/wt-2/") <= 236, "landing: a line is wider than the screen");
+            CHECK(ver_x0 >= 2 && ver_x1 <= 237 && text_w(&WT2_LAND, "thatsoundshot.com/wt-2/") <= 236, "landing: a line is wider than the screen (version x %d..%d)", ver_x0, ver_x1);
+            {   /* a long version steps down to the smaller faces, on the same baseline (QA: the fallback sat 1 px low) */
+                static const char *const LV[3] = {"version rc20b", "version 12.34.56-RC20TEST BETA", "version 12.34.56-A-VERY-LONG-SUFFIX BETA"};
+                int k, bot[3], x0[3], x1[3], diff = 0;
+                static uint16_t ver_rows[60 * 240];
+                memcpy(ver_rows, fb + 180 * 240, sizeof ver_rows);             /* the landing's last band, as drawn */
+                for (y = 0; y < 240 * 240; y++) fb[y] = C_BLACK;                /* ... is exactly "version " + the firmware's version string (the one ABOUT shows) */
+                cv_begin(240, 60, C_BLACK); cv_oy = -180; land_line("version " WT_FW_VER, 208, LAND_GREEN); cv_oy = 0; cv_blit(0, 180);
+                for (y = 0; y < 60 * 240; y++) diff += fb[180 * 240 + y] != ver_rows[y];
+                CHECK(!diff, "landing: the version line is not \"version %s\" (%d px differ)", WT_FW_VER, diff);
+                for (k = 0; k < 3; k++) {
+                    for (y = 0; y < 240 * 240; y++) fb[y] = C_BLACK;
+                    cv_begin(240, 60, C_BLACK); cv_oy = -180; land_line(LV[k], 208, LAND_GREEN); cv_oy = 0; cv_blit(0, 180);
+                    bot[k] = -1; x0[k] = 240; x1[k] = -1;
+                    for (y = 180; y < 240; y++) for (x = 0; x < 240; x++) if (fb[y * 240 + x] != C_BLACK) { if (y > bot[k]) bot[k] = y; if (x < x0[k]) x0[k] = x; if (x > x1[k]) x1[k] = x; }
+                }
+                CHECK(text_w(&WT2_LAND, LV[1]) > 236 && text_w(&FONT_B, LV[2]) > 236, "landing: the long test versions do not reach the fallbacks");
+                CHECK(bot[0] == 207 && bot[1] == 207 && bot[2] == 207, "landing: version baselines differ by face (ink bottoms %d %d %d)", bot[0], bot[1], bot[2]);
+                for (k = 0; k < 3; k++) CHECK(x0[k] >= 2 && x1[k] <= 237 && x0[k] + x1[k] >= 234 && x0[k] + x1[k] <= 246, "landing: version %d not centred on screen (x %d..%d)", k, x0[k], x1[k]);
+                boot_landing();
+            }
         }
         snap("rc7_landing");
+        {   /* rc20 (QA): the boot code's notices over the landing screen do not land on the version line, and leave it whole */
+            int x, y, green = 0, red = 0, ver0 = 0, ver1 = 0;
+            for (y = 190; y < 214; y++) for (x = 0; x < 240; x++) ver0 += fb[y * 240 + x] == LAND_GREEN;
+            draw_text_box(0, LAND_NOTE_Y1, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+            draw_text_box(0, LAND_NOTE_Y2, 240, &FONT_S, "PC 0012A4F0", C_GRAY, 1);
+            for (y = LAND_NOTE_Y1; y < LAND_NOTE_Y2 + 16; y++)
+                for (x = 0; x < 240; x++) { uint16_t c = fb[y * 240 + x]; green += c == LAND_GREEN; red += c == RGB(255, 80, 60); }
+            for (y = 190; y < 214; y++) for (x = 0; x < 240; x++) ver1 += fb[y * 240 + x] == LAND_GREEN;
+            CHECK(!green && red > 150 && ver1 == ver0 && ver0 > 120, "landing: the crash notice and the version line collide (green %d in the notice, red %d, version %d -> %d px)", green, red, ver0, ver1);
+            snap("rc20_landing_crash_notice");
+            boot_landing();
+            draw_text_box(0, LAND_FAIL_Y, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+            for (y = 190, ver1 = 0; y < 214; y++) for (x = 0; x < 240; x++) ver1 += fb[y * 240 + x] == LAND_GREEN;
+            CHECK(ver1 == ver0, "landing: TABLE BUILD FAILED cuts the version line (%d -> %d px)", ver0, ver1);
+            boot_landing();
+        }
         CHECK(wui.splash, "landing dismissed during its first draw");
         press(B_HOME);
     }
@@ -522,7 +562,7 @@ int main(int argc, char **argv)
             CHECK(!strcmp(ABOUT_LINE[2], X0X_VERSION), "version %s", ABOUT_LINE[2]);
 #else
 #if WT_W2                                       /* rc20 (card #1447): the build's name (the landing screen shows the same string) */
-            CHECK(!strcmp(ABOUT_LINE[2], WT2_VERSION) && !strcmp(WT2_VERSION, "rc20"), "version %s", ABOUT_LINE[2]);
+            CHECK(!strcmp(ABOUT_LINE[2], WT2_VERSION) && !strcmp(WT_FW_VER, WT2_VERSION) && strlen(WT2_VERSION) >= 3, "version %s", ABOUT_LINE[2]);
 #else
             CHECK(!strcmp(ABOUT_LINE[2], "dev"), "version %s", ABOUT_LINE[2]);
 #endif

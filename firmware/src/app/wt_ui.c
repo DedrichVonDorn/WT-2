@@ -4174,7 +4174,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc20"
+#define WT2_VERSION "rc20b"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4962,10 +4962,18 @@ static void wui_content(void)
 #include "wt2_landing.h"
 #define LAND_GREEN RGB(0, 255, 29)
 #define LAND_ORANGE RGB(255, 122, 2)
+/* the boot code's notices over this screen (main_wt.c: RESTARTED AFTER A CRASH + PC, TABLE BUILD FAILED) are FONT_S lines (16 rows):
+ * they go in the rows the screen leaves free between the address and the version line (154..191) */
+#define LAND_NOTE_Y1 156
+#define LAND_NOTE_Y2 174
+#define LAND_FAIL_Y 172
 static void land_line(const char *s, int base, uint16_t c)     /* a centred line with its baseline on row base */
 {
-    const felucca_font_t *f = text_w(&WT2_LAND, s) <= 236 ? &WT2_LAND : &FONT_B;       /* a long release version: the smaller face */
-    cv_text(120 - text_w(f, s) / 2, base - (f == &WT2_LAND ? WT2_LAND_BASE : 12), f, s, c);
+    const felucca_font_t *f = &WT2_LAND;
+    int b = WT2_LAND_BASE;
+    if (text_w(f, s) > 236) { f = &FONT_B; b = 13; }            /* a long release version: the smaller faces (their baseline rows: tools/gen_font.py) */
+    if (text_w(f, s) > 236) { f = &FONT_XS; b = 12; }
+    cv_text(120 - text_w(f, s) / 2, base - b, f, s, c);
 }
 static void landing_band(int band)
 {

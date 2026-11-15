@@ -371,7 +371,7 @@ static struct {
     uint32_t held_t;                            /* rc18 (card #1406): when the held grid step went down: a short tap switches it, a long press only edits it */
     uint8_t mx_row;                             /* rc18 (card #1408): the MOD MATRIX page's cursor (slot 0..7) */
     uint8_t pslot; char qname[9];               /* rc18 (card #1409): SAVE page, WHAT = PATTERN: the pattern slot (0..15) and the name being typed (8 places, space padded) */
-    uint8_t save_open;                          /* the SAVE page is showing (so coming to it is seen: the slot starts on the pattern being edited each time) */
+    uint8_t save_open, save_cur;                /* the SAVE page is showing, and the pattern that was being edited the frame before (so coming to the page, and a pattern change while it shows, are seen) */
 #endif
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
     uint8_t keynote[NKEYS];
@@ -3318,9 +3318,15 @@ static void wui_input(void)
 #if WT_W2
     if (wui.smode && !on_steps_page()) { wui.smode = SM_GRID; wui.ch_step = -1; }      /* any other page leaves the sequencer's modes */
     if (wui.held >= 0 && !on_steps_page()) { wui.held = -1; wui.dirty = 1; }           /* rc18 (card #1438): and ends a step's hold (a page button pressed with its key down left it "held") */
-    {   int sv = PAGES[wui.page].btn == B_SAVE;    /* rc18 (QA, card #1409): coming to the SAVE page with WHAT = PATTERN, the slot is the pattern being edited now (it kept the last one) */
-        if (sv && !wui.save_open && wui.what == W_PAT) { wui.pslot = (uint8_t)(synth.seq.cur % WT_NPAT); qname_load(); if (wui.npos >= PN_LEN) wui.npos = 0; wui.armed = 0; wui.dirty = 1; }
-        wui.save_open = (uint8_t)sv;
+    {   /* rc18 (QA, card #1409): SAVE with WHAT = PATTERN follows the pattern being edited. Coming to the page, the slot is that
+         * pattern (it kept the last one). A pattern change while the page shows (a queued pattern coming in) drops the confirm,
+         * which named the old pattern, and takes the slot along if it was still on the old pattern (a slot picked by hand stays). */
+        int sv = PAGES[wui.page].btn == B_SAVE, cur = synth.seq.cur % WT_NPAT;
+        if (sv && wui.what == W_PAT && (!wui.save_open || cur != wui.save_cur)) {
+            if (!wui.save_open || wui.pslot == wui.save_cur) { wui.pslot = (uint8_t)cur; qname_load(); if (wui.npos >= PN_LEN) wui.npos = 0; }
+            wui.armed = 0; wui.dirty = 1;
+        }
+        wui.save_open = (uint8_t)sv; wui.save_cur = (uint8_t)cur;
     }
 ui_leds:
 #endif

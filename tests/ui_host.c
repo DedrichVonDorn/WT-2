@@ -1800,6 +1800,34 @@ int main(int argc, char **argv)
             pn_set(0, "", 0); pat_load(); CHECK(!pat_name[0][0] && ui_px[0].nlock == 64 && ui_px[2].nlock == 47, "QA1: the locks are all there, the name is not");
             wui.toast_t = 0; wui.msg = 0;
             for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); synth.seq.pat[i].step[0].note[0] = (uint8_t)(40 + i); synth.seq.pat[i].step[0].flags = SF_ON; }
+            pat_saved = 0; synth.seq.cur = 0; synth.seq.next = 255;
+            /* #1409 (QA round 2): a queued pattern coming in while the SAVE page shows: the confirm drops and the slot goes with the edited pattern */
+            {   wt_pat_t p1 = synth.seq.pat[0]; int saves;
+                pn_set(0, "ONE", 3); pn_set(1, "TWO", 3);
+                wui.page = (int8_t)sp2; frame(); wui.what = W_PAT;
+                wui.play_t = 0; press(B_PLAY); CHECK(synth.seq.run && synth.seq.cur == 0, "QA2: playing P01");
+                wq_put(WC_QUEUE, 1, 0); drain(); CHECK(synth.seq.next == 1 && synth.seq.cur == 0, "QA2: P02 queued (%d / %d)", synth.seq.next, synth.seq.cur);
+                press(B_SAVE); for (i = 0; i < 5; i++) frame();
+                CHECK(wui.page == sv && wui.pslot == 0 && !strncmp(wui.qname, "ONE", 3), "QA2: SAVE opens on P01 while P02 waits (%d)", wui.pslot);
+                press(B_SAVE); CHECK(wui.armed, "QA2: armed for P01");
+                for (i = 0; i < 4000 && synth.seq.cur != 1; i++) { if (wui.armed) wui.armed_t = fm1_ms; frame(); }
+                frame();
+                CHECK(synth.seq.cur == 1 && !wui.armed && wui.pslot == 1 && !strncmp(wui.qname, "TWO", 3), "QA2: the queued pattern came in: the confirm is gone and the slot is P02 (armed %d slot %d cur %d)", wui.armed, wui.pslot, synth.seq.cur);
+                saves = fs_saves; press(B_SAVE); press(B_SAVE);
+                CHECK(wui.msg == 1 && fs_saves == saves + 1 && !memcmp(&synth.seq.pat[0], &p1, sizeof p1), "QA2: saving now stores P02 in place; P01 is untouched");
+                /* a slot picked by hand stays when the pattern changes, but the confirm still drops */
+                wui.msg = 0; turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1); for (i = 0; i < 20; i++) frame();
+                CHECK(wui.pslot == 4, "QA2: slot P05 picked (%d)", wui.pslot);
+                press(B_SAVE); CHECK(wui.armed, "QA2: armed");
+                wq_put(WC_QUEUE, 2, 0); drain();
+                for (i = 0; i < 4000 && synth.seq.cur != 2; i++) { if (wui.armed) wui.armed_t = fm1_ms; frame(); }
+                frame();
+                CHECK(synth.seq.cur == 2 && !wui.armed && wui.pslot == 4, "QA2: a hand-picked slot stays, the confirm drops (armed %d slot %d)", wui.armed, wui.pslot);
+                wt_seq_play(&synth, 0); wui.play_t = 0; drain(); synth.seq.cur = 0; synth.seq.next = 255; wui.msg = 0;
+                wui.page = (int8_t)sp2; frame();
+            }
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
             for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); }
             pat_saved = 0; synth.seq.cur = 0; wui.what = W_PATCH; user_scan();
             /* #1408: on a small dial the whole source tag shows, + included (ENV2 and MAC4 both on OSC A's WT POS) */

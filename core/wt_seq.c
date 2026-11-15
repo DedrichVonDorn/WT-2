@@ -460,7 +460,9 @@ void wt_seq_block(wt_synth_t *s)
             fire_step(s);
         }
     }
-    q->phase8 = (uint8_t)(q->len_q8 ? ((uint64_t)q->acc_q8 * 255u) / q->len_q8 : 0);
+    /* rc18 (card #1415): a step shorter than 1.5 s (65793 samples << 8) keeps acc x 255 inside 32 bits: a 32-bit divide per control block
+     * while the sequencer plays, not a 64-bit one. A longer step takes the old line. */
+    q->phase8 = (uint8_t)(!q->len_q8 ? 0 : q->acc_q8 < 16843009u ? q->acc_q8 * 255u / q->len_q8 : ((uint64_t)q->acc_q8 * 255u) / q->len_q8);
 }
 
 /* ============================================================ the arpeggiator */

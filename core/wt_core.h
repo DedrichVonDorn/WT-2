@@ -213,6 +213,7 @@ typedef struct {
     int32_t fs[2][2][2];
     int type;
     int32_t a1, a2, a3, k, b1, b2, b3, kb, mix, drive;
+    uint32_t key;                              /* rc18 (card #1415): what the coefficients were made from (see wt_voice_t.fkey) */
 } wt_filter2_t;
 #endif
 
@@ -275,6 +276,10 @@ typedef struct {
         const int16_t *p0[WT_MAXUNI], *p1[WT_MAXUNI], *p2[WT_MAXUNI], *p3[WT_MAXUNI];
         int sh[WT_MAXUNI];
         int32_t ff, ff2, morph, rawnorm;
+        /* rc18 (card #1415): what inc[] and wl[] / wr[] were made from, so a block that asks for the same again keeps them: the pitch and
+         * (bit 31 set) detune spread and lane count; (bit 31 set) blend, level and spread, and pan with the lane count. 0 = nothing yet. */
+        int32_t kpitch;
+        uint32_t kdet, kgain, kpan;
     } o[2];
     int32_t subinc, sub_wl, sub_wr;
     int subw, subflt, noiflt;
@@ -290,6 +295,8 @@ typedef struct {
     int ftype;
     int32_t fa1, fa2, fa3, fk, fmix, fdrive;
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
+    uint32_t fkey;                             /* rc18 (card #1415): the cutoff step and resonance fa1..fkb were made from (bit 31 set, bit 30 =
+                                                  VOWEL; 0 = none yet): a block with the same two keeps them, and skips the 64-bit divide */
     int32_t velgain;
 #if WT_NODRUMS
     wt_filter2_t f2;

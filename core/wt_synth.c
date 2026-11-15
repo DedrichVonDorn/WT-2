@@ -240,13 +240,21 @@ static inline int32_t env_tick(wt_env_t *e, const int16_t *p)
 }
 
 /* ---------------------------------------------------------------- oscillator read */
-static inline int32_t rd(const int16_t *p, int sh, uint32_t ph, int cubic)
+D9_INLINE int32_t rd(const int16_t *p, int sh, uint32_t ph, int cubic)      /* rc18: always inline: the block loops rely on it */
 {
-    uint32_t mask = (1u << sh) - 1u, i = ph >> (32 - sh), fr = (ph << sh) >> 16;
-    int32_t y0 = p[i], y1 = p[(i + 1) & mask];
-    if (!cubic) return y0 + (((y1 - y0) * (int32_t)(fr >> 1)) >> 15);
+    /* rc18 (card #1415): the index and the fraction from one shift: the top sh bits of the phase are the index, and the 15 (linear) or
+     * 10 (cubic) bits under them the fraction, the same bits (ph << sh) >> 16 gave after its >> 1 or >> 6. One shift amount for the
+     * lane's loop to keep in a register instead of two. (sh is 6..10: a table's samples per cycle.) */
+    const uint32_t mask = (1u << sh) - 1u;
+    if (!cubic) {
+        const uint32_t q = ph >> (17 - sh), i = q >> 15;
+        const int32_t y0 = p[i], y1 = p[(i + 1) & mask];
+        return y0 + (((y1 - y0) * (int32_t)(q & 32767u)) >> 15);
+    }
     {   /* Catmull-Rom in 32 bits (the fraction in Q10: every product stays under 2^30): the 64-bit version cost three 64-bit multiplies per read */
-        int32_t ym = p[(i - 1) & mask], y2 = p[(i + 2) & mask], x = (int32_t)(fr >> 6), t;
+        const uint32_t q = ph >> (22 - sh), i = q >> 10;
+        const int32_t y0 = p[i], y1 = p[(i + 1) & mask];
+        int32_t ym = p[(i - 1) & mask], y2 = p[(i + 2) & mask], x = (int32_t)(q & 1023u), t;
         t = ((3 * (y0 - y1) + y2 - ym) * x) >> 10;
         t += 2 * ym - 5 * y0 + 4 * y1 - y2;
         t = (t * x) >> 10;
@@ -256,38 +264,63 @@ static inline int32_t rd(const int16_t *p, int sh, uint32_t ph, int cubic)
     }
 }
 
-static inline uint32_t warp_phase(uint32_t p, int mode, int32_t amt)
+/* rc18 (card #1415): the warp in two steps. warp_k is the part that depends on the mode and the amount only: once per oscillator and
+ * control block (it used to be worked out again for every lane of every sample, with a divide in it). warp_phase_k is the part per
+ * sample, now in 32-bit arithmetic: BEND and ASYM were three 64 x 64-bit multiplies, PWM a 64-bit divide, per lane and sample. */
+static inline int32_t warp_k(int mode, int32_t amt)
 {
     switch (mode) {
-    case 1: {   /* BEND: x + a x (1 - x) */
-        int64_t x = p >> 16, a = amt;
-        int64_t y = x + ((((a * x * (65536 - x)) >> 16) * 1049) >> 20);     /* about / 1000 */
-        return (uint32_t)clampi((int32_t)y, 0, 65535) << 16; }
-    case 2: {   /* SYNC: ratio 1 .. 8 */
-        uint32_t r = 256u + (uint32_t)(clampi(amt, 0, 1000) * 7 * 256 / 1000);
-        return (uint32_t)(((uint64_t)p * r) >> 8); }
+    case 2: return 256 + clampi(amt, 0, 1000) * 7 * 256 / 1000;                     /* SYNC: ratio 1 .. 8, Q8 */
+    case 3: return clampi(amt, 0, 1000);                                            /* MIRROR */
+    case 5: return 2 + clampi(amt, 0, 1000) * 14 / 1000;                            /* QUANTIZE: steps */
+    case 6: return 32768 - clampi(amt, 0, 1000) * (32768 - 4096) / 1000;            /* PWM: the window, 4096 .. 32768 */
+    default: return amt;                                                            /* BEND, ASYM: the amount itself */
+    }
+}
+/* x + a x (1 - x), x 0..65535 (Q16), a the amount in per mille (about / 1000): x + (((a x (65536 - x)) >> 16) x 1049 >> 20), the 64-bit
+ * line it replaces, in 32 bits. u = x (65536 - x) is at most 2^30. (a u) >> 16 = a (u >> 16) + ((a (u & 65535)) >> 16): the shift rounds
+ * down in both. Then (t x 1049) >> 20 with t = 1024 th + tl (th = t >> 10, 0 <= tl < 1024) is (1049 th + ((1049 tl) >> 10)) >> 10. */
+static inline int32_t warp_bend(int32_t x, int32_t a)
+{
+    int32_t u = x * (65536 - x), t = a * (u >> 16) + ((a * (u & 65535)) >> 16);
+    return x + ((1049 * (t >> 10) + ((1049 * (t & 1023)) >> 10)) >> 10);
+}
+D9_INLINE uint32_t warp_phase_k(uint32_t p, int mode, int32_t k)
+{
+    switch (mode) {
+    case 1:     /* BEND: x + a x (1 - x) */
+        if (k < -32768 || k > 32767) {      /* never from a parameter (the amount is -1000..1000): the old line, for any number */
+            int64_t x = p >> 16, a = k;
+            int64_t y = x + ((((a * x * (65536 - x)) >> 16) * 1049) >> 20);     /* about / 1000 */
+            return (uint32_t)clampi((int32_t)y, 0, 65535) << 16;
+        }
+        return (uint32_t)clampi(warp_bend((int32_t)(p >> 16), k), 0, 65535) << 16;
+    case 2:     /* SYNC: ratio 1 .. 8 */
+        return (uint32_t)(((uint64_t)p * (uint32_t)k) >> 8);
     case 3: {   /* MIRROR: crossfade to a folded phase */
         int32_t x = (int32_t)(p >> 16), tri = x < 32768 ? x * 2 : (65535 - x) * 2;
-        return (uint32_t)(x + ((tri - x) * clampi(amt, 0, 1000)) / 1000) << 16; }
+        return (uint32_t)(x + ((tri - x) * k) / 1000) << 16; }
     case 4: {   /* ASYM: the bend sits on the first half of the cycle; the second half stays linear */
-        int32_t x = (int32_t)(p >> 16), a = amt, y;
+        int32_t x = (int32_t)(p >> 16), y;
         if (x < 32768) {
-            int64_t u = (int64_t)x * 2;
-            if (u > 65535) u = 65535;
-            y = (int32_t)(u + ((((a * u * (65536 - u)) >> 16) * 1049) >> 20));
+            if (k < -32768 || k > 32767) {
+                int64_t u = (int64_t)x * 2;
+                int32_t a = k;
+                if (u > 65535) u = 65535;
+                y = (int32_t)(u + ((((a * u * (65536 - u)) >> 16) * 1049) >> 20));
+            } else y = warp_bend(x * 2, k);                     /* x < 32768: 2 x is at most 65534 */
             y = clampi(y, 0, 65535) >> 1;
         } else y = x;
         return (uint32_t)y << 16; }
     case 5: {   /* QUANTIZE: the phase snaps to 2..16 steps across the cycle */
-        int steps = 2 + clampi(amt, 0, 1000) * 14 / 1000;
         int32_t x = (int32_t)(p >> 16);
-        int32_t q = (int32_t)(((int64_t)x * steps) >> 16);
-        if (q >= steps) q = steps - 1;
-        return (uint32_t)((q * 65536) / steps) << 16; }
+        int32_t q = (x * k) >> 16;                              /* rc18: 65535 x 16 fits 32 bits */
+        if (q >= k) q = k - 1;
+        return (uint32_t)((q * 65536) / k) << 16; }
     case 6: {   /* PWM: a window that narrows as the amount rises, then stretches to fill the cycle */
         int32_t x = (int32_t)(p >> 16);
-        int32_t pw = 32768 - clampi(amt, 0, 1000) * (32768 - 4096) / 1000;
-        int32_t y = x < pw ? (int32_t)((int64_t)x * 32768 / pw) : (int32_t)(32768 + (int64_t)(x - pw) * 32768 / (65536 - pw));
+        /* rc18: x < pw <= 32768, so x x 32768 is under 2^30; and x - pw is at most 61439, x 32768 under 2^31: 32-bit divides */
+        int32_t y = x < k ? (x * 32768) / k : 32768 + ((x - k) * 32768) / (65536 - k);
         return (uint32_t)clampi(y, 0, 65535) << 16; }
     default: return p;
     }
@@ -323,32 +356,6 @@ void wt_f2_edit(int16_t *p, int field, int value)
 #endif
 
 /* ---------------------------------------------------------------- filter */
-static inline int32_t svf(const wt_voice_t *v, int32_t *st, int32_t x, int type)
-{
-    int64_t v3 = (int64_t)x - st[1];
-    int32_t v1 = (int32_t)(((int64_t)v->fa1 * st[0] + (int64_t)v->fa2 * v3) >> 24);
-    int32_t v2 = st[1] + (int32_t)(((int64_t)v->fa2 * st[0] + (int64_t)v->fa3 * v3) >> 24);
-    int32_t kv1 = (int32_t)(((int64_t)v->fk * v1) >> 24);
-    st[0] = clampi(2 * v1 - st[0], -3000000, 3000000);
-    st[1] = clampi(2 * v2 - st[1], -3000000, 3000000);
-    switch (type) {
-    case 3: return x - kv1 - v2;                    /* HP */
-    case 4: return kv1;                             /* BP, unity at the peak */
-    case 5: return x - kv1;                         /* notch */
-    default: return v2;                             /* LP */
-    }
-}
-
-static inline int32_t svf_b(const wt_voice_t *v, int32_t *st, int32_t x)     /* the same filter with the second formant's coefficients: its band-pass */
-{
-    int64_t v3 = (int64_t)x - st[1];
-    int32_t v1 = (int32_t)(((int64_t)v->fb1 * st[0] + (int64_t)v->fb2 * v3) >> 24);
-    int32_t v2 = st[1] + (int32_t)(((int64_t)v->fb2 * st[0] + (int64_t)v->fb3 * v3) >> 24);
-    st[0] = clampi(2 * v1 - st[0], -3000000, 3000000);
-    st[1] = clampi(2 * v2 - st[1], -3000000, 3000000);
-    return (int32_t)(((int64_t)v->fkb * v1) >> 24);
-}
-
 /* VOWEL: two band-pass formants that glide A - E - I - O - U as the CUTOFF goes up; RESONANCE narrows them. Formant centres in 0.1 semitone
  * from 8.18 Hz (the cutoff table's index): F1 730 530 270 570 300 Hz, F2 1090 1840 2290 840 870 Hz. */
 static const int16_t VOW_F1[5] = {778, 722, 605, 735, 624}, VOW_F2[5] = {847, 938, 976, 802, 808};
@@ -361,29 +368,20 @@ static void set_coef(int64_t g, int64_t k, int32_t *a1, int32_t *a2, int32_t *a3
 }
 static inline int32_t softclip(int32_t x)           /* x - x^3 / 6.75, input clamped to +-1.5 (Q15) */
 {
-    int32_t t;
+    /* rc18 (card #1415): in 32 bits (it was three 64-bit multiplies, and a chord runs it twice per voice and sample). |x| <= 49151, so
+     * x^2 (2.42e9) fits unsigned; t = x^2 >> 15 is at most 73725 and t |x| (3.63e9) fits unsigned too. The 64-bit lines shifted the signed
+     * product down, which rounds toward minus infinity: for a negative x that is the magnitude rounded up. The last product is under 2^30. */
+    uint32_t ax, t, u;
+    int32_t c;
     x = clampi(x, -49151, 49151);
-    t = (int32_t)(((int64_t)x * x) >> 15);          /* 49151^2 does not fit 32 bits */
-    t = (int32_t)(((int64_t)t * x) >> 15);
-    return x - (int32_t)(((int64_t)t * 4854) >> 15);
+    ax = (uint32_t)(x < 0 ? -x : x);
+    t = (ax * ax) >> 15;
+    u = t * ax;
+    c = x < 0 ? -(int32_t)((u + 32767u) >> 15) : (int32_t)(u >> 15);
+    return x - ((c * 4854) >> 15);
 }
 
 #if WT_NODRUMS
-static inline int32_t svf2(const wt_filter2_t *f, int32_t *st, int32_t x, int type, int second)
-{
-    int32_t a1 = second ? f->b1 : f->a1, a2 = second ? f->b2 : f->a2, a3 = second ? f->b3 : f->a3;
-    int32_t k = second ? f->kb : f->k;
-    int64_t v3 = (int64_t)x - st[1];
-    int32_t v1 = (int32_t)(((int64_t)a1 * st[0] + (int64_t)a2 * v3) >> 24);
-    int32_t v2 = st[1] + (int32_t)(((int64_t)a2 * st[0] + (int64_t)a3 * v3) >> 24);
-    int32_t kv1 = (int32_t)(((int64_t)k * v1) >> 24);
-    st[0] = clampi(2 * v1 - st[0], -3000000, 3000000);
-    st[1] = clampi(2 * v2 - st[1], -3000000, 3000000);
-    if (type == 3) return x - kv1 - v2;
-    if (type == 4) return kv1;
-    if (type == 5) return x - kv1;
-    return v2;
-}
 static int32_t wt2_vc_q15(int n);
 static void filter2_prep(wt_synth_t *s, wt_voice_t *v)
 {
@@ -402,38 +400,27 @@ static void filter2_prep(wt_synth_t *s, wt_voice_t *v)
     int32_t drive = wt_f2_get(s->p, F2_DRIVE);
     if (s->nact > 1) drive = (int32_t)(((int64_t)drive * wt2_vc_q15(s->nact)) >> 15);
     f->drive = 256 + drive * 1792 / 1000;
+    /* rc18 (card #1415): as Filter 1 (wt_voice_t.fkey): the same cutoff step and resonance = the same coefficients, kept */
     if (type == 6) {
         int32_t pos = clampi(cut, 0, 1350) * 1024 / 1350, sg = pos >> 8, fr = pos & 255;
+        uint32_t key = 0xC0000000u | ((uint32_t)pos << 10) | (uint32_t)res;
+        if (key == f->key) return;
         int64_t k = 16777216 - (int64_t)res * 14000;
         if (sg >= 4) { sg = 3; fr = 256; }
         int f1 = VOW_F1[sg] + (VOW_F1[sg + 1] - VOW_F1[sg]) * fr / 256;
         int f2 = VOW_F2[sg] + (VOW_F2[sg + 1] - VOW_F2[sg]) * fr / 256;
         set_coef(wt_g_tbl[f1], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
         set_coef(wt_g_tbl[f2], k, &f->b1, &f->b2, &f->b3); f->kb = (int32_t)k;
+        f->key = key;
     } else {
         cut += (v->pitch / 256 - 60) * 10 * wt_f2_get(s->p, F2_KEYTRK) / 1000;
+        cut = clampi(cut, 0, 1350);
+        uint32_t key = 0x80000000u | ((uint32_t)cut << 10) | (uint32_t)res;
+        if (key == f->key) return;
         int64_t k = 33554432 - (int64_t)res * 32884;
-        set_coef(wt_g_tbl[clampi(cut, 0, 1350)], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
+        set_coef(wt_g_tbl[cut], k, &f->a1, &f->a2, &f->a3); f->k = (int32_t)k;
+        f->key = key;
     }
-}
-static inline int32_t filter2_sample(wt_filter2_t *f, int32_t x, int channel)
-{
-    int32_t y;
-    if (!f->type) return x;
-    if (f->drive > 256) x = softclip((int32_t)(((int64_t)x * f->drive) >> 8));
-    if (f->type == 6) y = (svf2(f, f->fs[0][channel], x, 4, 0) + (svf2(f, f->fs[1][channel], x, 4, 1) * 3 >> 2)) * 3;
-    else {
-        y = svf2(f, f->fs[0][channel], x, f->type <= 2 ? 1 : f->type, 0);
-        if (f->type == 2) y = svf2(f, f->fs[1][channel], y, 1, 0);
-    }
-    return x + (int32_t)(((int64_t)(y - x) * f->mix) >> 15);
-}
-static inline void route2(int route, int32_t L, int32_t R, int32_t *FL, int32_t *FR,
-                          int32_t *L2, int32_t *R2, int32_t *DL, int32_t *DR)
-{
-    if (route & 1) { *FL += L; *FR += R; }
-    if (route & 2) { *L2 += L; *R2 += R; }
-    if (!(route & 3)) { *DL += L; *DR += R; }
 }
 #endif
 
@@ -461,11 +448,11 @@ static inline int32_t sub_sample(uint32_t ph, int wave)
     case 0: {   /* sine */
         uint32_t i = ph >> 22, fr = (ph >> 6) & 0xFFFF;
         int32_t a = wt_sin1024[i], b = wt_sin1024[(i + 1) & 1023];
-        return (int32_t)(((int64_t)(a + (((b - a) * (int32_t)(fr >> 1)) >> 15)) * SUBAMP) >> 15); }
+        return ((a + (((b - a) * (int32_t)(fr >> 1)) >> 15)) * SUBAMP) >> 15; }     /* rc18: an int16 x 29490 fits 32 bits */
     case 1: {   /* triangle, zero at the start of the cycle and rising */
         int32_t t = (int32_t)(((ph >> 16) + 16384u) & 0xFFFF);
         int32_t y = t < 32768 ? t * 2 - 32768 : 98303 - t * 2;
-        return (int32_t)(((int64_t)y * SUBAMP) >> 15); }
+        return (y * SUBAMP) >> 15; }
     default: return 0;      /* square and pulse are read from the band-limited saw (voice_render) */
     }
 }
@@ -478,9 +465,11 @@ static inline int32_t noise_color(wt_synth_t *s, wt_voice_t *v, int ch, int type
     case 0: return w;
     case 1: {   /* pink: Paul Kellet's three-pole filter */
         int32_t *b = v->nz_pk[ch];
-        b[0] = (int32_t)(((int64_t)b[0] * 32687) >> 15) + ((w * 3245) >> 15);
-        b[1] = (int32_t)(((int64_t)b[1] * 31554) >> 15) + ((w * 9716) >> 15);
-        b[2] = (int32_t)(((int64_t)b[2] * 18678) >> 15) + ((w * 34495) >> 15);
+        /* rc18 (card #1415): (b x c) >> 15 = b + ((b x (c - 32768)) >> 15), and with the small factor the product fits 32 bits: the
+         * poles keep |b0| under 1.4e6 (x 81), |b1| under 2.7e5 (x 1214), |b2| under 8.1e4 (x 14090). Three 64-bit multiplies less. */
+        b[0] = b[0] + ((b[0] * -81) >> 15) + ((w * 3245) >> 15);
+        b[1] = b[1] + ((b[1] * -1214) >> 15) + ((w * 9716) >> 15);
+        b[2] = b[2] + ((b[2] * -14090) >> 15) + ((w * 34495) >> 15);
         return ((b[0] + b[1] + b[2] + ((w * 6056) >> 15)) * 6554) >> 15; }
     case 2:     /* brown: a leaky integrator of white */
         v->nz_brown[ch] = clampi(((v->nz_brown[ch] * 32702) >> 15) + (w >> 5), -32767, 32767);
@@ -488,7 +477,7 @@ static inline int32_t noise_color(wt_synth_t *s, wt_voice_t *v, int ch, int type
     default:    /* geiger: random bursts of noise that die away */
         if ((rnd32(s) >> 20) < 3u) v->nz_geig[ch] = 20000 + (int32_t)((rnd32(s) >> 18) & 0x1FFF);
         v->nz_geig[ch] = (v->nz_geig[ch] * 31000) >> 15;
-        return (int32_t)(((int64_t)v->nz_geig[ch] * w) >> 14);
+        return (v->nz_geig[ch] * w) >> 14;           /* rc18: under 28200 x 32768: fits 32 bits */
     }
 }
 
@@ -1072,8 +1061,26 @@ static void pan_lr(int32_t g, int pan, int32_t *l, int32_t *r)
 {
     int32_t pl, pr;
     pan_gains(pan, &pl, &pr);
+    if ((uint32_t)g <= 32768u) {            /* rc18 (card #1415): every gain the synth makes is 0..32768 and the pan table is 0..32767, so both
+                                             * products stay under 2^31: the same numbers without the two 64-bit multiplies per lane and block */
+        *l = (((g * pl) >> 15) * 46341) >> 15;
+        *r = (((g * pr) >> 15) * 46341) >> 15;
+        return;
+    }
     *l = (int32_t)((((int64_t)g * pl) >> 15) * 46341 >> 15);
     *r = (int32_t)((((int64_t)g * pr) >> 15) * 46341 >> 15);
+}
+/* rc18 (card #1415): wt_isqrt's algorithm on 32 bits (the same root for any x under 2^32). The 64-bit one runs about 30 rounds of
+ * 64-bit shifts and compares on a 32-bit core, twice per voice and control block. */
+static inline uint32_t isqrt32(uint32_t x)
+{
+    uint32_t r = 0, b = 1u << 30;
+    while (b > x) b >>= 2;
+    while (b) {
+        if (x >= r + b) { x -= r + b; r = (r >> 1) + b; } else r >>= 1;
+        b >>= 2;
+    }
+    return r;
 }
 
 #if WT_NODRUMS
@@ -1111,6 +1118,14 @@ static void wt2_alloc_lanes(wt_synth_t *s)
         s->lane_of[id] = (int8_t)w;
     }
 }
+#endif
+/* x x lv / 1000 (lv 0..1000). rc18 (card #1415): a sample under 2^20 (any sane mix) times 1000 fits 32 bits; a 64-bit divide otherwise, as before */
+static inline int32_t lvl1000(int32_t x, int32_t lv)
+{
+    if (x > -1048576 && x < 1048576 && lv >= 0 && lv <= 1000) return x * lv / 1000;
+    return (int32_t)(((int64_t)x * lv) / 1000);
+}
+#if WT_NODRUMS
 static void wt2_grab_gd(wt_synth_t *s)
 {
     int i, best = -1, k;
@@ -1120,13 +1135,25 @@ static void wt2_grab_gd(wt_synth_t *s)
     if (best < 0) return;
     for (k = 0; k < 6; k++) s->hold_gd[k] = s->v[best].gd[k];
 }
-static void wt2_q15_ramp(int32_t *L, int32_t *R, int n, int32_t g0, int32_t g1)
+/* The 1/sqrt(voices) gain, ramped over the block from g0 to g1, then the 6 dB of headroom (>> 1).
+ * rc18 (card #1415): a chord that is not changing has g0 = g1, and one voice has unity: no ramp to work out (it was a 64-bit divide
+ * per sample, moving or not), and at unity no multiply either. A moving gain differs by less than 2^16, so its ramp is 32-bit. */
+static void wt2_q15_ramp(int32_t *L, int32_t *R, int32_t g0, int32_t g1)
 {
     int i;
-    for (i = 0; i < n; i++) {
-        int32_t g = g0 + (int32_t)(((int64_t)(g1 - g0) * (i + 1)) / n);
-        L[i] = (int32_t)(((int64_t)L[i] * g) >> 15);
-        R[i] = (int32_t)(((int64_t)R[i] * g) >> 15);
+    if (g0 == g1) {
+        if (g0 == 32768) { for (i = 0; i < WT_CTL; i++) { L[i] >>= 1; R[i] >>= 1; } return; }     /* (x x 32768) >> 15 is x */
+        for (i = 0; i < WT_CTL; i++) {
+            L[i] = (int32_t)(((int64_t)L[i] * g0) >> 15) >> 1;
+            R[i] = (int32_t)(((int64_t)R[i] * g0) >> 15) >> 1;
+        }
+        return;
+    }
+    for (i = 0; i < WT_CTL; i++) {
+        int32_t d = g1 - g0;
+        int32_t g = g0 + (d >= -65536 && d <= 65536 ? d * (i + 1) / WT_CTL : (int32_t)(((int64_t)d * (i + 1)) / WT_CTL));
+        L[i] = (int32_t)(((int64_t)L[i] * g) >> 15) >> 1;
+        R[i] = (int32_t)(((int64_t)R[i] * g) >> 15) >> 1;
     }
 }
 /* ---- WT-2 Clipper (integer only, so the device, native and wasm builds agree to the bit) ---- */
@@ -1207,7 +1234,7 @@ static void wt2_ride(wt_synth_t *s, int32_t *L, int32_t *R)
     int32_t want = 32768, g, d;
     const int32_t thr = 26214;                                   /* about -2 dBFS */
     if (peak > thr) {
-        want = (int32_t)(((int64_t)thr << 15) / peak);
+        want = (thr << 15) / peak;                               /* rc18 (card #1415): 26214 << 15 fits 32 bits. A loud chord took a 64-bit divide here on every sample */
         if (want < 1024) want = 1024;
     }
     g = s->lim_g > 0 ? s->lim_g : 32768;
@@ -1226,6 +1253,22 @@ static void wt2_ride(wt_synth_t *s, int32_t *L, int32_t *R)
     *R = (int32_t)(((int64_t)xR * g) >> 15);
 }
 #endif
+/* rc18 (card #1415): WT POS (0..1000) across nfm1 + 1 frames -> the frame and the 16-bit share of the next one. The product is at most
+ * 1000 x 63 for a table of 64 frames, so the Q16 position fits 32 bits unsigned and the divide is a 32-bit one (it was a 64-bit divide
+ * per oscillator and control block). A table with more frames takes the old 64-bit way: the same numbers either way. */
+static inline int32_t frame_pos(int32_t wtpos, int32_t nfm1, int32_t *frac)
+{
+    uint32_t x = (uint32_t)wtpos * (uint32_t)nfm1;
+    if (wtpos >= 0 && nfm1 >= 0 && x <= 65535u) {
+        uint32_t fp = x * 65536u / 1000u;
+        *frac = (int32_t)(fp & 0xFFFFu);
+        return (int32_t)(fp >> 16);
+    }
+    {   int64_t fp = (int64_t)wtpos * nfm1 * 65536 / 1000;
+        *frac = (int32_t)(fp & 0xFFFF);
+        return (int32_t)(fp >> 16);
+    }
+}
 static void voice_block(wt_synth_t *s, wt_voice_t *v)
 {
     const int16_t *P = s->p;
@@ -1243,19 +1286,19 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             if (v->pitch - v->target < 4 && v->target - v->pitch < 4) v->pitch = v->target;
         } else v->pitch = v->target;
     } else v->slide = 0;
-    memset(src, 0, sizeof src);
+    for (i = 0; i < S_COUNT; i++) src[i] = 0;      /* rc18 (card #1415): word loops; the device's memset (firmware/src/libc.c) goes a byte at a time */
     src[S_LFO1] = s->lfo_val[0]; src[S_LFO2] = s->lfo_val[1];
     src[S_ENV2] = v->env[1].lvl >> 15; src[S_ENV3] = v->env[2].lvl >> 15;
     src[S_VEL] = v->vel; src[S_NOTE] = clampi((v->note - 60) * 32767 / 60, -32767, 32767);
     for (i = 0; i < 4; i++) src[S_MAC1 + i] = P[P_MAC0 + i] * 32767 / 1000;
     src[S_RAND] = v->rnd; src[S_MOD] = s->modwheel * 32767 / 127;
     src[S_ACCENT] = v->accent ? 32767 : 0;
-    memset(mod, 0, sizeof mod);
+    for (i = 0; i < D_COUNT; i++) mod[i] = 0;
     for (i = 0; i < 8; i++) {
         int sr = P[P_MX(i, 0)], ds = P[P_MX(i, 1)];
-        if (sr && ds) mod[ds] += (int32_t)(((int64_t)src[sr] * P[P_MX(i, 2)]) >> 15);
+        if (sr && ds) mod[ds] += (src[sr] * P[P_MX(i, 2)]) >> 15;      /* rc18: a source is within +-32768 and the amount is an int16: under 2^30, no 64-bit multiply */
     }
-    v->velgain = 32768 - (int32_t)(((int64_t)(32768 - v->vel) * P[P_VELAMP]) / 1000);
+    v->velgain = 32768 - ((32768 - v->vel) * P[P_VELAMP]) / 1000;    /* rc18: (1..32768) x int16 fits 32 bits: this was a 64-bit divide per voice and block */
     for (i = 0; i < D_COUNT; i++) s->mod_view[i] = mod[i];                     /* for the screen: the last voice's modulation */
 #if WT_NODRUMS
     v->amp_atk = (int16_t)clampi(P[P_ENV(0, E_ATK)] + mod[D_AMPATK], 0, 1000);
@@ -1299,9 +1342,9 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
                         (P[P_OSC(o, O_OCT)] * 12 + P[P_OSC(o, O_SEMI)]) * 256 + P[P_OSC(o, O_FINE)] * 256 / 100 +
                         mod[D_PITCH + o] * 24 * 256 / 1000;
         int32_t detmax = det * det * 256 / 1000000;
-        int32_t w[WT_MAXUNI], sumsq = 0, nrm, f0, f1, g0 = 0, g1 = 0;
-        int64_t fp;
+        int32_t w[WT_MAXUNI], sumsq = 0, nrm = 0, f0, f1, g0 = 0, g1 = 0;
         uint32_t ratio = 256;
+        int same_inc, same_gain;
         int mode = P[P_OSC(o, O_WARPMODE)], use2;
         v->o[o].on = P[P_OSC(o, O_ON)] && t && (lev > 0 || other_fm > 0 || other_pd > 0);
         if (!v->o[o].on) continue;
@@ -1311,35 +1354,54 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
         v->o[o].morph = morph * 32768 / 1000;
         v->o[o].rawnorm = 32768 / n;
         if (mode == 2) ratio = 256u + (uint32_t)(clampi(warp, 0, 1000) * 7 * 256 / 1000);
-        fp = (int64_t)wtpos * (t->nframes - 1) * 65536 / 1000;
-        f0 = (int32_t)(fp >> 16);
-        v->o[o].ff = (int32_t)(fp & 0xFFFF);
+        f0 = frame_pos(wtpos, t->nframes - 1, &v->o[o].ff);
         if (f0 >= t->nframes - 1) { f0 = t->nframes - 1; v->o[o].ff = 0; }
         if (v->o[o].ff < 256) v->o[o].ff = 0;                      /* within 0.4 % of a frame: that frame (one read instead of two per lane) */
         else if (v->o[o].ff > 65536 - 256 && f0 < t->nframes - 1) { f0++; v->o[o].ff = 0; }
         f1 = f0 + 1 < t->nframes ? f0 + 1 : f0;
         if (use2) {
-            fp = (int64_t)wtpos * (t2->nframes - 1) * 65536 / 1000;
-            g0 = (int32_t)(fp >> 16);
-            v->o[o].ff2 = (int32_t)(fp & 0xFFFF);
+            g0 = frame_pos(wtpos, t2->nframes - 1, &v->o[o].ff2);
             if (g0 >= t2->nframes - 1) { g0 = t2->nframes - 1; v->o[o].ff2 = 0; }
             if (v->o[o].ff2 < 256) v->o[o].ff2 = 0;
             else if (v->o[o].ff2 > 65536 - 256 && g0 < t2->nframes - 1) { g0++; v->o[o].ff2 = 0; }
             g1 = g0 + 1 < t2->nframes ? g0 + 1 : g0;
         }
-        for (u = 0; u < n; u++) {
-            int32_t centre = (n >= 3 && (n & 1) && u == n / 2);
-            w[u] = (n >= 3 && (n & 1) && !centre) ? P[P_OSC(o, O_BLEND)] * 1024 / 1000 : 1024;
-            sumsq += w[u] * w[u] / 16;
+        /* rc18 (card #1415): a held note asks for the same lane increments and the same lane gains block after block. The increments are
+         * a function of the pitch, the detune spread and the lane count; the gains of blend, level, pan, spread and the lane count. Both
+         * sets stay in the voice with what they were made from (kpitch / kdet, kgain / kpan), and a block with the same keys keeps them:
+         * no pitch table look-ups, no norm, no gain divides, no pan gains. The table levels and frame pointers below are always redone
+         * (a table may have been replaced under the same pointer). The keys are exact: a key that would not fit its bits is not kept. */
+        {   const int32_t blend = P[P_OSC(o, O_BLEND)], spread = P[P_OSC(o, O_SPREAD)];
+            const uint32_t kd = 0x80000000u | (uint32_t)detmax | ((uint32_t)n << 12);
+            const uint32_t kg = 0x80000000u | (uint32_t)blend | ((uint32_t)lev << 10) | ((uint32_t)spread << 20);
+            const uint32_t kp = (uint32_t)(pan + 524288) | ((uint32_t)n << 20);
+            const int fits = detmax >= 0 && detmax < 4096 && blend >= 0 && blend < 1024 && spread >= 0 && spread < 1024 && pan > -524288 && pan < 524288;
+            same_inc = fits && v->o[o].kpitch == pitch && v->o[o].kdet == kd;
+            same_gain = fits && v->o[o].kgain == kg && v->o[o].kpan == kp;
+            v->o[o].kpitch = pitch; v->o[o].kdet = fits ? kd : 0;
+            v->o[o].kgain = fits ? kg : 0; v->o[o].kpan = kp;
         }
-        nrm = (int32_t)wt_isqrt((uint64_t)sumsq * 16u);
+        if (!same_gain) {
+            for (u = 0; u < n; u++) {
+                int32_t centre = (n >= 3 && (n & 1) && u == n / 2);
+                w[u] = (n >= 3 && (n & 1) && !centre) ? P[P_OSC(o, O_BLEND)] * 1024 / 1000 : 1024;
+                sumsq += w[u] * w[u] / 16;
+            }
+            /* rc18 (card #1415): the lanes' weights are at most 1024 each, so the sum is far inside 32 bits: the 32-bit root (the 64-bit
+             * one stays for a sum that would not fit) */
+            nrm = (uint32_t)sumsq < (1u << 28) ? (int32_t)isqrt32((uint32_t)sumsq * 16u) : (int32_t)wt_isqrt((uint64_t)sumsq * 16u);
+        }
         for (u = 0; u < n; u++) {
             int32_t off = uni_off[n][u];
-            int32_t pu = pitch + (off * detmax >> 10), gain;
-            uint32_t inc = wt_pitch_inc(pu), ie = (uint32_t)(((uint64_t)inc * ratio) >> 8);
+            uint32_t inc = same_inc ? v->o[o].inc[u] : wt_pitch_inc(pitch + (off * detmax >> 10));
+            uint32_t ie = ratio == 256u ? inc : (uint32_t)(((uint64_t)inc * ratio) >> 8);   /* rc18: no SYNC = x 256 >> 8 = inc itself */
             uint32_t hmax;
             int L = 0, lg;
-            if (fm) ie = (uint32_t)(((uint64_t)ie * (1000u + 2u * (uint32_t)fm)) / 1000u);   /* leave room for the modulation */
+            if (fm) {   /* leave room for the modulation: ie x (1000 + 2 fm) / 1000, the low 32 bits. rc18 (card #1415): = ie + ie x fm / 500, taken
+                         * apart so every step is 32-bit (it was a 64-bit divide per lane and block): ie = 500 q + r, ie x fm / 500 = q fm + r fm / 500 */
+                uint32_t q = ie / 500u, r = ie - q * 500u;
+                ie = ie + q * (uint32_t)fm + r * (uint32_t)fm / 500u;
+            }
             hmax = ie ? 0x80000000u / ie : 0xFFFFu;
             while (L < t->nlev - 1 && (uint32_t)t->H[L] > hmax) L++;
             lg = t->lg[L];
@@ -1349,13 +1411,21 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             v->o[o].p0[u] = t->lev[L] + ((size_t)f0 << lg);
             v->o[o].p1[u] = t->lev[L] + ((size_t)f1 << lg);
             if (use2) { v->o[o].p2[u] = t2->lev[L] + ((size_t)g0 << lg); v->o[o].p3[u] = t2->lev[L] + ((size_t)g1 << lg); }
-            gain = (int32_t)(((int64_t)w[u] * 32768) / (nrm ? nrm : 1));
-            gain = (int32_t)(((int64_t)gain * lev * 32768 / 1000) >> 15);
-            pan_lr(gain, pan + off * P[P_OSC(o, O_SPREAD)] / 1024, &v->o[o].wl[u], &v->o[o].wr[u]);
+            if (!same_gain) {
+                /* rc18 (card #1415): the weight is an int16 x 1024 / 1000 at most, so w x 32768 fits 32 bits; and for a gain that is not
+                 * negative, (gain x lev x 32768 / 1000) >> 15 is gain x lev / 1000 exactly (both round down). Two 64-bit divides per lane
+                 * and control block became two 32-bit ones. */
+                int32_t gain = (w[u] * 32768) / (nrm ? nrm : 1);
+                if (gain >= 0 && gain <= 65536) gain = gain * lev / 1000;
+                else gain = (int32_t)(((int64_t)gain * lev * 32768 / 1000) >> 15);
+                pan_lr(gain, pan + off * P[P_OSC(o, O_SPREAD)] / 1024, &v->o[o].wl[u], &v->o[o].wr[u]);
+            }
         }
     }
-    /* sub oscillator */
-    {
+    /* sub oscillator. rc18 (card #1415): SUB off = its gains 0 and nothing else worked out (voice_render reads the rest only when a
+     * gain is not 0, and every block sets it afresh): the pitch, the saw's level and two 64-bit divides were made for nothing. */
+    if (!P[P_SUB_ON]) v->sub_wl = v->sub_wr = 0;
+    else {
         int32_t pitch = v->pitch + P[P_TUNE] * 256 / 100 + s->bend * P[P_BEND] * 256 / 8192 + P[P_SUB_OCT] * 12 * 256 +
                         P[P_SUB_CRS] * 256 / 100;
         int32_t pw = clampi(P[P_SUB_PW] + mod[D_SUBPW], 0, 1000);
@@ -1366,8 +1436,9 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             uint32_t inc = (uint32_t)v->subinc, hmax = inc ? 0x80000000u / inc : 0xFFFFu;
             int L = 0;
             while (L < g_saw.nlev - 1 && (uint32_t)g_saw.H[L] > hmax) L++;
-            v->subthr = (uint32_t)((uint64_t)duty * 4294967296ull / 1000u);
-            v->subsc = (int32_t)(32768ll * 500 / big);
+            /* rc18: duty (40..500) x 2^32 / 1000 in 32 bits: 2^32 = 4294967 x 1000 + 296. And 32768 x 500 / big fits as it is. */
+            v->subthr = (uint32_t)duty * 4294967u + (uint32_t)duty * 296u / 1000u;
+            v->subsc = 16384000 / big;
             v->subp = g_saw.lev[L]; v->subsh = g_saw.lg[L];
         }
         v->subflt = P[P_SUB_FLT];
@@ -1376,30 +1447,31 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
 #if WT_NODRUMS
             sl = clampi(sl + mod[D_SUBLVL], 0, 1000);
 #endif
-            if (P[P_SUB_ON]) pan_lr(sl * 32768 / 1000, P[P_SUB_PAN], &v->sub_wl, &v->sub_wr);
-            else v->sub_wl = v->sub_wr = 0;
+            pan_lr(sl * 32768 / 1000, P[P_SUB_PAN], &v->sub_wl, &v->sub_wr);
         }
     }
     /* noise oscillator: colour generator and looping sample layer */
     {
         v->noiflt = P[P_NOI_FLT];
         v->ntype = P[P_NOI_TYPE];
-        v->nstereo = P[P_NOI_STEREO] * 32768 / 1000;       /* Q15 */
-        v->nfilt = P[P_NOI_FILTER];
-        if (v->nfilt) {         /* one-pole: coefficient from 1 down to 1/256 over the knob's travel (an octave per 1/8) */
-            int amt = (v->nfilt < 0 ? -v->nfilt : v->nfilt) * 8, sh = amt / 1000, fr = amt % 1000;
-            int32_t a = 32767 >> sh, b = a >> 1;
-            a = a - (int32_t)(((int64_t)(a - b) * fr) / 1000);
-            v->nfa = v->nfilt < 0 ? a : 32767 - a > 0 ? 32767 - a + 1 : 1;     /* low-pass: slower as the knob rises; high-pass: the inner low-pass speeds up */
-            if (v->nfilt > 0) v->nfa = clampi(32768 - a, 1, 32767);
-        }
-        {
+        /* rc18 (card #1415): no colour playing (NOISE off, or the sample layer only) = gains 0 and the colour's settings left alone:
+         * voice_render reads them only when a gain is not 0 */
+        if (!(P[P_NOI_ON] && v->ntype < 4)) v->noi_wl = v->noi_wr = 0;
+        else {
             int32_t nl = P[P_NOI_LEVEL];
+            v->nstereo = P[P_NOI_STEREO] * 32768 / 1000;       /* Q15 */
+            v->nfilt = P[P_NOI_FILTER];
+            if (v->nfilt) {         /* one-pole: coefficient from 1 down to 1/256 over the knob's travel (an octave per 1/8) */
+                int amt = (v->nfilt < 0 ? -v->nfilt : v->nfilt) * 8, sh = amt / 1000, fr = amt % 1000;
+                int32_t a = 32767 >> sh, b = a >> 1;
+                a = a - (a - b) * fr / 1000;                   /* rc18: at most 16384 x 999: a 32-bit divide, not a 64-bit one */
+                v->nfa = v->nfilt < 0 ? a : 32767 - a > 0 ? 32767 - a + 1 : 1;     /* low-pass: slower as the knob rises; high-pass: the inner low-pass speeds up */
+                if (v->nfilt > 0) v->nfa = clampi(32768 - a, 1, 32767);
+            }
 #if WT_NODRUMS
             nl = clampi(nl + mod[D_NOILVL], 0, 1000);
 #endif
-            if (P[P_NOI_ON] && v->ntype < 4) pan_lr(nl * 32768 / 1000, P[P_NOI_PAN], &v->noi_wl, &v->noi_wr);
-            else v->noi_wl = v->noi_wr = 0;
+            pan_lr(nl * 32768 / 1000, P[P_NOI_PAN], &v->noi_wl, &v->noi_wr);
         }
         if (P[P_NOI_ON] && v->sn && !v->sdone) {
             int32_t semi = P[P_NOI_SMP_PITCH] * 256 + P[P_NOI_SMP_FINE] * 256 / 100;
@@ -1412,17 +1484,24 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
         } else v->smp_wl = v->smp_wr = 0;
     }
     /* filter: Simper's zero-delay-feedback state variable filter, coefficients in Q24 */
+    /* rc18 (card #1415): the coefficients are a function of the cutoff step (0..1350, or the vowel position 0..1024) and the resonance
+     * (0..1000) alone. A held chord asks for the same two block after block, and each asking was a 64-bit divide (2^48 / den) per voice,
+     * two for VOWEL. fkey remembers what they were made from; the same key = the same coefficients, kept. */
     v->ftype = P[P_F_TYPE];
     if (v->ftype == 6) {
         int32_t pos = clampi(P[P_F_CUTOFF] + mod[D_CUTOFF] * 600 / 1000, 0, 1350) * 1024 / 1350;    /* 0..1024 = A .. U */
-        int32_t sg = pos >> 8, fr = pos & 255, f1, f2;
         int32_t res = clampi(P[P_F_RESO] + mod[D_RESO], 0, 1000);
-        int64_t k = 16777216 - (int64_t)res * 14000;
-        if (sg >= 4) { sg = 3; fr = 256; }
-        f1 = VOW_F1[sg] + (VOW_F1[sg + 1] - VOW_F1[sg]) * fr / 256;
-        f2 = VOW_F2[sg] + (VOW_F2[sg + 1] - VOW_F2[sg]) * fr / 256;
-        set_coef(wt_g_tbl[f1], k, &v->fa1, &v->fa2, &v->fa3); v->fk = (int32_t)k;
-        set_coef(wt_g_tbl[f2], k, &v->fb1, &v->fb2, &v->fb3); v->fkb = (int32_t)k;
+        uint32_t key = 0xC0000000u | ((uint32_t)pos << 10) | (uint32_t)res;
+        if (key != v->fkey) {
+            int32_t sg = pos >> 8, fr = pos & 255, f1, f2;
+            int64_t k = 16777216 - (int64_t)res * 14000;
+            if (sg >= 4) { sg = 3; fr = 256; }
+            f1 = VOW_F1[sg] + (VOW_F1[sg + 1] - VOW_F1[sg]) * fr / 256;
+            f2 = VOW_F2[sg] + (VOW_F2[sg + 1] - VOW_F2[sg]) * fr / 256;
+            set_coef(wt_g_tbl[f1], k, &v->fa1, &v->fa2, &v->fa3); v->fk = (int32_t)k;
+            set_coef(wt_g_tbl[f2], k, &v->fb1, &v->fb2, &v->fb3); v->fkb = (int32_t)k;
+            v->fkey = key;
+        }
         v->fmix = P[P_F_MIX] * 32768 / 1000;
         {   int32_t d = clampi(P[P_F_DRIVE] + mod[D_DRIVE], 0, 1000);
 #if WT_NODRUMS
@@ -1433,15 +1512,20 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
     } else if (v->ftype) {
         int32_t cut = P[P_F_CUTOFF] + (v->pitch / 256 - 60) * 10 * P[P_F_KEYTRK] / 1000 + mod[D_CUTOFF] * 600 / 1000;
         int32_t res = clampi(P[P_F_RESO] + mod[D_RESO], 0, 1000);
-        int64_t g, k, den;
+        uint32_t key;
         cut = clampi(cut, 0, 1350);
-        g = wt_g_tbl[cut];
-        k = 33554432 - (int64_t)res * 32884;             /* 2 - 1.96 res */
-        den = (1 << 24) + ((g * (g + k)) >> 24);
-        v->fa1 = (int32_t)((1ll << 48) / den);
-        v->fa2 = (int32_t)((g * v->fa1) >> 24);
-        v->fa3 = (int32_t)((g * v->fa2) >> 24);
-        v->fk = (int32_t)k;
+        key = 0x80000000u | ((uint32_t)cut << 10) | (uint32_t)res;
+        if (key != v->fkey) {
+            int64_t g, k, den;
+            g = wt_g_tbl[cut];
+            k = 33554432 - (int64_t)res * 32884;             /* 2 - 1.96 res */
+            den = (1 << 24) + ((g * (g + k)) >> 24);
+            v->fa1 = (int32_t)((1ll << 48) / den);
+            v->fa2 = (int32_t)((g * v->fa1) >> 24);
+            v->fa3 = (int32_t)((g * v->fa2) >> 24);
+            v->fk = (int32_t)k;
+            v->fkey = key;
+        }
         v->fmix = P[P_F_MIX] * 32768 / 1000;                  /* Q15 */
         {   int32_t d = clampi(P[P_F_DRIVE] + mod[D_DRIVE], 0, 1000);
 #if WT_NODRUMS
@@ -1455,30 +1539,167 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
 #endif
 }
 
-static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *accR)
-{
-    const int cubic = wt_cfg.interp == 3 && s->p[P_CPUMODE] != 2;
-    int i, o, u;
-    for (i = 0; i < WT_CTL; i++) {
+/* ---------------------------------------------------------------- the voice's render: a control block at a time
+ * rc18 (card #1415). Until rc17 this was one loop over the 16 samples of the block with everything inside it: three envelope ticks,
+ * each oscillator's lanes (the lane's phase, increment, table pointers and gains read from the voice, and the FM / warp / frame /
+ * morph / cubic choices taken again for every lane of every sample), sub, noise, sample layer, filters, amp. None of those choices
+ * changes inside a block. Now each stage runs over the whole block into small buses on the stack:
+ *   - a unison lane is one tight loop of 16 samples with its phase, increment, table and gains in registers, and the loop is picked
+ *     once per oscillator (plain / two frames, cubic / linear; warp and morph take the general loop)
+ *   - the amp envelope is ticked 16 times only while it moves (SUSTAIN: one level for the block); ENV 2 and ENV 3, which are read once
+ *     per block, are stepped after the block's samples, and a held or finished one is not stepped at all
+ *   - a filter runs a channel at a time with its coefficients and state in registers; low-pass (12 / 24 dB) has its own loop without
+ *     the band-pass product, and MIX at 100 % skips the dry copy and the mix multiply
+ *   - Filter 2 is not entered when it is off and nothing is routed to it
+ * The arithmetic of every sample is the old one, and so is the order of everything that keeps state between samples (each lane's
+ * phase, the noise's random numbers, each filter channel, each envelope), so the output is the same bit for bit: sums of integers
+ * do not mind the order. One case keeps the old sample-by-sample oscillator loop: FM or PD, where an oscillator needs the other's
+ * previous sample. Stack: the buses are 6 x 16 words (4 on WT-1), 384 bytes, on whichever core renders the voice. */
+#define BUS_D 0                         /* straight to the amp */
+#define BUS_F (2 * WT_CTL)              /* into Filter 1 */
 #if WT_NODRUMS
-        int16_t ep[E_SIZE];
-        int ei;
-        int32_t amp;
-        for (ei = 0; ei < E_SIZE; ei++) ep[ei] = s->p[P_ENV(0, ei)];
-        ep[E_ATK] = v->amp_atk; ep[E_DEC] = v->amp_dec; ep[E_REL] = v->amp_rel;
-        amp = env_tick(&v->env[0], ep);
+#define BUS_2 (4 * WT_CTL)              /* into Filter 2 */
+#define BUS_N (6 * WT_CTL)
 #else
-        int32_t amp = env_tick(&v->env[0], s->p + P_ENV(0, 0));
+#define BUS_N (4 * WT_CTL)
 #endif
-#if WT_NODRUMS
-        int32_t L2 = 0, R2 = 0;
-#endif
-        int32_t FL = 0, FR = 0, DL = 0, DR = 0, sig;       /* filtered and direct buses */
-        env_tick(&v->env[1], s->p + P_ENV(1, 0));
-        env_tick(&v->env[2], s->p + P_ENV(2, 0));
+
+/* one lane over the block: READ sets y from the phase ph; the lane's gains put it on the bus (left at l, right WT_CTL words on) */
+#define LANE(READ) do { for (i = 0; i < WT_CTL; i++) { ph += inc; READ; l[i] += (y * wl) >> 15; l[WT_CTL + i] += (y * wr) >> 15; } } while (0)
+
+/* An oscillator that nobody modulates, all its lanes, added to the bus at l; returns the lanes' sum at the block's last sample (what
+ * v->last holds after it: the FM / PD source, should the next block switch one on). Two functions, so each one's loops get all the
+ * registers and a small frame: osc_block for no warp and one table (the four plain loops), osc_warp_block for the rest. */
+D9_NOINLINE int32_t osc_block(wt_voice_t *v, int o, int cubic, int32_t *l)
+{
+    const int n = v->o[o].n;
+    const int32_t ff = v->o[o].ff, ffh = ff >> 1;
+    int32_t raw = 0;
+    int u, i;
+    for (u = 0; u < n; u++) {
+        uint32_t ph = v->ph[o][u];
+        const uint32_t inc = v->o[o].inc[u];
+        const int16_t *p0 = v->o[o].p0[u], *p1 = v->o[o].p1[u];
+        const int sh = v->o[o].sh[u];
+        const int32_t wl = v->o[o].wl[u], wr = v->o[o].wr[u];
+        int32_t y = 0;
+        if (cubic) {
+            if (!ff) LANE(y = rd(p0, sh, ph, 1));
+            else LANE(y = rd(p0, sh, ph, 1); y += ((rd(p1, sh, ph, 1) - y) * ffh) >> 15);
+        } else {
+            if (!ff) LANE(y = rd(p0, sh, ph, 0));
+            else LANE(y = rd(p0, sh, ph, 0); y += ((rd(p1, sh, ph, 0) - y) * ffh) >> 15);
+        }
+        v->ph[o][u] = ph;
+        raw += y;
+    }
+    return raw;
+}
+/* warp and / or a second table: the block's warped phases first (the mode's own loop), then the reads */
+D9_NOINLINE int32_t osc_warp_block(wt_voice_t *v, int o, int cubic, int32_t *l)
+{
+    const int n = v->o[o].n, mode = v->o[o].mode, t2 = v->o[o].t2;
+    const int32_t ff = v->o[o].ff, ffh = ff >> 1, ff2 = v->o[o].ff2, morph = v->o[o].morph >> 1, wk = warp_k(mode, v->o[o].warp);
+    int32_t raw = 0;
+    int u, i;
+    for (u = 0; u < n; u++) {
+        uint32_t ph = v->ph[o][u], wp[WT_CTL];
+        const uint32_t inc = v->o[o].inc[u];
+        const int16_t *p0 = v->o[o].p0[u], *p1 = v->o[o].p1[u], *p2 = v->o[o].p2[u], *p3 = v->o[o].p3[u];
+        const int sh = v->o[o].sh[u];
+        const int32_t wl = v->o[o].wl[u], wr = v->o[o].wr[u];
+        int32_t y = 0;
+#define WARP(M) case M: for (i = 0; i < WT_CTL; i++) { ph += inc; wp[i] = warp_phase_k(ph, M, wk); } break
+        switch (mode) {
+        WARP(1); WARP(2); WARP(3); WARP(4); WARP(5); WARP(6);
+        default: for (i = 0; i < WT_CTL; i++) { ph += inc; wp[i] = ph; } break;
+        }
+#undef WARP
+        for (i = 0; i < WT_CTL; i++) {
+            const uint32_t w = wp[i];
+            y = rd(p0, sh, w, cubic);
+            if (ff) y += ((rd(p1, sh, w, cubic) - y) * ffh) >> 15;
+            if (t2) {
+                int32_t y2 = rd(p2, sh, w, cubic);
+                if (ff2) y2 += ((rd(p3, sh, w, cubic) - y2) * (ff2 >> 1)) >> 15;
+                y += ((y2 - y) * morph) >> 14;
+            }
+            l[i] += (y * wl) >> 15; l[WT_CTL + i] += (y * wr) >> 15;
+        }
+        v->ph[o][u] = ph;
+        raw += y;
+    }
+    return raw;
+}
+
+/* Simper's state variable filter over a block, in place. c: a1 a2 a3 k (Q24). The products are 32 x 32 -> 64: x - ic2 fits 32 bits
+ * (the state is held inside +-3000000 and no bus comes near 2^31), which the old int64 difference hid from the compiler. */
+#define SVF_STEP(A1, A2, A3) \
+    int32_t v3 = x[i] - s1; \
+    int32_t v1 = (int32_t)(((int64_t)(A1) * s0 + (int64_t)(A2) * v3) >> 24); \
+    int32_t v2 = s1 + (int32_t)(((int64_t)(A2) * s0 + (int64_t)(A3) * v3) >> 24); \
+    s0 = clampi(2 * v1 - s0, -3000000, 3000000); \
+    s1 = clampi(2 * v2 - s1, -3000000, 3000000)
+static void svf_lp_block(const int32_t *c, int32_t *st, int32_t *x)
+{
+    const int32_t a1 = c[0], a2 = c[1], a3 = c[2];
+    int32_t s0 = st[0], s1 = st[1];
+    int i;
+    for (i = 0; i < WT_CTL; i++) { SVF_STEP(a1, a2, a3); x[i] = v2; }
+    st[0] = s0; st[1] = s1;
+}
+/* A filter (Filter 1's or Filter 2's settings) on one channel of a bus, in place: drive, the filter, mix. c: a1 a2 a3 k, the second
+ * formant's b1 b2 b3 kb, mix (Q15), drive (256 = none). st0 / st1: the channel's state of the first / second stage. */
+static void filt_block(int type, const int32_t *c, int32_t *st0, int32_t *st1, int32_t *x)
+{
+    const int32_t mix = c[8], drive = c[9];
+    int32_t dry[WT_CTL];                /* the input, kept only when MIX is under 100 % */
+    int i;
+    if (drive > 256) for (i = 0; i < WT_CTL; i++) x[i] = softclip((int32_t)(((int64_t)x[i] * drive) >> 8));
+    if (mix != 32768) for (i = 0; i < WT_CTL; i++) dry[i] = x[i];
+    if (type == 6) {                    /* VOWEL: the two formants side by side, the narrow band-passes made up in level */
+        const int32_t a1 = c[0], a2 = c[1], a3 = c[2], k = c[3], b1 = c[4], b2 = c[5], b3 = c[6], kb = c[7];
+        int32_t s0 = st0[0], s1 = st0[1], t0 = st1[0], t1 = st1[1];
+        for (i = 0; i < WT_CTL; i++) {
+            int32_t f1, f2;
+            { SVF_STEP(a1, a2, a3); f1 = (int32_t)(((int64_t)k * v1) >> 24); }
+            {   int32_t v3 = x[i] - t1;
+                int32_t v1 = (int32_t)(((int64_t)b1 * t0 + (int64_t)b2 * v3) >> 24);
+                int32_t v2 = t1 + (int32_t)(((int64_t)b2 * t0 + (int64_t)b3 * v3) >> 24);
+                t0 = clampi(2 * v1 - t0, -3000000, 3000000);
+                t1 = clampi(2 * v2 - t1, -3000000, 3000000);
+                f2 = (int32_t)(((int64_t)kb * v1) >> 24);
+            }
+            x[i] = (f1 + (f2 * 3 >> 2)) * 3;
+        }
+        st0[0] = s0; st0[1] = s1; st1[0] = t0; st1[1] = t1;
+    } else if (type < 3 || type > 5) {  /* low-pass (and, as before, any number that is not HP / BP / notch) */
+        svf_lp_block(c, st0, x);
+        if (type == 2) svf_lp_block(c, st1, x);                     /* 24 dB: the same filter again */
+    } else {
+        const int32_t a1 = c[0], a2 = c[1], a3 = c[2], k = c[3];
+        int32_t s0 = st0[0], s1 = st0[1];
+        for (i = 0; i < WT_CTL; i++) {
+            int32_t xi = x[i], kv1;
+            SVF_STEP(a1, a2, a3);
+            kv1 = (int32_t)(((int64_t)k * v1) >> 24);
+            x[i] = type == 3 ? xi - kv1 - v2 : type == 4 ? kv1 : xi - kv1;      /* HP; BP, unity at the peak; notch */
+        }
+        st0[0] = s0; st0[1] = s1;
+    }
+    if (mix != 32768) for (i = 0; i < WT_CTL; i++) x[i] = dry[i] + (int32_t)(((int64_t)(x[i] - dry[i]) * mix) >> 15);
+}
+
+/* FM / PD: an oscillator reads the other's previous sample, so the two go sample by sample: rc17's loop, kept as it was (rc18 only takes
+ * the warp's constants out of it and puts each sample on the buses). Returns whether anything went on Filter 2's bus. */
+D9_NOINLINE int osc_fm_block(wt_voice_t *v, int cubic, int32_t *bus)
+{
+    int i, o, use2 = 0;
+    const int32_t wk[2] = {warp_k(v->o[0].mode, v->o[0].warp), warp_k(v->o[1].mode, v->o[1].warp)};
+    for (i = 0; i < WT_CTL; i++) {
         for (o = 0; o < 2; o++) {
             int32_t oL = 0, oR = 0, raw = 0;
-            int n = v->o[o].n, mode = v->o[o].mode, warp = v->o[o].warp, ff = v->o[o].ff, t2 = v->o[o].t2;
+            int n = v->o[o].n, mode = v->o[o].mode, ff = v->o[o].ff, t2 = v->o[o].t2, u;
             int32_t fmk = 0;
             uint32_t pdoff = 0;
             if (!v->o[o].on) { v->last[o] = 0; continue; }
@@ -1489,7 +1710,7 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
                 int32_t y;
                 if (fmk) inc += (uint32_t)(((int64_t)(int32_t)inc * fmk) >> 15);      /* thru-zero: the sum may wrap negative */
                 ph = (v->ph[o][u] += inc);
-                wp = warp_phase(ph + pdoff, mode, warp);
+                wp = warp_phase_k(ph + pdoff, mode, wk[o]);
                 y = rd(v->o[o].p0[u], v->o[o].sh[u], wp, cubic);
                 if (ff) y += ((rd(v->o[o].p1[u], v->o[o].sh[u], wp, cubic) - y) * (ff >> 1)) >> 15;
                 if (t2) {
@@ -1503,90 +1724,185 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
             }
             v->last[o] = (raw * v->o[o].rawnorm) >> 15;
 #if WT_NODRUMS
-            route2(v->o[o].flt, oL, oR, &FL, &FR, &L2, &R2, &DL, &DR);
-#else
-            if (v->o[o].flt) { FL += oL; FR += oR; } else { DL += oL; DR += oR; }
-#endif
-        }
-        if (v->sub_wl | v->sub_wr) {
-            int32_t y;
-            v->phsub += (uint32_t)v->subinc;
-            if (v->subw >= 2) {
-                y = rd(v->subp, v->subsh, v->phsub, cubic) - rd(v->subp, v->subsh, v->phsub - v->subthr, cubic);
-                y = (int32_t)(((int64_t)y * v->subsc) >> 15);
-            } else y = sub_sample(v->phsub, v->subw);
-            #if WT_NODRUMS
-            route2(v->subflt, (y * v->sub_wl) >> 15, (y * v->sub_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
-#else
-            if (v->subflt) { FL += (y * v->sub_wl) >> 15; FR += (y * v->sub_wr) >> 15; }
-            else { DL += (y * v->sub_wl) >> 15; DR += (y * v->sub_wr) >> 15; }
-#endif
-        }
-        if (v->noi_wl | v->noi_wr) {
-            int32_t nl = noise_color(s, v, 0, v->ntype), nr = nl;
-            if (v->nstereo) nr = nl + (int32_t)(((int64_t)(noise_color(s, v, 1, v->ntype) - nl) * v->nstereo) >> 15);
-            if (v->nfilt) {
-                v->nz_lp[0] += (int32_t)(((int64_t)(nl - v->nz_lp[0]) * v->nfa) >> 15);
-                v->nz_lp[1] += (int32_t)(((int64_t)(nr - v->nz_lp[1]) * v->nfa) >> 15);
-                if (v->nfilt < 0) { nl = v->nz_lp[0]; nr = v->nz_lp[1]; } else { nl -= v->nz_lp[0]; nr -= v->nz_lp[1]; }
+            {   int rt = v->o[o].flt;
+                if (rt & 1) { bus[BUS_F + i] += oL; bus[BUS_F + WT_CTL + i] += oR; }
+                if (rt & 2) { bus[BUS_2 + i] += oL; bus[BUS_2 + WT_CTL + i] += oR; use2 = 1; }
+                if (!(rt & 3)) { bus[BUS_D + i] += oL; bus[BUS_D + WT_CTL + i] += oR; }
             }
-            #if WT_NODRUMS
-            route2(v->noiflt, (nl * v->noi_wl) >> 15, (nr * v->noi_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
 #else
-            if (v->noiflt) { FL += (nl * v->noi_wl) >> 15; FR += (nr * v->noi_wr) >> 15; }
-            else { DL += (nl * v->noi_wl) >> 15; DR += (nr * v->noi_wr) >> 15; }
+            { int32_t *d = bus + (v->o[o].flt ? BUS_F : BUS_D); d[i] += oL; d[WT_CTL + i] += oR; }
 #endif
         }
-        if (v->smp_wl | v->smp_wr) {
-            if (v->sdone) { v->smp_wl = v->smp_wr = 0; }
-            else {
-                uint32_t idx = v->spos >> 16, nx = idx + 1 >= (uint32_t)v->sn ? 0u : idx + 1;
-                int32_t a = v->sd[idx], b = v->sd[nx], y = a + (((b - a) * (int32_t)((v->spos & 0xFFFF) >> 1)) >> 15);
-                v->spos += v->sinc;
-                if ((v->spos >> 16) >= (uint32_t)v->sn) {
-                    if (s->p[P_NOI_SMP_LOOP]) v->spos -= (uint32_t)v->sn << 16; else v->sdone = 1;
-                }
-                #if WT_NODRUMS
-            route2(v->noiflt, (y * v->smp_wl) >> 15, (y * v->smp_wr) >> 15, &FL, &FR, &L2, &R2, &DL, &DR);
-#else
-            if (v->noiflt) { FL += (y * v->smp_wl) >> 15; FR += (y * v->smp_wr) >> 15; }
-                else { DL += (y * v->smp_wl) >> 15; DR += (y * v->smp_wr) >> 15; }
-#endif
-            }
-        }
-        if (v->ftype) {
-            int32_t fl, fr;
-            if (v->fdrive > 256) {
-                FL = softclip((int32_t)(((int64_t)FL * v->fdrive) >> 8));
-                FR = softclip((int32_t)(((int64_t)FR * v->fdrive) >> 8));
-            }
-            if (v->ftype == 6) {                       /* VOWEL: the two formants side by side, the narrow band-passes made up in level */
-                fl = (svf(v, v->fs[0][0], FL, 4) + (svf_b(v, v->fs[1][0], FL) * 3 >> 2)) * 3;
-                fr = (svf(v, v->fs[0][1], FR, 4) + (svf_b(v, v->fs[1][1], FR) * 3 >> 2)) * 3;
-            } else {
-            fl = svf(v, v->fs[0][0], FL, v->ftype <= 2 ? 1 : v->ftype);
-            fr = svf(v, v->fs[0][1], FR, v->ftype <= 2 ? 1 : v->ftype);
-            if (v->ftype == 2) { fl = svf(v, v->fs[1][0], fl, 1); fr = svf(v, v->fs[1][1], fr, 1); }
-            }
-            FL += (int32_t)(((int64_t)(fl - FL) * v->fmix) >> 15);
-            FR += (int32_t)(((int64_t)(fr - FR) * v->fmix) >> 15);
-        }
-#if WT_NODRUMS
-        if (v->f1out & 2) { L2 += FL; R2 += FR; }
-        if (!(v->f1out & 1)) FL = FR = 0;
-        FL += filter2_sample(&v->f2, L2, 0); FR += filter2_sample(&v->f2, R2, 1);
-#endif
-        sig = (int32_t)(((int64_t)(FL + DL) * amp) >> 15); sig = (int32_t)(((int64_t)sig * v->velgain) >> 15);
-#if WT_NODRUMS
-        if (s->nact > 1) sig = softclip(sig);                    /* a chord: tame each voice before the sum */
-#endif
-        accL[i] += sig >> 1;
-        sig = (int32_t)(((int64_t)(FR + DR) * amp) >> 15); sig = (int32_t)(((int64_t)sig * v->velgain) >> 15);
-#if WT_NODRUMS
-        if (s->nact > 1) sig = softclip(sig);
-#endif
-        accR[i] += sig >> 1;
     }
+    return use2;
+}
+
+/* 16 ticks of an envelope whose level is only read between blocks */
+static void env_skip(wt_env_t *e, const int16_t *p)
+{
+    int i;
+    if (e->st == ES_IDLE) return;                                                   /* finished: a tick does nothing */
+    if (e->st == ES_SUS) { e->lvl = p[E_SUS] >= 1000 ? ONE : p[E_SUS] * 1073741; return; }   /* held: every tick sets this level */
+    for (i = 0; i < WT_CTL; i++) env_tick(e, p);
+}
+
+static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *accR)
+{
+    const int cubic = wt_cfg.interp == 3 && s->p[P_CPUMODE] != 2;
+    const int chord = s->nact > 1;
+    const int fmpd = (v->o[0].on && (v->o[0].fm || v->o[0].pd)) || (v->o[1].on && (v->o[1].fm || v->o[1].pd));
+    int32_t bus[BUS_N], c[10], *out = bus + BUS_F;
+    int i, o, pass;
+#if WT_NODRUMS
+    /* A source may go to both filters (route 3). Those sources are rendered first (pass 0), onto Filter 2's bus alone, which is then
+     * copied to Filter 1's (still empty) bus; the rest follow (pass 1), each onto its one bus. The sum on every bus is what it was. */
+    int use2 = 0;                           /* something is on Filter 2's bus */
+#define NPASS 2
+#define SRC_ON(rt) ((((rt) & 3) == 3) == (pass == 0))
+#define SRC_BUS(rt) (bus + (((rt) & 2) ? BUS_2 : ((rt) & 1) ? BUS_F : BUS_D))
+#define SRC_USE(rt) (use2 |= (rt) & 2)
+#else
+#define NPASS 1
+#define SRC_ON(rt) 1
+#define SRC_BUS(rt) (bus + ((rt) ? BUS_F : BUS_D))
+#define SRC_USE(rt) ((void)0)
+#endif
+    for (i = 0; i < BUS_N; i++) bus[i] = 0;
+    for (pass = 0; pass < NPASS; pass++) {
+        if (fmpd) {
+            if (pass == NPASS - 1) {                /* (it puts each sample on its buses itself: once, in the last pass) */
+#if WT_NODRUMS
+                use2 |= osc_fm_block(v, cubic, bus);
+#else
+                osc_fm_block(v, cubic, bus);
+#endif
+            }
+        } else {
+            for (o = 0; o < 2; o++) {
+                int32_t raw;
+                if (!v->o[o].on) { v->last[o] = 0; continue; }
+                if (!SRC_ON(v->o[o].flt)) continue;
+                SRC_USE(v->o[o].flt);
+                raw = v->o[o].mode == 0 && !v->o[o].t2 ? osc_block(v, o, cubic, SRC_BUS(v->o[o].flt)) : osc_warp_block(v, o, cubic, SRC_BUS(v->o[o].flt));
+                v->last[o] = (raw * v->o[o].rawnorm) >> 15;
+            }
+        }
+        if ((v->sub_wl | v->sub_wr) && SRC_ON(v->subflt)) {
+            const int32_t wl = v->sub_wl, wr = v->sub_wr;
+            const uint32_t inc = (uint32_t)v->subinc;
+            uint32_t ph = v->phsub;
+            int32_t *l, *r, y;
+            SRC_USE(v->subflt);
+            l = SRC_BUS(v->subflt); r = l + WT_CTL;
+            if (v->subw >= 2) {
+                const int16_t *p = v->subp;
+                const int sh = v->subsh;
+                const uint32_t thr = v->subthr;
+                const int32_t sc = v->subsc;
+                for (i = 0; i < WT_CTL; i++) {
+                    ph += inc;
+                    y = rd(p, sh, ph, cubic) - rd(p, sh, ph - thr, cubic);
+                    y = (int32_t)(((int64_t)y * sc) >> 15);
+                    l[i] += (y * wl) >> 15; r[i] += (y * wr) >> 15;
+                }
+            } else {
+                const int w = v->subw;
+                for (i = 0; i < WT_CTL; i++) { ph += inc; y = sub_sample(ph, w); l[i] += (y * wl) >> 15; r[i] += (y * wr) >> 15; }
+            }
+            v->phsub = ph;
+        }
+        if ((v->noi_wl | v->noi_wr) && SRC_ON(v->noiflt)) {
+            const int32_t wl = v->noi_wl, wr = v->noi_wr;
+            const int nt = v->ntype, nst = v->nstereo, nfilt = v->nfilt;
+            int32_t *l, *r;
+            SRC_USE(v->noiflt);
+            l = SRC_BUS(v->noiflt); r = l + WT_CTL;
+            for (i = 0; i < WT_CTL; i++) {
+                int32_t nl = noise_color(s, v, 0, nt), nr = nl;
+                if (nst) nr = nl + (int32_t)(((int64_t)(noise_color(s, v, 1, nt) - nl) * nst) >> 15);
+                if (nfilt) {
+                    v->nz_lp[0] += (int32_t)(((int64_t)(nl - v->nz_lp[0]) * v->nfa) >> 15);
+                    v->nz_lp[1] += (int32_t)(((int64_t)(nr - v->nz_lp[1]) * v->nfa) >> 15);
+                    if (nfilt < 0) { nl = v->nz_lp[0]; nr = v->nz_lp[1]; } else { nl -= v->nz_lp[0]; nr -= v->nz_lp[1]; }
+                }
+                l[i] += (nl * wl) >> 15; r[i] += (nr * wr) >> 15;
+            }
+        }
+        if ((v->smp_wl | v->smp_wr) && SRC_ON(v->noiflt)) {
+            int32_t *l, *r;
+            SRC_USE(v->noiflt);
+            l = SRC_BUS(v->noiflt); r = l + WT_CTL;
+            for (i = 0; i < WT_CTL; i++) {
+                if (v->sdone) { v->smp_wl = v->smp_wr = 0; break; }      /* a one-shot that ended: silent from here */
+                {
+                    uint32_t idx = v->spos >> 16, nx = idx + 1 >= (uint32_t)v->sn ? 0u : idx + 1;
+                    int32_t a = v->sd[idx], b = v->sd[nx], y = a + (((b - a) * (int32_t)((v->spos & 0xFFFF) >> 1)) >> 15);
+                    v->spos += v->sinc;
+                    if ((v->spos >> 16) >= (uint32_t)v->sn) {
+                        if (s->p[P_NOI_SMP_LOOP]) v->spos -= (uint32_t)v->sn << 16; else v->sdone = 1;
+                    }
+                    l[i] += (y * v->smp_wl) >> 15; r[i] += (y * v->smp_wr) >> 15;
+                }
+            }
+        }
+#if WT_NODRUMS
+        if (pass == 0 && use2) for (i = 0; i < 2 * WT_CTL; i++) bus[BUS_F + i] = bus[BUS_2 + i];    /* the sources for both filters: the same sum on Filter 1's bus */
+#endif
+    }
+    if (v->ftype) {
+        c[0] = v->fa1; c[1] = v->fa2; c[2] = v->fa3; c[3] = v->fk; c[4] = v->fb1; c[5] = v->fb2; c[6] = v->fb3; c[7] = v->fkb;
+        c[8] = v->fmix; c[9] = v->fdrive;
+        filt_block(v->ftype, c, v->fs[0][0], v->fs[1][0], bus + BUS_F);
+        filt_block(v->ftype, c, v->fs[0][1], v->fs[1][1], bus + BUS_F + WT_CTL);
+    }
+#if WT_NODRUMS
+    if (v->f2.type || use2 || v->f1out != 1) {      /* else: Filter 2 off, nothing sent to it, Filter 1 to the output: the bus as it is */
+        int32_t *b2 = bus + BUS_2, *f = bus + BUS_F;
+        if (v->f1out & 2) for (i = 0; i < 2 * WT_CTL; i++) b2[i] += f[i];
+        if (v->f2.type) {
+            const wt_filter2_t *q = &v->f2;
+            c[0] = q->a1; c[1] = q->a2; c[2] = q->a3; c[3] = q->k; c[4] = q->b1; c[5] = q->b2; c[6] = q->b3; c[7] = q->kb;
+            c[8] = q->mix; c[9] = q->drive;
+            filt_block(q->type, c, v->f2.fs[0][0], v->f2.fs[1][0], b2);
+            filt_block(q->type, c, v->f2.fs[0][1], v->f2.fs[1][1], b2 + WT_CTL);
+        }
+        if (v->f1out & 1) for (i = 0; i < 2 * WT_CTL; i++) b2[i] += f[i];     /* Filter 1's output joins Filter 2's */
+        out = b2;
+    }
+#endif
+    {   /* the amp envelope, the velocity, and in a chord the soft clip that tames each voice before the sum */
+        const int32_t *d = bus + BUS_D, vg = v->velgain;
+#if WT_NODRUMS
+        int16_t ep[E_SIZE];
+        for (i = 0; i < E_SIZE; i++) ep[i] = s->p[P_ENV(0, i)];
+        ep[E_ATK] = v->amp_atk; ep[E_DEC] = v->amp_dec; ep[E_REL] = v->amp_rel;
+#else
+        const int16_t *ep = s->p + P_ENV(0, 0);
+#endif
+        const int held = v->env[0].st == ES_SUS || v->env[0].st == ES_IDLE;     /* held (or finished): 16 ticks give one level, so one tick */
+        int32_t a = held ? env_tick(&v->env[0], ep) : 0;
+        for (i = 0; i < WT_CTL; i++) {
+            int32_t sig;
+            if (!held) a = env_tick(&v->env[0], ep);
+            sig = (int32_t)(((int64_t)(out[i] + d[i]) * a) >> 15);
+            sig = (int32_t)(((int64_t)sig * vg) >> 15);
+#if WT_NODRUMS
+            if (chord) sig = softclip(sig);
+#endif
+            accL[i] += sig >> 1;
+            sig = (int32_t)(((int64_t)(out[WT_CTL + i] + d[WT_CTL + i]) * a) >> 15);
+            sig = (int32_t)(((int64_t)sig * vg) >> 15);
+#if WT_NODRUMS
+            if (chord) sig = softclip(sig);
+#endif
+            accR[i] += sig >> 1;
+        }
+    }
+#if !WT_NODRUMS
+    (void)chord;
+#endif
+    env_skip(&v->env[1], s->p + P_ENV(1, 0));       /* ENV 2 and ENV 3 are read once per block (the matrix, Filter 2): step them the block's 16 samples */
+    env_skip(&v->env[2], s->p + P_ENV(2, 0));
     s->last_subph = v->phsub;
     if (v->env[0].st == ES_IDLE || (v->env[0].st == ES_SUS && v->env[0].lvl == 0)) {
         v->active = 0; v->gate = 0;
@@ -1597,6 +1913,12 @@ static void voice_render(wt_synth_t *s, wt_voice_t *v, int32_t *accL, int32_t *a
         v->last[0] = v->last[1] = 0;
     }
 }
+#undef NPASS
+#undef SRC_ON
+#undef SRC_BUS
+#undef SRC_USE
+#undef LANE
+#undef SVF_STEP
 
 void wt_synth_load(wt_synth_t *s, uint32_t pct)
 {
@@ -1670,7 +1992,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
-        memset(accL, 0, WT_CTL * sizeof(int32_t)); memset(accR, 0, WT_CTL * sizeof(int32_t));
+        for (k = 0; k < WT_CTL; k++) accL[k] = accR[k] = 0;      /* rc18 (card #1415): words, not the device's byte-at-a-time memset */
         s->cur_blk = b / WT_CTL;
         t0 = TICK();
         wt_seq_block(s);
@@ -1753,9 +2075,8 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         {   /* 1/sqrt(voices), then 6 dB of headroom before the chorus, the distortion and the effects. Made back up after the EQ. */
             int nv = blk_nact[(b / WT_CTL) & 15];
             int32_t tgt = wt2_vc_q15(nv), g0 = s->vc_g > 0 ? s->vc_g : 32768;
-            wt2_q15_ramp(accL, accR, WT_CTL, g0, tgt);
+            wt2_q15_ramp(accL, accR, g0, tgt);                    /* and the >> 1 */
             s->vc_g = tgt;
-            for (i = 0; i < WT_CTL; i++) { accL[i] >>= 1; accR[i] >>= 1; }
         }
 #endif
 #if !WT_NODRUMS
@@ -1796,6 +2117,10 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             if (mix && chr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
             if (mix) {
                 uint32_t inc = 9739u + (uint32_t)s->p[P_CH_RATE] * 380u;          /* 0.1 .. 4 Hz */
+                /* rc18 (card #1415): the sweep and the mix were two 64-bit divides per channel and sample (four a sample: library calls on
+                 * the device). tri x dep x 56320 / 32768000 is tri x dep x 11 / 6400 (the same fraction), under 2^31 for a DEPTH of 0..1000;
+                 * the wet sample is an int16 x 2 and the mix at most 1000. A DEPTH outside its range keeps the old line. */
+                const int dep32 = dep >= 0 && dep <= 1000;
                 ch_wrote = 1;
                 for (i = 0; i < WT_CTL; i++) {
                     int ch;
@@ -1805,13 +2130,13 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     for (ch = 0; ch < 2; ch++) {
                         uint32_t ph = s->ch_ph + (ch ? 0x40000000u : 0u);
                         int32_t p16 = (int32_t)(ph >> 16), tri = (p16 < 32768 ? p16 : 65535 - p16) * 2 - 32768;
-                        int32_t dq = 265 * 256 + (int32_t)(((int64_t)tri * dep * 56320) / 32768000);
+                        int32_t dq = 265 * 256 + (dep32 ? tri * dep * 11 / 6400 : (int32_t)(((int64_t)tri * dep * 56320) / 32768000));
                         int32_t di = dq >> 8, fr = dq & 255, x = *acc[ch], a, b2, wet;
                         int rp = (int)s->ch_w - di;
                         s->ch_buf[ch][s->ch_w] = (int16_t)clampi(x >> 1, -32768, 32767);
                         a = s->ch_buf[ch][rp & 511]; b2 = s->ch_buf[ch][(rp - 1) & 511];
                         wet = (a + (((b2 - a) * fr) >> 8)) * 2;
-                        *acc[ch] = x + (int32_t)(((int64_t)wet * mix) / 1000);
+                        *acc[ch] = x + wet * mix / 1000;
                     }
                     s->ch_w = (uint16_t)((s->ch_w + 1) & 511);
                 }
@@ -1838,8 +2163,8 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     rp2 = w - 320 - (drift >> 1);
                     aL = s->ch_buf[1][rp1 & 511]; bL = s->ch_buf[1][rp2 & 511];
                     aR = s->ch_buf[0][rp1 & 511]; bR = s->ch_buf[0][rp2 & 511];
-                    accL[i] = xL + (int32_t)(((int64_t)(aL + bL) * hm) / 1000);
-                    accR[i] = xR + (int32_t)(((int64_t)(aR + bR) * hm) / 1000);
+                    accL[i] = xL + (aL + bL) * hm / 1000;        /* rc18 (card #1415): two int16 x at most 1000: 32-bit divides, not 64-bit ones */
+                    accR[i] = xR + (aR + bR) * hm / 1000;
                     w = (w + 1) & 511;
                 }
                 if (!ch_wrote) s->ch_w = (uint16_t)w;
@@ -1852,7 +2177,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         if (s->p[P_SYN_LEVEL] != 1000) {                         /* the mixer: the synth's level (the drums' levels are their own pots) */
             int32_t lv = s->p[P_SYN_LEVEL];
-            for (i = 0; i < WT_CTL; i++) { accL[i] = (int32_t)(((int64_t)accL[i] * lv) / 1000); accR[i] = (int32_t)(((int64_t)accR[i] * lv) / 1000); }
+            for (i = 0; i < WT_CTL; i++) { accL[i] = lvl1000(accL[i], lv); accR[i] = lvl1000(accR[i], lv); }
         }
         if (s->p[P_SYN_DIST] > 0 || (s->p[P_SYN_DIST] < 0 && s->sdist[0].fade > 0.0f)) {   /* the synth's own distortion, before the drums join; negative = bypassed, fading out */
             wt_sdist_t *sd = &s->sdist[0];
@@ -1928,7 +2253,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             if (!cr) con = 0;
             if (s->hold_gd[5]) {
                 int32_t mv = clampi((int)s->p[P_MASTER] + s->hold_gd[5], 0, 1000);
-                mg = (int32_t)(((int64_t)mv * mv / 1000) * 32768 / 1000);
+                mg = (mv * mv / 1000) * 32768 / 1000;                /* rc18: 0..1000 squared: 32-bit */
             }
             for (i = 0; i < WT_CTL; i++) {
                 int32_t L = wt2_shl(accL[i]), R = wt2_shl(accR[i]);   /* the 6 dB back, after the effects */
@@ -1940,7 +2265,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                     else { int32_t cl = clip_one(&cc, L), crr = clip_one(&cc, R);
                         L += (int32_t)((float)(cl - L) * gcl[i]); R += (int32_t)((float)(crr - R) * gcl[i]); }
                 }
-                { int32_t click = wt_metro_sample(s); L += click; R += click; }
+                if (s->metro.left) { int32_t click = wt_metro_sample(s); L += click; R += click; }   /* rc18: no click sounding = no call (it returns 0) */
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;
                 out[2 * (b + i)] = (int16_t)L;
@@ -1949,7 +2274,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         }
 #else
         for (i = 0; i < WT_CTL; i++) {
-            int32_t click = wt_metro_sample(s);
+            int32_t click = s->metro.left ? wt_metro_sample(s) : 0;   /* rc18 (card #1415): no click sounding = no call */
             out[2 * (b + i)] = (int16_t)clampi(limiter((int32_t)(((int64_t)accL[i] * g) >> 15)) + click, -32768, 32767);
             out[2 * (b + i) + 1] = (int16_t)clampi(limiter((int32_t)(((int64_t)accR[i] * g) >> 15)) + click, -32768, 32767);
         }
@@ -1972,7 +2297,7 @@ int wt_voice_lanes(const wt_synth_t *s, int i)
 void wt_synth_render(wt_synth_t *s, int16_t *out, int frames)
 {
     int b = 0;
-    int32_t g = (int32_t)(((int64_t)s->p[P_MASTER] * s->p[P_MASTER] / 1000) * 32768 / 1000);
+    int32_t g = (s->p[P_MASTER] * s->p[P_MASTER] / 1000) * 32768 / 1000;     /* rc18: MASTER is 0..1000: 32-bit */
     while (b + WT_CTL <= frames) {                              /* chunks of up to 256 frames: the drums render a chunk at a time */
         int n = frames - b < 256 ? frames - b : 256;
         n -= n % WT_CTL;

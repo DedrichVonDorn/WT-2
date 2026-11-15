@@ -371,6 +371,7 @@ static struct {
     uint32_t held_t;                            /* rc18 (card #1406): when the held grid step went down: a short tap switches it, a long press only edits it */
     uint8_t mx_row;                             /* rc18 (card #1408): the MOD MATRIX page's cursor (slot 0..7) */
     uint8_t pslot; char qname[9];               /* rc18 (card #1409): SAVE page, WHAT = PATTERN: the pattern slot (0..15) and the name being typed (8 places, space padded) */
+    uint8_t arm_cur;                            /* the pattern being edited when the SAVE confirm was armed: the confirm is only good for that one */
     uint8_t save_open, save_cur;                /* the SAVE page is showing, and the pattern that was being edited the frame before (so coming to the page, and a pattern change while it shows, are seen) */
 #endif
     uint32_t last_draw, keys, bprev, sel_t0, clear_t;
@@ -1486,10 +1487,15 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
         wui.armed = 1; wui.armed_t = fm1_ms; wui.msg = 0; wui.dirty = 1;
 #if WT_W2
         wui.toast_t = 0;                        /* rc18 (QA, card #1409): nothing over the confirm's lines (a PATTERN n toast hid what it replaces) */
+        wui.arm_cur = (uint8_t)(synth.seq.cur % WT_NPAT);
 #endif
         return;
     }
     wui.armed = 0;
+#if WT_W2   /* rc18 (QA round 3, card #1409): the confirm named a pattern; if another one is being edited by the time SAVE confirms (a queued
+             * pattern came in, even in this very frame), nothing is saved: the confirm just drops, and the page then follows the new pattern */
+    if (wui.what == W_PAT && (synth.seq.cur % WT_NPAT) != wui.arm_cur) { wui.dirty = 1; return; }
+#endif
     wq_put(WC_ALLOFF, 0, 0);
     if (wui.what == W_ERASE) { rc = user_write(wui.slot, 0, 0); wui.msg = (uint8_t)(rc ? 3 : 2); }
     else {

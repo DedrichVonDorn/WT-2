@@ -213,6 +213,7 @@ typedef struct {
     int32_t fs[2][2][2];
     int type;
     int32_t a1, a2, a3, k, b1, b2, b3, kb, mix, drive;
+    uint32_t key;                              /* rc18 (card #1415): what the coefficients were made from (see wt_voice_t.fkey) */
 } wt_filter2_t;
 #endif
 
@@ -290,6 +291,8 @@ typedef struct {
     int ftype;
     int32_t fa1, fa2, fa3, fk, fmix, fdrive;
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
+    uint32_t fkey;                             /* rc18 (card #1415): the cutoff step and resonance fa1..fkb were made from (bit 31 set, bit 30 =
+                                                  VOWEL; 0 = none yet): a block with the same two keeps them, and skips the 64-bit divide */
     int32_t velgain;
 #if WT_NODRUMS
     wt_filter2_t f2;

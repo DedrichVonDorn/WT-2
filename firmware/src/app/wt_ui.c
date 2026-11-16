@@ -265,6 +265,7 @@ static inline int batt_low(int thr) { int p = batt_pct(); return thr > 0 && !bat
  * that ring is white. WT-1 and the SMK-37 keep their own colours. */
 #define C_KTRACK RGB(72, 72, 72)                /* 0x4A49 (UI Designer rc13): the only grey on WT-2 */
 #define C_KRANGE C_TERM_FG
+#define C_KORANGE RGB(255, 122, 2)              /* rc24 (card #1489): Manish's orange, the knobs' position arc and pointer (the opening screen's orange) */
 #define C_KNOW C_WHITE
 
 /* parameters the matrix can modulate: the destination, and how a matrix unit becomes a parameter unit (num / den) */
@@ -3488,6 +3489,92 @@ static int pop_showing;             /* a confirm or list picker is up: the sub-h
 #define C_MODB RGB(90, 170, 255)                /* modulation: blue (the marker and the amount) */
 #define C_MODD RGB(40, 100, 200)                /* the range ring */
 
+#if WT_W2
+/* ---- rc24 (cards #1489, #1494 to #1496): smooth shapes. Written for WT-2; the idea is the one SHRUB's knobs use (card #1452):
+ * no pictures, each pixel coloured by how far its centre lies inside the shape's edge. Lengths are in sixteenths of a pixel;
+ * a pixel's cover goes from 0 to 16 across one pixel at the edge. The canvas is drawn a band at a time, so every shape
+ * looks only at the rows the band holds. ---- */
+static void aa_px(int32_t x, int32_t y, uint16_t c, int32_t a)          /* a: cover, 0..16 */
+{
+    uint16_t *p;
+    y += cv_oy;
+    if (a <= 0 || (uint32_t)x >= cv_w || y < cv_y0 || y >= cv_y1) return;
+    p = &cv_px[(uint32_t)y * cv_w + (uint32_t)x];
+    if (a >= 16) { *p = swap16(c); return; }
+    {   /* red and blue in one word, green in another half: one multiply mixes all three */
+        uint32_t bg = swap16(*p), f = (c | ((uint32_t)c << 16)) & 0x07E0F81Fu, b = (bg | (bg << 16)) & 0x07E0F81Fu;
+        b = (b + (((f - b) * (uint32_t)(a * 2)) >> 5)) & 0x07E0F81Fu;
+        *p = swap16((uint16_t)(b | (b >> 16)));
+    }
+}
+static int32_t aa_sqrt(uint32_t v)
+{
+    uint32_t r = 0, b = 1u << 30;
+    while (b > v) b >>= 2;
+    while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+    return (int32_t)r;
+}
+/* the rows of the band a shape of height h16 around cy16 can touch */
+static void aa_rows(int32_t cy16, int32_t h16, int32_t *y0, int32_t *y1)
+{
+    *y0 = (cy16 - h16) / 16 - 1; *y1 = (cy16 + h16) / 16 + 1;
+    if (*y0 < cv_y0 - cv_oy) *y0 = cv_y0 - cv_oy;
+    if (*y1 > cv_y1 - cv_oy - 1) *y1 = cv_y1 - cv_oy - 1;
+}
+/* a filled disc: centre and radius in 1/16 px */
+static void aa_disc(int32_t cx16, int32_t cy16, int32_t r16, uint16_t c)
+{
+    int32_t x, y, y0, y1, x0 = (cx16 - r16) / 16 - 1, x1 = (cx16 + r16) / 16 + 1;
+    aa_rows(cy16, r16, &y0, &y1);
+    for (y = y0; y <= y1; y++)
+        for (x = x0; x <= x1; x++) {
+            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, a = r16 + 8 - aa_sqrt((uint32_t)(dx * dx + dy * dy));
+            if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
+        }
+}
+/* a line with round ends (a pointer): from (x0, y0) to (x1, y1), half width hw, all in 1/16 px */
+static void aa_stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t hw, uint16_t c)
+{
+    int32_t x, y, y0, y1, xa = (ax < bx ? ax : bx) - hw, xb = (ax > bx ? ax : bx) + hw, vx = bx - ax, vy = by - ay, vv = vx * vx + vy * vy;
+    aa_rows((ay + by) / 2, (ay > by ? ay - by : by - ay) / 2 + hw, &y0, &y1);
+    for (y = y0; y <= y1; y++)
+        for (x = xa / 16 - 1; x <= xb / 16 + 1; x++) {
+            int32_t px = x * 16 + 8 - ax, py = y * 16 + 8 - ay, t = vv ? (px * vx + py * vy) * 256 / vv : 0, a;
+            t = t < 0 ? 0 : t > 256 ? 256 : t;
+            px -= vx * t / 256; py -= vy * t / 256;
+            a = hw + 8 - aa_sqrt((uint32_t)(px * px + py * py));
+            if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
+        }
+}
+/* a piece of a ring with round ends: centre, mid radius r16 and half width hw (1/16 px), from d0 to d1 degrees clockwise from
+ * 12 o'clock (d1 >= d0; 360 or more apart: the whole ring) */
+static void aa_ring(int32_t cx16, int32_t cy16, int32_t r16, int32_t hw, int32_t d0, int32_t d1, uint16_t c)
+{
+    int32_t i0 = ((d0 * 1024) / 360) & 1023, i1 = ((d1 * 1024) / 360) & 1023, sweep = d1 - d0;
+    int32_t u0x = wt_sin1024[i0], u0y = -wt_sin1024[(i0 + 256) & 1023], u1x = wt_sin1024[i1], u1y = -wt_sin1024[(i1 + 256) & 1023];
+    int32_t e0x = (r16 * u0x) / 32768, e0y = (r16 * u0y) / 32768, e1x = (r16 * u1x) / 32768, e1y = (r16 * u1y) / 32768;
+    int32_t out = r16 + hw + 16, in = r16 - hw - 16, x, y, y0, y1;
+    if (sweep < 0) return;
+    aa_rows(cy16, r16 + hw, &y0, &y1);
+    for (y = y0; y <= y1; y++)
+        for (x = (cx16 - r16 - hw) / 16 - 1; x <= (cx16 + r16 + hw) / 16 + 1; x++) {
+            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, d2 = dx * dx + dy * dy, a = 0, inside = 1;
+            if (d2 > out * out || (in > 0 && d2 < in * in)) continue;
+            if (sweep < 360) {
+                int32_t c0 = (u0x * dy - u0y * dx) >> 8, c1 = (dx * u1y - dy * u1x) >> 8;      /* clockwise of the start, anticlockwise of the end */
+                inside = sweep <= 180 ? (c0 >= 0 && c1 >= 0) : !(c0 < 0 && c1 < 0);
+            }
+            if (inside) { int32_t d = aa_sqrt((uint32_t)d2) - r16; a = hw + 8 - (d < 0 ? -d : d); }
+            else {
+                int32_t ax = dx - e0x, ay = dy - e0y, bx = dx - e1x, by = dy - e1y;
+                int32_t da = aa_sqrt((uint32_t)(ax * ax + ay * ay)), db = aa_sqrt((uint32_t)(bx * bx + by * by));
+                a = hw + 8 - (da < db ? da : db);
+            }
+            if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
+        }
+}
+#endif
+
 static void arc_dot(int32_t cx, int32_t cy, int32_t r, int32_t deg, int32_t sz, uint16_t c)    /* deg: clockwise from 12 o'clock */
 {
     int32_t idx = ((deg * 1024) / 360) & 1023;
@@ -3543,6 +3630,43 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     }
     f = (v - mn) * 1000 / span;
     f0 = mn < 0 ? 500 : 0;                      /* a bipolar value's arc starts at 12 o'clock */
+#if WT_W2
+    {   /* rc24 (cards #1489, #1493): SHRUB's knob, in Orange and Bright Terminal Green: a smooth ring, the position arc, a knob inside
+         * with a pointer, the name under it and the value under that in a smaller face; the modulation range and where it is now
+         * in a thin ring outside. dial_xs (the envelope pages' small dials) keeps its own text below. */
+        int32_t cx16 = cx * 16 + 8, cy16 = cy * 16 + 8, r16 = r * 16, hw = 2 * 16, kr = (r - 6) * 16, ang = frac_deg(f);
+        int32_t px, py, qx, qy, idx = ((ang * 1024) / 360) & 1023, sx = wt_sin1024[idx], sc = wt_sin1024[(idx + 256) & 1023];
+        aa_ring(cx16, cy16, r16, hw, -135, 135, C_KTRACK);
+        if (f >= f0) { if (f > f0) aa_ring(cx16, cy16, r16, hw, frac_deg(f0), frac_deg(f), C_KORANGE); }
+        else aa_ring(cx16, cy16, r16, hw, frac_deg(f), frac_deg(f0), C_KORANGE);
+        if (lo >= 0 || hi >= 0) {
+            aa_ring(cx16, cy16, r16 + 5 * 16, 12, frac_deg(lo), frac_deg(hi), C_KRANGE);
+            if (now >= 0) { int32_t na = frac_deg(now), ni = ((na * 1024) / 360) & 1023; aa_disc(cx16 + (r16 + 5 * 16) * wt_sin1024[ni] / 32768, cy16 - (r16 + 5 * 16) * wt_sin1024[(ni + 256) & 1023] / 32768, 36, C_WHITE); }
+        }
+        aa_disc(cx16, cy16, kr, RGB(96, 96, 96));                         /* the knob: a rim ... */
+        aa_disc(cx16, cy16, kr - 14, RGB(30, 30, 30));                    /* ... and its face */
+        px = cx16 + (kr * 3 / 10) * sx / 32768; py = cy16 - (kr * 3 / 10) * sc / 32768;
+        qx = cx16 + (kr - 28) * sx / 32768; qy = cy16 - (kr - 28) * sc / 32768;
+        aa_stroke(px, py, qx, qy, 14, C_KORANGE);                         /* the pointer */
+        if (!(modmode && dest)) wui_value(b, id, shown);
+        if (dial_xs) { cv_text(cx - text_w(&FONT_XS, label) / 2, cy + 19, &FONT_XS, label, C_WHITE); return; }
+        {   const felucca_font_t *lf = text_w(&FONT_S, label) <= 58 ? &FONT_S : &FONT_XS;
+            cv_text(cx - text_w(lf, label) / 2, cy + r + 5, lf, label, C_WHITE);
+        }
+        {   char tg[12] = {0};
+            int n = 0, first = 0, k = 0, vw, tw = 0;
+            if (dest && (lo >= 0 || hi >= 0)) {
+                for (i = 0; i < 8; i++) if (mx_used(i) && ui_p[P_MX(i, 1)] == dest) { if (!n) first = ui_p[P_MX(i, 0)]; n++; }
+                if (n) { str_cpy(tg, wt_src_names[first % S_COUNT], 8); k = (int)str_len(tg); if (n > 1) { tg[k++] = '+'; tg[k] = 0; } tw = text_w(&FONT_XS, tg) + 4; }
+            }
+            vw = text_w(&FONT_XS, b);
+            while (tw && vw + tw > 60) { tg[--k] = 0; tw = k ? text_w(&FONT_XS, tg) + 4 : 0; }
+            cv_text(cx - (vw + tw) / 2, cy + r + 21, &FONT_XS, b, C_HI);
+            if (tw) cv_text(cx - (vw + tw) / 2 + vw + 4, cy + r + 21, &FONT_XS, tg, C_KRANGE);
+        }
+        return;
+    }
+#endif
     {   int32_t track = WT_W2 || r > 25 ? 4 : 3;         /* the track and the value arc (WT-2: always 4 px) */
         arc(cx, cy, r, -135, 135, track, WT_W2 ? C_KTRACK : C_LINE);
         if (f >= f0) arc(cx, cy, r, frac_deg(f0), frac_deg(f), track, C_AMB); else arc(cx, cy, r, frac_deg(f), frac_deg(f0), track, C_AMB);
@@ -4503,9 +4627,9 @@ static void wui_content_page(void)
             cv_text(8 + text_w(&FONT_S, E_TABLES[0]) + 10, 44, &FONT_S, SHAPE_NAME[fr < 0 ? 0 : fr > 8 ? 8 : fr], C_HI);
         }
         if (o && !ui_p[P_OSC(1, O_ON)]) { const char *off = "OFF"; cv_text(234 - text_w(&FONT_S, off), 44, &FONT_S, off, C_OFFTXT); }
-        wui_wave(o, 62, 84);
+        wui_wave(o, 62, WT_W2 ? 80 : 84);
         for (i = 0; i < 4; i++)
-            if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 184, 21);
+            if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, WT_W2 ? 174 : 184, 21);
         return;
     }
 #if WT_W2
@@ -4514,8 +4638,13 @@ static void wui_content_page(void)
     if (pg->btn == B_SAVE) {
         for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 112, 21);
     } else
+#if WT_W2
+    for (i = 0; i < 4; i++)                     /* rc24 (card #1494): all four in one row, as on the oscillator pages (the same size) */
+        if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 174, 21);
+#else
     for (i = 0; i < 4; i++)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
+#endif
 #if WT_W2
     if (pid[wui.page][0] >= VP_MD0 && pid[wui.page][0] <= VP_MD3) {     /* rc18 (card #1407): a GOES TO page is one matrix slot: which one, and how many are left */
         int src = MSRC[pid[wui.page][0] - VP_MD0], sl = src_slot(src, 0), n = 0, fr = mx_free(), k;

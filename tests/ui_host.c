@@ -3,6 +3,7 @@
  * 240 x 240 picture instead of the LCD, buttons and knobs are scripted, and the whole thing runs under the address and
  * undefined-behaviour checkers. Writes the pictures into build/ui, exits non-zero on a failed check.
  *   cc -fsanitize=address,undefined ... tests/ui_host.c ... ; ./ui_host [outdir] */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2026,6 +2027,23 @@ int main(int argc, char **argv)
         wui.toast_t = 0; wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
     }
 #if WT_W2
+    /* ---- rc24 (QA of the FILTER curve): fp_resp against the exact response of the synth's own two-pole filter, in floating point ---- */
+    {
+        int type, cut, res, p, bad = 0, n = 0;
+        double worst = 0;
+        for (type = 1; type <= 5; type++) for (cut = 200; cut <= 1300; cut += 100) for (res = 0; res <= 1000; res += 250) for (p = 155; p <= 1345; p += 17) {
+            double x = (double)wt_g_tbl[p] / (double)wt_g_tbl[cut], x2 = x * x, k = 2.0 - res * 1.96 / 1000.0, a = 1.0 - x2, den = a * a + k * k * x2, num, db, got;
+            if (k < 2600 / 65536.0) k = 2600 / 65536.0;
+            den = a * a + k * k * x2;
+            num = type <= 2 ? 1.0 : type == 3 ? x2 * x2 : type == 4 ? k * k * x2 : a * a;
+            db = 10.0 * log10((num > 1e-30 ? num : 1e-30) / den);
+            if (type == 2) db *= 2;
+            got = fp_resp(type, cut, p, res) / 16.0;
+            n++;
+            if (db > -35 && db < 40) { double e = fabs(db - got); if (e > worst) worst = e; if (e > 0.6) { bad++; } }
+        }
+        CHECK(!bad && n > 3000, "rc24: the FILTER curve is off the exact response by more than 0.6 dB in %d of %d cases (worst %.2f dB)", bad, n, worst);
+    }
     /* ---- rc23b (card #1458): the table list, EDIT held on A TABLE / B TABLE ---- */
     {
         int a = P_OSC(0, O_TABLE), bt = P_OSC(1, O_TABLE), k, pg;

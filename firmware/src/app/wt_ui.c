@@ -1906,7 +1906,7 @@ static void metro_knob(int k, int32_t d)        /* the metronome's three setting
  * move the highlight a table a detent and stop at the ends; the highlighted table is that oscillator's TABLE at once (it is
  * built when the highlight rests, like the knob). The keys play. Any button closes the list, and does nothing else. ---- */
 static struct { uint8_t open, osc, pend; uint32_t t; } tl;
-static int8_t ui_kt;                            /* rc24: the knob last turned on this page (0..3): its name and value are read out large in the room above the dials */
+static int8_t ui_kt, ui_kt_page = -1;               /* rc24: the knob last turned on this page (0..3): its name and value are read out large in the room above the dials */
 static int title_page(const char *t);
 #define TL_ROWS 8
 static int tl_on_table_page(void) { return wui.page == title_page("A TABLE") || wui.page == title_page("B TABLE"); }
@@ -1957,7 +1957,7 @@ static void wui_knob(int k, int32_t d)
 
     int id = pid[wui.page][k], span, step, v;
 #if WT_W2
-    ui_kt = (int8_t)(k & 3);
+    ui_kt = (int8_t)(k & 3); ui_kt_page = wui.page;
 #endif
 #if !WT_NODRUMS
     if (PAGES[wui.page].kind == K_DSOUND) { dsound_knob(k, d); return; }
@@ -3539,7 +3539,9 @@ static void aa_disc(int32_t cx16, int32_t cy16, int32_t r16, uint16_t c)
     aa_rows(cy16, r16, &y0, &y1);
     for (y = y0; y <= y1; y++)
         for (x = x0; x <= x1; x++) {
-            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, a = r16 + 8 - aa_sqrt((uint32_t)(dx * dx + dy * dy));
+            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, d2 = dx * dx + dy * dy, a;
+            if (r16 > 8 && d2 <= (r16 - 8) * (r16 - 8)) a = 16;                         /* well inside: no root */
+            else a = r16 + 8 - aa_sqrt((uint32_t)d2);
             if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
         }
 }
@@ -3557,7 +3559,9 @@ static void aa_discg(int32_t cx16, int32_t cy16, int32_t r16, uint16_t ctop, uin
         int32_t t = ((y * 16 + 8) - (cy16 - r16)) * 256 / (2 * r16);
         uint16_t c = aa_mix(ctop, cbot, t < 0 ? 0 : t > 256 ? 256 : t);
         for (x = x0; x <= x1; x++) {
-            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, a = r16 + 8 - aa_sqrt((uint32_t)(dx * dx + dy * dy));
+            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, d2 = dx * dx + dy * dy, a;
+            if (r16 > 8 && d2 <= (r16 - 8) * (r16 - 8)) a = 16;
+            else a = r16 + 8 - aa_sqrt((uint32_t)d2);
             if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
         }
     }
@@ -3594,7 +3598,10 @@ static void aa_ring(int32_t cx16, int32_t cy16, int32_t r16, int32_t hw, int32_t
                 int32_t c0 = (u0x * dy - u0y * dx) >> 8, c1 = (dx * u1y - dy * u1x) >> 8;      /* clockwise of the start, anticlockwise of the end */
                 inside = sweep <= 180 ? (c0 >= 0 && c1 >= 0) : !(c0 < 0 && c1 < 0);
             }
-            if (inside) { int32_t d = aa_sqrt((uint32_t)d2) - r16; a = hw + 8 - (d < 0 ? -d : d); }
+            if (inside) {
+                if (hw > 8 && d2 >= (r16 - hw + 8) * (r16 - hw + 8) && d2 <= (r16 + hw - 8) * (r16 + hw - 8)) a = 16;      /* well inside the band: no root */
+                else { int32_t d = aa_sqrt((uint32_t)d2) - r16; a = hw + 8 - (d < 0 ? -d : d); }
+            }
             else {
                 int32_t ax = dx - e0x, ay = dy - e0y, bx = dx - e1x, by = dy - e1y;
                 int32_t da = aa_sqrt((uint32_t)(ax * ax + ay * ay)), db = aa_sqrt((uint32_t)(bx * bx + by * by));
@@ -3658,41 +3665,61 @@ static int32_t fp_db16(uint64_t m2)                      /* 10 log10(m2 / 2^32),
 {
     return (fp_log2q8(m2 ? m2 : 1) - 32 * 256) * 6020 / 32000;           /* 3.0103 dB a doubling, in 1/16 dB: 48.165 / 256 a log2 step */
 }
-static int32_t fp_resp(int type, int32_t sc, int32_t sf, int32_t res)    /* the response in 1/16 dB at pitch sf (1/256 semitone) for cutoff pitch sc */
+static int32_t fp_resp(int type, int32_t cut, int32_t pitch, int32_t res)   /* 1/16 dB: cut is the cutoff in 0.1 semitones, pitch the frequency in 0.1 semitones */
 {
     uint64_t r, x2, k2, a, den, num;
-    int32_t k;
+    int32_t k, d;
     if (type <= 0) return 0;
-    r = ((uint64_t)wt_pitch_inc(sf) << 16) / (wt_pitch_inc(sc) ? wt_pitch_inc(sc) : 1);                    /* f / fc in Q16 */
-    x2 = (r * r) >> 16;                                                                                     /* (f / fc)^2, Q16 */
-    k = 131072 - res * 128;                                                                                 /* the damping, Q16: 2 down to 0.04 */
+    cut = cut < 0 ? 0 : cut > 1350 ? 1350 : cut; pitch = pitch < 0 ? 0 : pitch > 1350 ? 1350 : pitch;
+    r = ((uint64_t)wt_g_tbl[pitch] << 16) / (wt_g_tbl[cut] ? wt_g_tbl[cut] : 1);          /* tan(pi f / fs) over tan(pi fc / fs): the frequency as the synth's filter sees it, Q16 */
+    x2 = (r * r) >> 16;                                                                   /* squared, Q16 */
+    k = 131072 - ((res * 32884) >> 8);                                                    /* the damping as the synth has it (2 - 0.00196 res), Q16: 2 down to 0.04 */
     if (k < 2600) k = 2600;
     k2 = ((uint64_t)k * (uint64_t)k) >> 16;
     a = x2 > 65536 ? x2 - 65536 : 65536 - x2;
-    den = ((a * a) >> 16) + ((k2 * x2) >> 16);                                                              /* (1 - x^2)^2 + k^2 x^2, Q16 */
+    den = ((a * a) >> 16) + ((k2 * x2) >> 16);                                            /* (1 - x^2)^2 + k^2 x^2, Q16 */
     if (den < 1) den = 1;
     switch (type) {
-    case 1: case 2: num = 65536; break;                                                                     /* low pass */
-    case 3: num = (x2 * x2) >> 16; break;                                                                   /* high pass */
-    case 4: num = (k2 * x2) >> 16; break;                                                                   /* band pass */
-    default: num = (a * a) >> 16; break;                                                                    /* notch */
+    case 1: case 2: num = 65536; break;                                                   /* low pass */
+    case 3: num = (x2 * x2) >> 16; break;                                                 /* high pass */
+    case 4: num = (k2 * x2) >> 16; break;                                                 /* band pass */
+    default: num = (a * a) >> 16; break;                                                  /* notch */
     }
-    {   uint64_t m2 = (num << 32) / den;                                                                    /* Q32 power */
-        int32_t d = fp_db16(m2);
-        return type == 2 ? d * 2 : d;                                                                       /* LP24: two of them */
+    /* the ratio in the log domain: both are Q16, so the offset cancels, and neither can overflow */
+    d = (fp_log2q8(num ? num : 1) - fp_log2q8(den)) * 6020 / 32000;
+    return type == 2 ? d * 2 : d;                                                         /* LP24: two of them */
+}
+/* rc24 (QA): a dial's name and value must stay inside its 60 px column. A few long names have a short form; any other is drawn in the smallest face and, if
+ * it still does not fit, loses its end. */
+static const char *dial_abbrev(const char *l)
+{
+    static const char *const M[][2] = {{"SYNC TO TEMPO", "SYNC TEMPO"}, {"TOP NOTE ONLY", "TOP NOTE"}, {"HOLD SEQ TO IT", "HOLD SEQ"}};
+    int i, j;
+    for (i = 0; i < 3; i++) {
+        for (j = 0; M[i][0][j] && M[i][0][j] == l[j]; j++) ;
+        if (!M[i][0][j] && !l[j]) return M[i][1];
     }
+    return l;
+}
+static const felucca_font_t *dial_fit(char *out, const char *in, int w)       /* out (16 bytes) gets in, cut to fit w px in the face returned */
+{
+    const felucca_font_t *f = text_w(&FONT_S, in) <= w ? &FONT_S : text_w(&FONT_XS, in) <= w ? &FONT_XS : &FONT_T;
+    int k;
+    str_cpy(out, in, 15);
+    for (k = (int)str_len(out); k > 0 && text_w(f, out) > w; ) out[--k] = 0;
+    return f;
 }
 static void wui_filter_plot(int32_t y0, int32_t h)
 {
     int x, type = ui_p[P_F_TYPE], i;
-    int32_t sc = ui_p[P_F_CUTOFF] * 256 / 10, lasty = -1, lastx = 0, ybase = y0 + h - 3, yz = y0 + h - 3 - 40 * (h - 6) / 60;
+    int32_t sc = ui_p[P_F_CUTOFF], lasty = -1, lastx = 0, ybase = y0 + h - 3, yz = y0 + h - 3 - 40 * (h - 6) / 60;
     cv_rect(6, y0, 228, h, C_BLACK);
     for (i = 0; i < 10; i++) cv_rect(8 + i * 22 + 4, y0, 1, h, RGB(30, 30, 30));          /* the grid: octave-ish verticals ... */
     for (i = 0; i < 5; i++) cv_rect(6, y0 + 8 + i * (h - 16) / 4, 228, 1, RGB(30, 30, 30));   /* ... and horizontals */
     cv_rect(6, yz, 228, 1, C_LINE);                                                                  /* 0 dB */
     cv_text(6, 44, &FONT_S, E_FILT[type < 0 ? 0 : type > 6 ? 6 : type], C_KORANGE);
     for (x = 0; x < 224; x++) {
-        int32_t sf = 3967 + x * 30433 / 223, d, y;
+        int32_t sf = 155 + x * 1190 / 223, d, y;                                                      /* 20 Hz to 20 kHz in 0.1 semitones */
         if (type == 6) break;                                                                         /* VOWEL: the formants move with the cutoff: no curve drawn */
         d = fp_resp(type, sc, sf, ui_p[P_F_RESO]);
         y = ybase - (d / 16 + 40) * (h - 6) / 60;
@@ -3738,6 +3765,9 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     f = (v - mn) * 1000 / span;
     f0 = mn < 0 ? 500 : 0;                      /* a bipolar value's arc starts at 12 o'clock */
 #if WT_W2
+    if (mn < 0 && pmax(id) > 0) f0 = -mn * 1000 / span;      /* rc24 (QA): from where zero is (CLIP_OUT runs -23..37) */
+#endif
+#if WT_W2
     {   /* rc24 (cards #1489, #1493): SHRUB's knob, every size in its proportions (they are given for R = 21.5 px = 344 sixteenths), in Orange and
          * Bright Terminal Green: a groove, the position arc, a cap with a pointer, the modulation range outside, then the name and the value. */
         int32_t R = r * 16 + 8, cx16 = cx * 16 + 8, cy16 = cy * 16 + 8, ang = frac_deg(f);
@@ -3758,11 +3788,14 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
         if (dial_compact) {
             if (!(modmode && dest)) wui_value(b, id, shown);
             {   int32_t mw = r * 3 / 2;
-                const felucca_font_t *ft = text_w(&FONT_B, b) <= mw ? &FONT_B : text_w(&FONT_S, b) <= mw ? &FONT_S : &FONT_XS;
+                const felucca_font_t *ft = text_w(&FONT_B, b) <= mw ? &FONT_B : text_w(&FONT_S, b) <= mw ? &FONT_S : text_w(&FONT_XS, b) <= 58 ? &FONT_XS : &FONT_T;
+                int kk;
+                for (kk = (int)str_len(b); kk > 0 && text_w(ft, b) > 58; ) b[--kk] = 0;           /* SETUP+SHAPES, ALL PATTERNS: cut to the column (QA) */
                 cv_text(cx - text_w(ft, b) / 2, cy - ft->h / 2 + 1, ft, b, C_HI);
             }
-            {   const felucca_font_t *lf = text_w(&FONT_S, label) <= 58 ? &FONT_S : &FONT_XS;
-                cv_text(cx - text_w(lf, label) / 2, cy + r + 6, lf, label, RGB(205, 205, 205));
+            {   char lab[16];
+                const felucca_font_t *lf = dial_fit(lab, dial_abbrev(label), 58);
+                cv_text(cx - text_w(lf, lab) / 2, cy + r + 6, lf, lab, RGB(205, 205, 205));
             }
             return;
         }
@@ -3774,21 +3807,25 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
 #undef KS
         if (!(modmode && dest)) wui_value(b, id, shown);
         if (dial_xs) { cv_text(cx - text_w(&FONT_XS, label) / 2, cy + 19, &FONT_XS, label, C_WHITE); return; }
-        {   const felucca_font_t *lf = text_w(&FONT_S, label) <= 58 ? &FONT_S : text_w(&FONT_XS, label) <= 58 ? &FONT_XS : &FONT_T;
-            cv_text(cx - text_w(lf, label) / 2, cy + r + (lf == &FONT_T ? 6 : 3), lf, label, RGB(205, 205, 205));
+        {   char lab[16];
+            const felucca_font_t *lf = dial_fit(lab, dial_abbrev(label), 58);
+            cv_text(cx - text_w(lf, lab) / 2, cy + r + (lf == &FONT_T ? 6 : 3), lf, lab, RGB(205, 205, 205));
         }
         {   char tg[12] = {0};
             int n = 0, first = 0, k = 0, vw, tw = 0;
+            const felucca_font_t *vf;
             if (dest && (lo >= 0 || hi >= 0)) {
                 for (i = 0; i < 8; i++) if (mx_used(i) && ui_p[P_MX(i, 1)] == dest) { if (!n) first = ui_p[P_MX(i, 0)]; n++; }
                 if (n) { str_cpy(tg, wt_src_names[first % S_COUNT], 8); k = (int)str_len(tg); if (n > 1) { tg[k++] = '+'; tg[k] = 0; } tw = text_w(&FONT_XS, tg) + 4; }
             }
-            vw = text_w(&FONT_XS, b);
+            vf = text_w(&FONT_XS, b) <= 58 ? &FONT_XS : &FONT_T;                   /* a long word value: the smaller face, then cut */
+            { int kk; for (kk = (int)str_len(b); kk > 0 && text_w(vf, b) > 58; ) b[--kk] = 0; }
+            vw = text_w(vf, b);
             while (tw && vw + tw > 62 && k > 1) {       /* too wide: the name loses letters, a trailing + is kept (QA1, card #1408) */
                 if (tg[k - 1] == '+') { tg[k - 2] = '+'; tg[--k] = 0; } else tg[--k] = 0;
                 tw = text_w(&FONT_XS, tg) + 4;
             }
-            cv_text(cx - (vw + tw) / 2, cy + r + 19, &FONT_XS, b, C_HI);
+            cv_text(cx - (vw + tw) / 2, cy + r + 19 + (vf == &FONT_T ? 2 : 0), vf, b, C_HI);
             if (tw) cv_text(cx - (vw + tw) / 2 + vw + 4, cy + r + 19, &FONT_XS, tg, C_KRANGE);
         }
         return;
@@ -4517,7 +4554,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24"
+#define WT2_VERSION "rc24b"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4701,12 +4738,17 @@ static void wui_content_page(void)
 #if WT_W2
         {   /* rc24 (card #1495): the patch name prominent: the largest of three faces that fits beside the title, in Manish's orange */
             const felucca_font_t *pf = &FONT_M;
-            int room = HDR_R + 8 - (6 + text_w(&FONT_M, osc_ring_at(wui.page) >= 0 ? "OSC A 1/8" : pg->title) + 12);
-            if (text_w(pf, wui.pname) > room) pf = &FONT_B;
-            if (text_w(pf, wui.pname) > room) pf = &FONT_S;
-            if (text_w(pf, wui.pname) > room) pf = &FONT_XS;
-            cv_text(234 - text_w(pf, wui.pname), pf == &FONT_M ? 3 : pf == &FONT_B || pf == &FONT_S ? 7 : 10, pf, wui.pname, C_KORANGE);
-            hdr_name_w = text_w(pf, wui.pname);
+            char tt[20], nm[16];
+            int room, k;
+            if (osc_ring_at(wui.page) >= 0) osc_header(tt); else str_cpy(tt, pg->title, 19);
+            room = 228 - (6 + text_w(&FONT_M, tt) + 12);                                   /* the title as it is drawn */
+            str_cpy(nm, wui.pname, 15);
+            if (text_w(pf, nm) > room) pf = &FONT_B;
+            if (text_w(pf, nm) > room) pf = &FONT_S;
+            if (text_w(pf, nm) > room) pf = &FONT_XS;
+            for (k = (int)str_len(nm); k > 0 && text_w(pf, nm) > room; ) nm[--k] = 0;      /* still too wide: the name loses its end, never the title */
+            cv_text(234 - text_w(pf, nm), pf == &FONT_M ? 3 : pf == &FONT_B || pf == &FONT_S ? 7 : 10, pf, nm, C_KORANGE);
+            hdr_name_w = text_w(pf, nm);
         }
 #else
         cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
@@ -4801,7 +4843,7 @@ static void wui_content_page(void)
     dial_strip = 0;
     if (pid[wui.page][0] != P_F_TYPE && !(pid[wui.page][0] >= VP_MD0 && pid[wui.page][0] <= VP_MD3) && !(pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4])) {
         /* rc24 (cards #1489, #1495): the room above the dials reads out the knob last turned, large: its name, and its value in the biggest face */
-        int kt = ui_kt, vid, vv;
+        int kt = ui_kt_page == wui.page ? ui_kt : 0, vid, vv;
         char big[16] = {0};
         if (pid[wui.page][kt] < 0) kt = 0;
         vid = pid[wui.page][kt];

@@ -62,7 +62,7 @@ static int del(int id)
     wt_utab_scan(area, asize, &u);
     if (!u.blob[id]) return -1;
     n = wt_utab_entries(area, asize, id, at, 64);                     /* every valid entry of the id, not only the latest */
-    for (i = n - 1; i >= 0; i--) if (!nor(at[i] + 2, WTU_ST_GONE)) return 0;
+    for (i = 0; i < n; i++) if (!nor(at[i] + 2, WTU_ST_GONE)) return 0;          /* oldest first: a cut between two marks leaves the newer table, not the older (QA) */
     return 1;
 }
 static int holds(const wt_utab_t *u, int id, int t)     /* id holds factory table t, byte for byte, inside the area */

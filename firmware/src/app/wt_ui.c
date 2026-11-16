@@ -3673,20 +3673,20 @@ static int32_t fp_resp(int type, int32_t cut, int32_t pitch, int32_t res)   /* 1
     cut = cut < 0 ? 0 : cut > 1350 ? 1350 : cut; pitch = pitch < 0 ? 0 : pitch > 1350 ? 1350 : pitch;
     r = ((uint64_t)wt_g_tbl[pitch] << 16) / (wt_g_tbl[cut] ? wt_g_tbl[cut] : 1);          /* tan(pi f / fs) over tan(pi fc / fs): the frequency as the synth's filter sees it, Q16 */
     x2 = (r * r) >> 16;                                                                   /* squared, Q16 */
+    if (x2 > (1ull << 31)) x2 = 1ull << 31;                                               /* x over 181: every response is under the plot's floor or flat there; keeps the products inside 64 bits */
     k = 131072 - ((res * 32884) >> 8);                                                    /* the damping as the synth has it (2 - 0.00196 res), Q16: 2 down to 0.04 */
     if (k < 2600) k = 2600;
     k2 = ((uint64_t)k * (uint64_t)k) >> 16;
     a = x2 > 65536 ? x2 - 65536 : 65536 - x2;
-    den = ((a * a) >> 16) + ((k2 * x2) >> 16);                                            /* (1 - x^2)^2 + k^2 x^2, Q16 */
-    if (den < 1) den = 1;
+    den = a * a + k2 * x2;                                                                /* (1 - x^2)^2 + k^2 x^2, Q32 */
     switch (type) {
-    case 1: case 2: num = 65536; break;                                                   /* low pass */
-    case 3: num = (x2 * x2) >> 16; break;                                                 /* high pass */
-    case 4: num = (k2 * x2) >> 16; break;                                                 /* band pass */
-    default: num = (a * a) >> 16; break;                                                  /* notch */
+    case 1: case 2: num = 1ull << 32; break;                                              /* low pass */
+    case 3: num = x2 * x2; break;                                                         /* high pass */
+    case 4: num = k2 * x2; break;                                                         /* band pass */
+    default: num = a * a; break;                                                          /* notch */
     }
-    /* the ratio in the log domain: both are Q16, so the offset cancels, and neither can overflow */
-    d = (fp_log2q8(num ? num : 1) - fp_log2q8(den)) * 6020 / 32000;
+    /* the ratio in the log domain: both are Q32, so the offset cancels, and a zero (the notch's bottom) is a very deep floor */
+    d = (fp_log2q8(num ? num : 1) - fp_log2q8(den ? den : 1)) * 6020 / 32000;
     return type == 2 ? d * 2 : d;                                                         /* LP24: two of them */
 }
 /* rc24 (QA): a dial's name and value must stay inside its 60 px column. A few long names have a short form; any other is drawn in the smallest face and, if
@@ -4554,7 +4554,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24b"
+#define WT2_VERSION "rc24c"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

@@ -107,6 +107,10 @@ int main(int argc, char **argv)
     ok(add(4, fac[2], flen[2]) == 0, "the replace was not cut off where the old entry is still valid", 0);
     budget = -1; wt_utab_scan(area, asize, &u);
     ok(holds(&u, 4, 2), "after that cut the newer table is not the table", 0);
+    { uint8_t save[16384]; memcpy(save, area, asize);                    /* a delete cut off after its first mark: it must leave the NEWER table, never bring the older one back */
+      budget = 1; ok(del(4) == 0, "the delete was not cut off after its first mark", 0); budget = -1;
+      wt_utab_scan(area, asize, &u); ok(holds(&u, 4, 2), "a delete cut off after the first of two marks left the older table, not the newer", 0);
+      memcpy(area, save, asize); }
     ok(del(4) == 1 && wt_utab_scan(area, asize, &u) == 0 && !u.blob[4], "a delete after a replace cut off before the old entry was marked deleted brings the old table back", 0);
     /* the power goes after every single byte of an add */
     {

@@ -2031,8 +2031,8 @@ int main(int argc, char **argv)
     {
         int type, cut, res, p, bad = 0, n = 0;
         double worst = 0;
-        for (type = 1; type <= 5; type++) for (cut = 200; cut <= 1300; cut += 100) for (res = 0; res <= 1000; res += 250) for (p = 155; p <= 1345; p += 17) {
-            double x = (double)wt_g_tbl[p] / (double)wt_g_tbl[cut], x2 = x * x, k = 2.0 - res * 1.96 / 1000.0, a = 1.0 - x2, den = a * a + k * k * x2, num, db, got;
+        for (type = 1; type <= 5; type++) for (cut = 50; cut <= 1300; cut += 50) for (res = 0; res <= 1000; res += 250) for (p = 155; p <= 1345; p += 17) {
+            double x = (double)wt_g_tbl[p] / (double)wt_g_tbl[cut], x2 = x * x, k = 2.0 - res * 1.96 / 1000.0, a = 1.0 - x2, den, num, db, got;
             if (k < 2600 / 65536.0) k = 2600 / 65536.0;
             den = a * a + k * k * x2;
             num = type <= 2 ? 1.0 : type == 3 ? x2 * x2 : type == 4 ? k * k * x2 : a * a;
@@ -2040,9 +2040,10 @@ int main(int argc, char **argv)
             if (type == 2) db *= 2;
             got = fp_resp(type, cut, p, res) / 16.0;
             n++;
-            if (db > -35 && db < 40) { double e = fabs(db - got); if (e > worst) worst = e; if (e > 0.6) { bad++; } }
+            if (db > -35 && db < 40) { double e = fabs(db - got); if (e > worst) worst = e; if (e > 0.6) bad++; }
+            else if (db <= -35 && got > -33.0) { bad++; if (bad < 8) printf("   dbg too high: type %d cut %d res %d p %d exact %.1f got %.1f\n", type, cut, res, p, db, got); }      /* a curve drawn far above a deep stopband or notch */
         }
-        CHECK(!bad && n > 3000, "rc24: the FILTER curve is off the exact response by more than 0.6 dB in %d of %d cases (worst %.2f dB)", bad, n, worst);
+        CHECK(!bad && n > 20000, "rc24: the FILTER curve is off the exact response by more than 0.6 dB (or far above a stopband) in %d of %d cases (worst %.2f dB)", bad, n, worst);
     }
     /* ---- rc23b (card #1458): the table list, EDIT held on A TABLE / B TABLE ---- */
     {

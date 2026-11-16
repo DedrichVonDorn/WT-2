@@ -1899,6 +1899,33 @@ static void metro_knob(int k, int32_t d)        /* the metronome's three setting
     wui.dirty = 1;
 }
 #endif
+#if WT_W2
+/* ---- rc23b (card #1458): the table list. On A TABLE and B TABLE, EDIT held for 0.2 s opens it (a tap is EDIT as ever, now on
+ * release; on every other page EDIT held is still its page list). It stays open when EDIT is let go. ALGORITHM, SELECT and K1
+ * move the highlight a table a detent and stop at the ends; the highlighted table is that oscillator's TABLE at once (it is
+ * built when the highlight rests, like the knob). The keys play. Any button closes the list, and does nothing else. ---- */
+static struct { uint8_t open, osc, pend; uint32_t t; } tl;
+static int title_page(const char *t);
+#define TL_ROWS 8
+static int tl_on_table_page(void) { return wui.page == title_page("A TABLE") || wui.page == title_page("B TABLE"); }
+static int tl_ids(int8_t *ids) { int id, n = 0; for (id = 0; id < WT_TABLE_IDS; id++) if (tab_exists(id)) ids[n++] = (int8_t)id; return n; }
+static int tl_at(const int8_t *ids, int n)      /* the row of the oscillator's table (a number with no table: the last one below it) */
+{
+    int v = ui_p[P_OSC(tl.osc, O_TABLE)], i, at = 0;
+    for (i = 0; i < n; i++) if (ids[i] <= v) at = i;
+    return at;
+}
+static const char *tl_group(int id) { return id < 3 ? "CLASSIC" : id < 17 ? "ANALOG" : id < 27 ? "FM+DIGITAL" : id < 32 ? "VOCAL" : "USER"; }
+static void tl_move(int d)
+{
+    int8_t ids[WT_TABLE_IDS];
+    int n = tl_ids(ids), at = tl_at(ids, n) + d, id = P_OSC(tl.osc, O_TABLE);
+    at = at < 0 ? 0 : at >= n ? n - 1 : at;
+    if (ui_p[id] != ids[at]) { ui_p[id] = ids[at]; wq_put(WC_PARAM, (uint8_t)id, ids[at]); }
+    wui.dirty = 1;
+}
+#endif
+
 static void wui_knob(int k, int32_t d)
 {
 #if WT_W2
@@ -3138,6 +3165,11 @@ static void wui_input(void)
     for (i = 0; i < (uint32_t)B_OCTDN; i++)
         if ((WT_W2 || i != (uint32_t)B_SEL) && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
 #if WT_W2
+            if (tl.open) { tl.open = 0; wui.dirty = 1; continue; }            /* rc23b: the table list is open: any button closes it and does nothing else */
+            if (i == (uint32_t)B_EDIT && !(b & (1u << B_SEL)) && tl_on_table_page()) {       /* rc23b: held, the table list; a tap is EDIT, on release */
+                tl.pend = 1; tl.t = fm1_ms ? fm1_ms : 1;
+                continue;
+            }
             if (i == (uint32_t)B_SEL) continue;                              /* page change is on release, below */
             if (i == (uint32_t)B_HOME && PAGES[wui.page].kind == K_BATT && !(b & (1u << B_SEL))) {     /* rc13 BATTERY: HOME goes back to the page before it */
                 int bk = wui.batt_back >= 0 && wui.batt_back < NPAGE && PAGES[wui.batt_back].kind != K_BATT ? wui.batt_back : title_page("PERFORMANCE");
@@ -3180,6 +3212,17 @@ static void wui_input(void)
             if (nav_index((int)i) >= 0) { wui.navbtn = (int8_t)i; wui.nav_t = fm1_ms ? fm1_ms : 1; wui.nav_used = 0; wui.dirty = 1; }
         }
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
+#if WT_W2
+    if (tl.pend) {                              /* rc23b: EDIT went down on A TABLE / B TABLE */
+        if (!((b >> B_EDIT) & 1u)) { tl.pend = 0; edit_step(); }        /* let go before 0.2 s: the tap, as EDIT does it (above) */
+        else if (fm1_ms - tl.t > 200u) { tl.pend = 0; tl.open = 1; tl.osc = (uint8_t)(PAGES[wui.page].kind == K_OSC_B); wui.dirty = 1; }
+    }
+    if (tl.open) {                              /* its cursor: ALGORITHM, SELECT, K1. The other knobs rest while it is open. */
+        int32_t mv = plat_enc(EN_ALGO) + plat_enc(EN_SELECT) + plat_enc(EN_K1);
+        (void)plat_enc(EN_K2); (void)plat_enc(EN_K3); (void)plat_enc(EN_K4); (void)plat_enc(EN_PRESET);
+        if (mv) tl_move((int)mv);
+    }
+#endif
 #if WT_W2
     if ((wui.jl == JL_HOME && !((b >> B_HOME) & 1u)) || (wui.jl == JL_ENV && !((b >> B_SEL) & 1u))) {    /* rc17: let go: to the highlighted page */
         if (wui.jl_moved) jl_go();
@@ -4223,7 +4266,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc23"
+#define WT2_VERSION "rc23b"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4945,6 +4988,40 @@ static void pop_jl(void)
     wui.anim = 1;
 }
 #endif
+#if WT_W2
+/* rc23b (card #1458): the table list, on the jump lists' sheet: whose table, n/all; then eight rows of number, name and
+ * group, the oscillator's table a solid bar; the footer says how to leave, or that the table is still being built */
+static void pop_tl(void)
+{
+    int8_t ids[WT_TABLE_IDS];
+    int n = tl_ids(ids), at = tl_at(ids, n), top = at - 3, j, pc;
+    char pos[12], foot[24];
+    top = top > n - TL_ROWS ? n - TL_ROWS : top; top = top < 0 ? 0 : top;
+    pop_sheet();
+    cv_text(POP_FRAME + 7, JL_HY, &FONT_XS, tl.osc ? "OSC B TABLE" : "OSC A TABLE", POP_GREEN);
+    fmt_int(pos, at + 1); j = (int)str_len(pos); pos[j++] = '/'; pos[j] = 0; fmt_int(pos + j, n);
+    cv_text(HDR_R - text_w(&FONT_XS, pos), JL_HY, &FONT_XS, pos, C_WHITE);
+    cv_rect(POP_FRAME, JL_RULE, 240 - 2 * POP_FRAME, 1, POP_DIMG);
+    for (j = 0; j < TL_ROWS && top + j < n; j++) {
+        int id = ids[top + j], y = JL_Y0 + j * 20, on = top + j == at, ty = y + (20 - (int)FONT_XS.h + 1) / 2;
+        const char *g = tl_group(id);
+        char num[6];
+        uint16_t c = on ? C_BLACK : POP_GREEN;
+        if (on) cv_rect(POP_FRAME + 3, y, 240 - 2 * POP_FRAME - 6, 20, POP_GREEN);
+        fmt_int(num, id + 1);
+        cv_text(POP_FRAME + 9, ty, &FONT_XS, num, c);
+        cv_text(POP_FRAME + 33, ty, &FONT_XS, UI_TABNAME(id), c);
+        cv_text(240 - POP_FRAME - 9 - text_w(&FONT_XS, g), ty, &FONT_XS, g, on ? C_BLACK : POP_DIMG);
+    }
+    pc = tab_progress(ids[at]);
+    if (tabs.full == ids[at]) str_cpy(foot, "NO ROOM FOR A 4TH TABLE", sizeof foot);
+    else if (pc >= 100 || tab_ptr(ids[at])) str_cpy(foot, "ANY BUTTON CLOSES", sizeof foot);
+    else if (!pc) str_cpy(foot, "BUILDING", sizeof foot);
+    else { int k = 9; str_cpy(foot, "BUILDING ", sizeof foot); if (pc >= 10) foot[k++] = (char)('0' + pc / 10); foot[k++] = (char)('0' + pc % 10); foot[k++] = ' '; foot[k++] = '%'; foot[k] = 0; }
+    cv_text(POP_FRAME + (240 - 2 * POP_FRAME - text_w(&FONT_XS, foot)) / 2, JL_Y0 + TL_ROWS * 20 + 4, &FONT_XS, foot, POP_GREEN);
+    wui.anim = 1;
+}
+#endif
 #if WT_P37
 static void pop_faders(void)
 {
@@ -4979,6 +5056,7 @@ static void wui_content(void)
 #endif
 #if WT_W2
     if (jl_shown()) kind = 4;                   /* rc17: a jump list */
+    if (tl.open) kind = 5;                      /* rc23b: the table list */
     if (wui.popup) kind = 0;                    /* rc14: the metronome / transpose pop-up owns the screen (rc13: no shortcut list under it) */
 #endif
     pop_showing = kind;
@@ -4991,6 +5069,7 @@ static void wui_content(void)
     else if (kind == 2) pop_save();
 #if WT_W2
     else if (kind == 4) pop_jl();
+    else if (kind == 5) pop_tl();
 #endif
 #if WT_P37
     else if (kind == 3) pop_faders();

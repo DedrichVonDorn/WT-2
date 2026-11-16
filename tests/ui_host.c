@@ -2025,6 +2025,46 @@ int main(int argc, char **argv)
         CHECK(tabs.full < 0 && tab_ptr(5), "rc23: the fourth table did not load once a first table was let go (%d)", tabs.full);
         wui.toast_t = 0; wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
     }
+#if WT_W2
+    /* ---- rc23b (card #1458): the table list, EDIT held on A TABLE / B TABLE ---- */
+    {
+        int a = P_OSC(0, O_TABLE), bt = P_OSC(1, O_TABLE), k, pg;
+        wui.page = (int8_t)page_named("A TABLE"); frame();
+        pg = wui.page;
+        sim_buttons |= 1u << B_EDIT; frame();
+        CHECK(wui.page == pg && !tl.open && wui.navbtn < 0, "rc23b: EDIT down on A TABLE did something before it was held or let go (page %d)", wui.page);
+        for (k = 0; k < 14; k++) frame();
+        CHECK(tl.open && tl.osc == 0 && wui.page == pg, "rc23b: EDIT held 0.2 s on A TABLE does not open the table list (open %d)", tl.open);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        CHECK(tl.open && wui.page == pg, "rc23b: the table list closed when EDIT was let go");
+        turn(EN_ALGO, 1); CHECK(ui_p[a] == 1 && synth.p[a] == 1, "rc23b: ALGORITHM does not move the list to table 2 (%d)", ui_p[a]);
+        turn(EN_SELECT, 1); turn(EN_K1, 1); CHECK(ui_p[a] == 3, "rc23b: SELECT and K1 do not move the list (%d)", ui_p[a]);
+        turn(EN_K2, 1); turn(EN_K3, 1); turn(EN_PRESET, 1);
+        CHECK(ui_p[a] == 3 && ui_p[P_OSC(0, O_TABLE2)] == 0 && wui.page == pg, "rc23b: another knob did something while the list was open");
+        for (k = 0; k < 50; k++) turn(EN_ALGO, 1);
+        CHECK(ui_p[a] == 31, "rc23b: the list does not stop at the last table (%d)", ui_p[a]);
+        for (k = 0; k < 50; k++) turn(EN_ALGO, -1);
+        CHECK(ui_p[a] == 0, "rc23b: the list does not stop at the first table (%d)", ui_p[a]);
+        for (k = 0; k < 6; k++) turn(EN_ALGO, 1);
+        host_tabs_settle(); frame();
+        CHECK(ui_p[a] == 6 && tab_ptr(6) && synth.table[6] == tab_ptr(6), "rc23b: the highlighted table is not built and playing once the highlight rests");
+        press(B_FX);
+        CHECK(!tl.open && wui.page == pg, "rc23b: a button does not close the list, or did something else as well (page %d)", wui.page);
+        press(B_EDIT);
+        CHECK(!tl.open && wui.page != pg, "rc23b: a tap on EDIT on A TABLE is not EDIT any more (page %d)", wui.page);
+        wui.page = (int8_t)page_named("B TABLE"); frame(); pg = wui.page;
+        sim_buttons |= 1u << B_EDIT; for (k = 0; k < 15; k++) frame(); sim_buttons &= ~(1u << B_EDIT); frame();
+        CHECK(tl.open && tl.osc == 1, "rc23b: EDIT held on B TABLE does not open oscillator B's list");
+        turn(EN_ALGO, 1); turn(EN_ALGO, 1);
+        CHECK(ui_p[bt] == 2 && ui_p[a] == 6, "rc23b: B's list moved the wrong oscillator's table (A %d, B %d)", ui_p[a], ui_p[bt]);
+        press(B_HOME); CHECK(!tl.open && wui.page == pg, "rc23b: HOME does not just close the list");
+        wui.page = (int8_t)page_named("OSC A"); frame();
+        sim_buttons |= 1u << B_EDIT; for (k = 0; k < 15; k++) frame();
+        CHECK(!tl.open && wui.navbtn == B_EDIT, "rc23b: EDIT held on OSC A is not its page list any more (navbtn %d)", wui.navbtn);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+    }
+#endif
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

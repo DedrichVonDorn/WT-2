@@ -732,6 +732,21 @@ int main(int argc, char **argv)
         shot("rc23", "rc23_table_none", "A patch that names table number 40 (no such table on this keyboard)", "NO SUCH TABLE / PLAYING BASIC SHP; the dial reads NO TABLE and the panel shows BASIC SHP, which is what plays.");
         wui.toast_t = 0;
         wui_load_patch(0); drain(); clear_ui_state(); wui_sync(); host_tabs_settle();
+#if WT_W2
+        /* rc23b (card #1458): the table list */
+        wui.page = (int8_t)page_named("A TABLE"); frame();
+        sim_buttons |= 1u << B_EDIT; for (k = 0; k < 15; k++) frame(); sim_buttons &= ~(1u << B_EDIT); frame();
+        shot("rc23", "rc23b_table_list_top", "A TABLE: hold EDIT 0.2 s", "The table list: OSC A TABLE 1/32; number, name, group; BASIC SHP highlighted; ANY BUTTON CLOSES.");
+        for (k = 0; k < 21; k++) turn(EN_ALGO, 1);
+        shot("rc23", "rc23b_table_list_building", "The list, ALGORITHM turned 21 clicks", "The highlight on 22 FM BELL, the list scrolled to keep it in view; the footer reads BUILDING until the table is in RAM.");
+        host_tabs_settle();
+        shot("rc23", "rc23b_table_list_built", "The same, a moment later", "FM BELL built: the footer reads ANY BUTTON CLOSES again.");
+        for (k = 0; k < 20; k++) turn(EN_ALGO, 1);
+        host_tabs_settle();
+        shot("rc23", "rc23b_table_list_end", "The list at its end", "32 SCREECH, the last row; the highlight stops here.");
+        press(B_FX);
+        wui_load_patch(0); drain(); clear_ui_state(); wui_sync(); host_tabs_settle();
+#endif
     }
 #endif
 

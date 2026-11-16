@@ -4677,6 +4677,7 @@ static void fx_pill(int32_t x, int32_t y, int on)
 #if WT_W2
 static int hdr_name_w;                          /* rc24: the width of the patch name as drawn in the header */
 #endif
+#define SYO (WT_W2 ? -88 : 0)                   /* rc24: the SYNC page's text moves up out of the dials' way on WT-2 only */
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -4837,13 +4838,13 @@ static void wui_content_page(void)
 #endif
     if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4]) {      /* the SYNC page: what the clock is doing */
         char tb[24];
-        if (!ui_p[P_CLK_SRC]) cv_text(6, 62, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
-        else if (!synth.clk.seen) { cv_text(6, 62, &FONT_S, "WAITING FOR CLOCK ...", WT_W2 ? C_WHITE : RGB(255, 190, 70)); wui.anim = 1; }
+        if (!ui_p[P_CLK_SRC]) cv_text(6, 150 + SYO, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
+        else if (!synth.clk.seen) { cv_text(6, 150 + SYO, &FONT_S, "WAITING FOR CLOCK ...", WT_W2 ? C_WHITE : RGB(255, 190, 70)); wui.anim = 1; }
         else { int bt = (int)(synth.clk.bpm * 10.0f + 0.5f); fmt_int(tb, bt / 10); { int n = (int)str_len(tb); tb[n++] = '.'; tb[n++] = (char)('0' + bt % 10); tb[n] = 0; }
-               cv_text(6, 62, &FONT_S, "LOCKED", C_HI); cv_text(76, 62, &FONT_M, tb, C_HI); cv_text(76 + text_w(&FONT_M, tb) + 6, 68, &FONT_S, "BPM", C_GRAY); wui.anim = 1; }
-        cv_text(6, 98, &FONT_XS, "MIDI IN: THE TRS JACK.  USB: THE USB-C PORT.", C_GRAY);
-        cv_text(6, 112, &FONT_XS, "START / STOP ON: START, CONTINUE AND STOP", C_GRAY);
-        cv_text(6, 126, &FONT_XS, "FROM THE CLOCK CONTROL THE SEQUENCERS.", C_GRAY);
+               cv_text(6, 150 + SYO, &FONT_S, "LOCKED", C_HI); cv_text(76, 150 + SYO, &FONT_M, tb, C_HI); cv_text(76 + text_w(&FONT_M, tb) + 6, 156 + SYO, &FONT_S, "BPM", C_GRAY); wui.anim = 1; }
+        cv_text(6, 190 + SYO, &FONT_XS, "MIDI IN: THE TRS JACK.  USB: THE USB-C PORT.", C_GRAY);
+        cv_text(6, 204 + SYO, &FONT_XS, "START / STOP ON: START, CONTINUE AND STOP", C_GRAY);
+        cv_text(6, 218 + SYO, &FONT_XS, "FROM THE CLOCK CONTROL THE SEQUENCERS.", C_GRAY);
     }
 #if WT_W2
     if (pg->btn == B_SAVE && wui.what == W_PAT) {                                     /* rc18 (card #1409): the pattern's name, the pattern slots with their names, what SAVE will do */

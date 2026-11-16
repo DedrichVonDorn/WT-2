@@ -111,9 +111,8 @@ int main(int argc, char **argv)
     meta = fopen(how, "w"); if (!meta) { perror(how); return 1; }
     fprintf(meta, "n\tgroup\tname\thow\twhat\n");
     wt_global_init();
-    wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
     wt_synth_init(&synth);
-    for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+    host_tables();
 
     /* ---- 1. power-on and system screens (main_wt.c, panel.c, wt1.c) ---- */
     lcd_fill(0, 0, 240, 240, C_BLACK); palette_set(5);

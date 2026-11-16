@@ -400,6 +400,25 @@ static int8_t slot_key[16], bslot_key[11];     /* the key of grid step j / of pa
 static int8_t white_slot[NKEYS], black_slot[NKEYS];      /* a key's step in the grid (white keys 0..15) or pattern (black keys 0..10); -1 */
 
 static const char *const E_TABLES[3] = {"BASIC SHP", "FOLD-SINE", "ODD-EVEN"};
+#if WT_NODRUMS
+/* rc23 (cards #1457 to #1459): tables by number, 0..63 (wt_tabs.c). A name is good until four more have been asked for. */
+static const char *ui_tab_name(int id)
+{
+    static char nm[4][12];
+    static int k;
+    char *b = nm[k++ & 3];
+    tab_name(id, b);
+    return b[0] ? b : "NO TABLE";
+}
+#define UI_TABNAME(v) ui_tab_name(v)
+#define UI_TAB(v) tab_ptr(v)                    /* NULL while the table is not built */
+#define UI_TAB_BASIC(v) ((v) == 0)
+#define UI_IS_TABLE(id) ((id) == P_OSC(0, O_TABLE) || (id) == P_OSC(0, O_TABLE2) || (id) == P_OSC(1, O_TABLE) || (id) == P_OSC(1, O_TABLE2))
+#else
+#define UI_TABNAME(v) E_TABLES[(v) % 3]
+#define UI_TAB(v) (&wtab[(v) % WT_NTABLES])
+#define UI_TAB_BASIC(v) ((v) % 3 == 0)
+#endif
 static const char *const E_SUBW[4] = {"SINE", "TRIANGLE", "SQUARE", "PULSE"};
 static const char *const E_NOISE[5] = {"WHITE", "PINK", "BROWN", "GEIGER", "OFF"};
 static const char *const E_FILT[7] = {"OFF", "LP12", "LP24", "HP12", "BP12", "NOTCH", "VOWEL"};
@@ -528,7 +547,7 @@ static const char *wui_enum(int id, int v)      /* the parameter's value as text
     if (id == VP_CLEAR) return v ? "DONE" : "TURN >";
     if (id == VP_FXRST) return v ? 0 : "TURN >";   /* 0 at rest; the number climbs until the reset fires */
     if (id >= P_COUNT) return 0;
-    if (id == P_OSC(0, O_TABLE) || id == P_OSC(0, O_TABLE2) || id == P_OSC(1, O_TABLE) || id == P_OSC(1, O_TABLE2)) return E_TABLES[v % 3];
+    if (id == P_OSC(0, O_TABLE) || id == P_OSC(0, O_TABLE2) || id == P_OSC(1, O_TABLE) || id == P_OSC(1, O_TABLE2)) return UI_TABNAME(v);
     if (id == P_CPUMODE) return E_CPU[v % 3];
     if (id == P_ARP_MODE) return E_AMODE[v % AM_N];
     if (id == P_ARP_RATE) return E_ARATE[v % 6];
@@ -1934,6 +1953,17 @@ static void wui_knob(int k, int32_t d)
 #endif
     if (d > 1 || d < -1) d *= 2;
     v = ui_p[id] + (int)d * step;
+#if WT_NODRUMS
+    if (UI_IS_TABLE(id)) {              /* rc23: a detent is the next table there is (numbers with no table are passed over); it stops at the ends */
+        int n = d > 0 ? (int)d : (int)-d, dir = d > 0 ? 1 : -1;
+        for (v = ui_p[id]; n > 0; n--) {
+            int nx = v + dir;
+            while (nx >= 0 && nx < WT_TABLE_IDS && !tab_exists(nx)) nx += dir;
+            if (nx < 0 || nx >= WT_TABLE_IDS) break;
+            v = nx;
+        }
+    }
+#endif
     if (id < P_COUNT && ui_p[id] < 0 && wt_param_byp(id)) v = -ui_p[id] + (int)d * step;   /* a bypassed effect: turning it switches it back on from its kept amount */
 #if WT_W2
     {   int keep_off = id < P_COUNT && ui_p[id] < 0 && id == fx_flag_id(wui.page);           /* rc15: unless the page's pill is the switch: the amount changes, OFF stays */
@@ -1943,9 +1973,9 @@ static void wui_knob(int k, int32_t d)
     if (v < pmin(id)) v = pmin(id);
     if (v > pmax(id)) v = pmax(id);
     if (id == P_OSC(0, O_WTPOS) || id == P_OSC(1, O_WTPOS)) {   /* WT POS stops on each stored frame (a clean saw, square ...) when the knob passes it */
-        const wt_table_t *tb = &wtab[ui_p[id - O_WTPOS + O_TABLE] % WT_NTABLES];
+        const wt_table_t *tb = UI_TAB(ui_p[id - O_WTPOS + O_TABLE]);
         int fi, old = ui_p[id];
-        for (fi = 0; fi < tb->nsrc && tb->nsrc > 1 && (v > old ? v - old : old - v) <= 3 * step; fi++) {        /* (a fast spin passes through) */
+        for (fi = 0; tb && fi < tb->nsrc && tb->nsrc > 1 && (v > old ? v - old : old - v) <= 3 * step; fi++) {        /* (a fast spin passes through) */
             int fp = fi * 1000 / (tb->nsrc - 1);
             if ((old < fp && v >= fp) || (old > fp && v <= fp)) { v = fp; break; }
         }
@@ -3518,7 +3548,7 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
 #endif
 static void wui_wave(int o, int32_t y0, int32_t h)
 {
-    const wt_table_t *t = &wtab[ui_p[P_OSC(o, O_TABLE)] % WT_NTABLES];
+    const wt_table_t *t = UI_TAB(ui_p[P_OSC(o, O_TABLE)]);
     int32_t pos = ui_p[P_OSC(o, O_WTPOS)], fp, f0, fr, f1, x, py, lastx = 0, lasty = 0;
     int on = o == 0 || ui_p[P_OSC(1, O_ON)];
     uint16_t col = on ? C_HI : WT_W2 ? C_LINE : C_DIM;
@@ -3530,6 +3560,18 @@ static void wui_wave(int o, int32_t y0, int32_t h)
             break;
         }
     pos = pos < 0 ? 0 : pos > 1000 ? 1000 : pos;
+#if WT_NODRUMS
+    if (!t) {                           /* rc23: the table is not in RAM yet: say why, and keep looking */
+        int id = ui_p[P_OSC(o, O_TABLE)], pc = tab_progress(id);
+        char b[24];
+        cv_rect(6, y0, 228, h, C_PANEL);
+        if (tabs.full == id) str_cpy(b, "NO ROOM FOR A 4TH TABLE", sizeof b);
+        else { int n = 0; str_cpy(b, "BUILDING ", sizeof b); n = 9; if (pc >= 10) b[n++] = (char)('0' + pc / 10); b[n++] = (char)('0' + pc % 10); b[n++] = ' '; b[n++] = '%'; b[n] = 0; }
+        cv_text(6 + (228 - text_w(&FONT_S, b)) / 2, y0 + h / 2 - 8, &FONT_S, b, tabs.full == id ? C_WARN : col);
+        wui.anim = 1;
+        return;
+    }
+#endif
     fp = pos * (t->nframes - 1) * 256 / 1000; f0 = fp >> 8; fr = fp & 255;
     if (f0 >= t->nframes - 1) { f0 = t->nframes - 1; fr = 0; }
     f1 = f0 + 1 < t->nframes ? f0 + 1 : f0;
@@ -4174,7 +4216,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc22"
+#define WT2_VERSION "rc23"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4405,8 +4447,8 @@ static void wui_content_page(void)
 #endif
     if (pg->kind == K_OSC_A || pg->kind == K_OSC_B) {       /* the oscillator's own waveform on every one of its pages, its dials below */
         int o = pg->kind == K_OSC_B;
-        cv_text(6, 44, &FONT_S, E_TABLES[ui_p[P_OSC(o, O_TABLE)] % 3], C_AMB);
-        if (ui_p[P_OSC(o, O_TABLE)] % 3 == 0) {           /* BASIC SHAPES: the shape at this WT POS */
+        cv_text(6, 44, &FONT_S, UI_TABNAME(ui_p[P_OSC(o, O_TABLE)]), C_AMB);
+        if (UI_TAB_BASIC(ui_p[P_OSC(o, O_TABLE)])) {      /* BASIC SHAPES: the shape at this WT POS */
             int fr = (ui_p[P_OSC(o, O_WTPOS)] * 8 + 500) / 1000;
             cv_text(8 + text_w(&FONT_S, E_TABLES[0]) + 10, 44, &FONT_S, SHAPE_NAME[fr < 0 ? 0 : fr > 8 ? 8 : fr], C_HI);
         }
@@ -5034,6 +5076,13 @@ static void wui_draw(void)
 static void wui_frame(void)
 {
     wui_input();
+#if WT_NODRUMS
+    {   /* rc23: what the table loader has to say (wt_tabs.c; the main loop runs it) */
+        static int8_t full_said = -1;
+        if (tabs.missing >= 0) { ui_toast("NO SUCH TABLE", "PLAYING BASIC SHP"); tabs.missing = -1; }
+        if (tabs.full != full_said) { full_said = tabs.full; if (full_said >= 0) ui_toast("TABLE MEMORY FULL", "NO ROOM FOR A 4TH"); }
+    }
+#endif
 #if WT_W2
     {   int low = batt_low(wui.batt_thr);       /* rc13: the dot comes and goes with the reading (and LOW ALERT, and USB power) */
         if (low != wui.batt_dot) { wui.batt_dot = (uint8_t)low; wui.dirty = 1; }

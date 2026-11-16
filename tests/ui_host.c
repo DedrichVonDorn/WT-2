@@ -46,6 +46,45 @@ static wt_drums_t drums;
 #endif
 static wt_table_t wtab[WT_NTABLES];
 static uint32_t fm1_ms;
+#if WT_NODRUMS
+/* rc23: WT-2's tables in RAM (firmware/src/app/wt_tabs.c), fed from the Mac: the first three from the host generator, the
+ * packed ones from factory/wt2-tables.wtp (the tests run from the top of the tree) */
+#define TAB_POOL
+static int16_t host_old[3][WT_MAXFRAMES * WT_N];
+static int host_nint[3], host_nsrc[3], host_exp[3], host_plen[29];
+static uint8_t host_pfile[1 << 20];
+static const uint8_t *host_pack[29];
+static void tab_port_set(int id, const wt_table_t *t) { wt_synth_set_table(&synth, id, t); }
+static const int16_t *tab_port_old(int i, int *nint, int *nsrc, int *expand) { *nint = host_nint[i]; *nsrc = host_nsrc[i]; *expand = host_exp[i]; return host_old[i]; }
+static const uint8_t *tab_port_pack(int id, int *len) { if (id < 3 || id > 31 || !host_pack[id - 3]) return 0; *len = host_plen[id - 3]; return host_pack[id - 3]; }
+static uint32_t tab_port_ms(void) { return fm1_ms; }
+#include "wt_tabs.c"
+static void host_tabs_settle(void) { int q = 0; while (q < 40) { fm1_ms += 10; q = wt_tabs_poll() ? 0 : q + 1; } }
+#endif
+/* the tables at power-on, as wt_app.c's wt_boot makes them (call after wt_synth_init) */
+static void host_tables(void)
+{
+    int i;
+#if WT_NODRUMS
+    FILE *fp = fopen("factory/wt2-tables.wtp", "rb");
+    long n = fp ? (long)fread(host_pfile, 1, sizeof host_pfile, fp) : 0;
+    if (fp) fclose(fp);
+    if (n > 6 && !memcmp(host_pfile, "WTP1", 4))
+        for (i = 0; i < host_pfile[4] && i < 29; i++) {
+            uint32_t o = host_pfile[6 + 4 * i] | (host_pfile[7 + 4 * i] << 8) | (host_pfile[8 + 4 * i] << 16) | ((uint32_t)host_pfile[9 + 4 * i] << 24);
+            uint32_t e = i + 1 < host_pfile[4] ? (uint32_t)(host_pfile[10 + 4 * i] | (host_pfile[11 + 4 * i] << 8) | (host_pfile[12 + 4 * i] << 16) | ((uint32_t)host_pfile[13 + 4 * i] << 24)) : (uint32_t)n;
+            host_pack[i] = host_pfile + o; host_plen[i] = (int)(e - o);
+        }
+    else fprintf(stderr, "factory/wt2-tables.wtp not found: only the first three tables\n");
+    for (i = 0; i < 3; i++) host_nint[i] = wt_gen_internal(i, 1, host_old[i], &host_nsrc[i], &host_exp[i]);
+    wt_tabs_init();
+    for (i = 0; i < 3; i++) wt_tabs_load_now(i);
+    (void)wtab;
+#else
+    wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
+    for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+#endif
+}
 static void drain(void);
 static void fm1_wdt_feed(void) { fm1_ms++; drain(); }      /* the device's audio interrupt takes commands while the main loop waits */
 enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
@@ -307,13 +346,12 @@ int main(int argc, char **argv)
     int i, p;
     if (argc > 1) outdir = argv[1];
     wt_global_init();
-    wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
     wt_synth_init(&synth);
 #if !WT_NODRUMS
     wt_drums_init(&drums);
     wt_synth_set_drums(&synth, &drums);
 #endif
-    for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+    host_tables();
     palette_set(5);
     wui_init();
     drain();

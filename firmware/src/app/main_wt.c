@@ -421,6 +421,9 @@ static void fm1_main(void)
         }
         if (usb.uboot_req)
             enter_uboot("UBOOT (USB)");
+#if WT_NODRUMS
+        wt_tabs_poll();                             /* rc23: a frame of a wavetable a patch has named, if one is waiting */
+#endif
         if (fm1_ms - last_frame >= 16u) {           /* ~60 frames/s at most */
             last_frame = fm1_ms;
             x0x_dbg.ui_frames++;

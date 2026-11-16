@@ -21,10 +21,12 @@ static wt_drums_t drums __attribute__((section(".pool")));      /* both kits and
 #if WT_NODRUMS && !defined(WT_DATA_WT2)
 #error "WT-2 needs its own wt_data (tools/gen_wt_data built with -DWT_NODRUMS=1): rc22, card #1463"
 #endif
+#if !WT_NODRUMS
 static wt_table_t wtab[WT_NTABLES];
 /* 31 internal frames x 1152 samples of mip levels each: 71 KB per table, in the pool */
 #define WT_TAB_SAMPLES (WT_FAC_NINT * 1152)
 static int16_t wtab_mem[WT_NTABLES][WT_TAB_SAMPLES] __attribute__((section(".pool")));
+#endif
 static wt_sample_t wsmp[3];
 
 /* parameters a patch change leaves alone: the setup and the song-level settings */
@@ -36,7 +38,7 @@ static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH,
 #define WT_NKEEP ((uint32_t)sizeof WT_KEEP)
 
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT, WC_TABLE };
 #define WCQ 64u
 static volatile uint8_t wq_t[WCQ], wq_a[WCQ];
 static volatile int16_t wq_b[WCQ];
@@ -54,9 +56,46 @@ static void wq_put(uint8_t t, uint8_t a, int16_t b)
     wq_w = w + 1u;
 }
 
+#if WT_NODRUMS
+/* ---- rc23 (cards #1457, #1459): the wavetables in RAM (wt_tabs.c), and what it needs from here ---- */
+#define TAB_POOL __attribute__((section(".pool")))
+static void tab_port_set(int id, const wt_table_t *t);
+static const int16_t *tab_port_old(int i, int *nint, int *nsrc, int *expand)
+{
+    static const int16_t *const F[3] = {wt_fac_frames_0, wt_fac_frames_1, wt_fac_frames_2};
+    *nint = wt_fac_nint[i]; *nsrc = wt_fac_nsrc[i]; *expand = wt_fac_expand[i];
+    return F[i];
+}
+static const uint8_t *tab_port_pack(int id, int *len)      /* 3..31: the packed factory tables; 32..63: user tables (card #1461, none yet) */
+{
+    if (id < 3 || id >= 3 + WT_PACK_COUNT) return 0;
+    *len = (int)(wt_pack_off[id - 2] - wt_pack_off[id - 3]);
+    return wt_pack_data + wt_pack_off[id - 3];
+}
+static uint32_t tab_port_ms(void) { return fm1_ms; }
+#include "wt_tabs.c"
+/* The audio interrupt changes what a table number plays, between two blocks (WC_TABLE, below). This returns when it has:
+ * from then on no block reads what the number played before. At power-on the interrupt is not running yet and nothing is
+ * reading: after 100 ms without it the change is made here (the queued command says the same thing when it does run). */
+static void tab_port_set(int id, const wt_table_t *t)
+{
+    uint32_t t0 = fm1_ms, w;
+    int ent = 0, i;
+    for (i = 0; i < TAB_UNITS; i++) if (t == &tabs.e[i].t) ent = i + 1;
+    while (wq_w - wq_r >= WCQ - 1u && fm1_ms - t0 < 100u) fm1_wdt_feed();
+    w = wq_w;
+    wq_put(WC_TABLE, (uint8_t)id, (int16_t)ent);
+    while ((int32_t)(wq_r - (w + 1u)) < 0 && fm1_ms - t0 < 100u) fm1_wdt_feed();
+    if ((int32_t)(wq_r - (w + 1u)) < 0) wt_synth_set_table(&synth, id, t);
+}
+#endif
+
 static void wt_apply(uint8_t t, uint8_t a, int16_t b)
 {
     switch (t) {
+#if WT_NODRUMS
+    case WC_TABLE: wt_synth_set_table(&synth, a, b > 0 && b <= TAB_UNITS ? &tabs.e[b - 1].t : 0); break;
+#endif
     case WC_ON: wt_synth_key_on(&synth, a, b); break;
     case WC_OFF: wt_synth_key_off(&synth, a); break;
     case WC_PARAM: wt_set_param_live(&synth, a, b); break;          /* rc12: a lock on it holds until its step ends */
@@ -122,20 +161,30 @@ static void wt_idle_hook(void) { fm1_wdt_feed(); }
 
 static int wt_boot(void)
 {
+#if !WT_NODRUMS
     static const char *const NAME[3] = {"BASIC SHP", "FOLD-SINE", "ODD-EVEN"};
     const int16_t *frames[3] = {wt_fac_frames_0, wt_fac_frames_1, wt_fac_frames_2};
+#endif
     const int16_t *loops[3] = {wt_loop_0, wt_loop_1, wt_loop_2};
     static const char *const LN[3] = {"CRACKLE", "AIR", "RUMBLE"};
     int i, rc = 0;
     wt_idle = wt_idle_hook;
+#if WT_NODRUMS
+    wt_synth_init(&synth);
+    wt_tabs_init();                         /* rc23: the first three tables at power-on, as ever; the others when a patch names them */
+    for (i = 0; i < WT_NTABLES; i++) rc |= wt_tabs_load_now(i);
+#else
     for (i = 0; i < WT_NTABLES; i++)
         rc |= wt_table_build_levels(&wtab[i], NAME[i], frames[i], wt_fac_nint[i], wt_fac_nsrc[i], wt_fac_expand[i], 1, wtab_mem[i], WT_TAB_SAMPLES);
     wt_synth_init(&synth);
+#endif
 #if !WT_NODRUMS
     wt_drums_init(&drums);
     wt_synth_set_drums(&synth, &drums);
 #endif
+#if !WT_NODRUMS
     for (i = 0; i < WT_NTABLES; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+#endif
     for (i = 0; i < 3; i++) {
         str_cpy(wsmp[i].name, LN[i], sizeof wsmp[i].name);
         wsmp[i].d = loops[i]; wsmp[i].n = WT_LOOP_N; wsmp[i].owned = 0;

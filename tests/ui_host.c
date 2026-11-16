@@ -450,7 +450,7 @@ int main(int argc, char **argv)
         palette_set(5);
         for (int page = 0; page < NPAGE; page++) {
             wui.page = (int8_t)page; wui_draw();
-            CHECK(fb[239 * 240 + 239] == C_BLACK, "page %s bottom ground is not black", PAGES[page].title);
+            CHECK(fb[239 * 240 + 239] == C_BLACK || fb[239 * 240 + 239] == RGB(24, 24, 24), "page %s bottom ground is not black (or the knob strip's end, rc24)", PAGES[page].title);
         }
         wui.page = (int8_t)saved_page; wui.dirty = 1;
     }
@@ -1756,9 +1756,9 @@ int main(int argc, char **argv)
             {   int x, y, g = 0, g0 = 0;
                 wui.toast_t = 0;
                 wui.page = (int8_t)page_named("FILTER"); snap("rc18_dial_source");
-                for (y = 94; y < 109; y++) for (x = 158; x < 202; x++) g += fb[y * 240 + x] == C_KRANGE;
+                for (y = 220; y < 238; y++) for (x = 62; x < 118; x++) g += fb[y * 240 + x] == C_KRANGE;       /* rc24: CUTOFF is the second of a row of four, the value line under its name */
                 wui_load_patch(0); wui.page = (int8_t)page_named("FILTER"); wui.dirty = 1; frame();
-                for (y = 94; y < 109; y++) for (x = 158; x < 202; x++) g0 += fb[y * 240 + x] == C_KRANGE;
+                for (y = 220; y < 238; y++) for (x = 62; x < 118; x++) g0 += fb[y * 240 + x] == C_KRANGE;
                 CHECK(g > 20 && !g0, "rc18: the source tag under a modulated dial's value (%d green pixels, %d without modulation)", g, g0);
             }
         }
@@ -1952,10 +1952,10 @@ int main(int argc, char **argv)
             /* #1408: on a small dial the whole source tag shows, + included (ENV2 and MAC4 both on OSC A's WT POS) */
             {   int x, y, plus = 0, one = 0, pg = page_named("OSC A"), wp = wt_param_find("A_WTPOS");
                 wui_load_patch(6); wui.page = (int8_t)pg; wui.dirty = 1; frame();
-                for (y = 198; y < 213; y++) for (x = 8; x < 52; x++) one += fb[y * 240 + x] == C_KRANGE;
+                for (y = 220; y < 238; y++) for (x = 0; x < 60; x++) one += fb[y * 240 + x] == C_KRANGE;       /* rc24: the value line */
                 ui_p[P_MX(7, 1)] = dest_of[wp]; wq_put(WC_PARAM, (uint8_t)P_MX(7, 1), dest_of[wp]); drain(); wui.dirty = 1; frame();
-                for (y = 198; y < 213; y++) for (x = 8; x < 52; x++) plus += fb[y * 240 + x] == C_KRANGE;
-                CHECK(pid[pg][0] == wp && one > 20 && plus >= one + 5, "QA1: the + of ENV2+ shows on a small dial (%d green pixels in the tag, %d with one source)", plus, one);
+                for (y = 220; y < 238; y++) for (x = 0; x < 60; x++) plus += fb[y * 240 + x] == C_KRANGE;
+                CHECK(pid[pg][0] == wp && one > 20 && plus >= one + 3, "QA1: the + of ENV2+ shows on a small dial (%d green pixels in the tag, %d with one source)", plus, one);
                 snap("rc18_dial_source_small_plus");
                 wui_load_patch(0);
             }
@@ -2058,6 +2058,15 @@ int main(int argc, char **argv)
         turn(EN_ALGO, 1); turn(EN_ALGO, 1);
         CHECK(ui_p[bt] == 2 && ui_p[a] == 6, "rc23b: B's list moved the wrong oscillator's table (A %d, B %d)", ui_p[a], ui_p[bt]);
         press(B_HOME); CHECK(!tl.open && wui.page == pg, "rc23b: HOME does not just close the list");
+        /* rc24 (QA of rc23b): another button while EDIT is held on A TABLE: no table list (it opened on the new page); two detents in one frame move two tables */
+        wui.page = (int8_t)page_named("A TABLE"); wui_load_patch(0); drain(); wui_sync(); frame();
+        sim_buttons |= 1u << B_EDIT; frame(); sim_buttons |= 1u << B_LFO; frame(); sim_buttons &= ~(1u << B_LFO); for (k = 0; k < 15; k++) frame();
+        CHECK(!tl.open && wui.page == title_page("LFO 1"), "rc24: a button pressed while EDIT is held still opens the table list (open %d, page %d)", tl.open, wui.page);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        CHECK(!tl.open, "rc24: EDIT let go after a button opened the table list");
+        wui.page = (int8_t)page_named("A TABLE"); frame(); ui_p[P_OSC(0, O_TABLE)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_TABLE), 0); drain();
+        turn(EN_K1, 2); CHECK(ui_p[P_OSC(0, O_TABLE)] == 2, "rc24: two detents in one frame did not move two tables (%d)", ui_p[P_OSC(0, O_TABLE)]);
+        turn(EN_K1, 3); CHECK(ui_p[P_OSC(0, O_TABLE)] == 5, "rc24: three detents in one frame did not move three tables (%d)", ui_p[P_OSC(0, O_TABLE)]);
         wui.page = (int8_t)page_named("OSC A"); frame();
         sim_buttons |= 1u << B_EDIT; for (k = 0; k < 15; k++) frame();
         CHECK(!tl.open && wui.navbtn == B_EDIT, "rc23b: EDIT held on OSC A is not its page list any more (navbtn %d)", wui.navbtn);
@@ -2387,7 +2396,7 @@ int main(int argc, char **argv)
         int16_t v[P_COUNT];
         int j;
         for (j = 0; j < (int)sizeof sbuf; j++) sbuf[j] = 0;
-        h = (st_head_t *)sbuf; h->magic = WTP_MAGIC; h->nparams = P_COUNT - 10; h->n = UPER;
+        h = (st_head_t *)sbuf; h->magic = WTPF_MAGIC; h->nparams = P_COUNT - 10; h->n = UPER;
         { uint8_t *r0 = sbuf + sizeof *h; int16_t q = 777; bcopy_(r0, "OLD", 4); bcopy_(r0 + 12 + 2 * 5, &q, 2); }
         plat_store_save(OBJ_SOUND, sbuf, sizeof *h + UPER * (12u + 2u * (P_COUNT - 10)));
         user_scan();

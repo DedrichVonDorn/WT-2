@@ -782,7 +782,7 @@ static void wui_sync(void) { uint32_t i; for (i = 0; i < P_COUNT; i++) ui_p[i] =
 
 /* ---- the flash store: NUSER user patches (UPER = 9 in each of two objects, so 18), the 16 patterns (6 + 6 + 4 in three objects) ---- */
 #define NPLIST (WT_NPATCHES + NUSER)
-#define WTP_MAGIC 0x31505457u                   /* "WTP1" */
+#define WTPF_MAGIC 0x31505457u                   /* "WTP1" */
 #define WTQ_MAGIC 0x31515457u                   /* "WTQ1" */
 typedef struct { uint32_t magic; uint16_t nparams, n; } st_head_t;
 typedef struct { char name[12]; int16_t v[P_COUNT]; } urec_t;
@@ -806,10 +806,10 @@ static int uobj_load(int k)                     /* object k of the patch store i
 {
     int n = plat_store_load(UOBJ[k], sbuf, sizeof sbuf);
     const st_head_t *h = (const st_head_t *)sbuf;
-    if (n >= (int)sizeof(st_head_t) && h->magic == WTP_MAGIC && h->nparams > 0 && h->nparams <= 400 && h->n >= UPER &&
+    if (n >= (int)sizeof(st_head_t) && h->magic == WTPF_MAGIC && h->nparams > 0 && h->nparams <= 400 && h->n >= UPER &&
         (uint32_t)n >= sizeof(st_head_t) + (uint32_t)UPER * (12u + 2u * h->nparams)) return 1;
     { uint32_t i; for (i = 0; i < sizeof sbuf; i++) sbuf[i] = 0; }
-    ((st_head_t *)sbuf)->magic = WTP_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
+    ((st_head_t *)sbuf)->magic = WTPF_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
     return 0;
 }
 /* record i of the object in sbuf (the stored parameter count may differ from this build's: records are stored at the stored width) */
@@ -829,7 +829,7 @@ static void user_scan(void)
             const st_head_t *hh = (const st_head_t *)sbuf;
             int r2;
             store_np[k] = (int16_t)hh->nparams; store_nrec[k] = (int16_t)hh->n;
-            if (hh->magic == WTP_MAGIC && hh->nparams > 0 && hh->nparams <= 400)
+            if (hh->magic == WTPF_MAGIC && hh->nparams > 0 && hh->nparams <= 400)
                 for (r2 = 0; r2 < hh->n && r2 < 32; r2++) {
                     uint32_t off = sizeof(st_head_t) + (uint32_t)r2 * (12u + 2u * hh->nparams);
                     if (off < (uint32_t)raw && sbuf[off]) store_named[k]++;
@@ -872,7 +872,7 @@ static int user_write(int slot, const char *name, const int16_t *vals)     /* na
             ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
         } else {                                /* from a newer build: start afresh */
             for (j = 0; j < (int)sizeof sbuf; j++) sbuf[j] = 0;
-            ((st_head_t *)sbuf)->magic = WTP_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
+            ((st_head_t *)sbuf)->magic = WTPF_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
         }
     }
     r = urec_at(i);
@@ -1906,6 +1906,7 @@ static void metro_knob(int k, int32_t d)        /* the metronome's three setting
  * move the highlight a table a detent and stop at the ends; the highlighted table is that oscillator's TABLE at once (it is
  * built when the highlight rests, like the knob). The keys play. Any button closes the list, and does nothing else. ---- */
 static struct { uint8_t open, osc, pend; uint32_t t; } tl;
+static int8_t ui_kt;                            /* rc24: the knob last turned on this page (0..3): its name and value are read out large in the room above the dials */
 static int title_page(const char *t);
 #define TL_ROWS 8
 static int tl_on_table_page(void) { return wui.page == title_page("A TABLE") || wui.page == title_page("B TABLE"); }
@@ -1955,6 +1956,9 @@ static void wui_knob(int k, int32_t d)
 #endif
 
     int id = pid[wui.page][k], span, step, v;
+#if WT_W2
+    ui_kt = (int8_t)(k & 3);
+#endif
 #if !WT_NODRUMS
     if (PAGES[wui.page].kind == K_DSOUND) { dsound_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_MIXER) { mixer_knob(k, d); return; }
@@ -1985,11 +1989,12 @@ static void wui_knob(int k, int32_t d)
 #if WT_W2
     if (id == P_BPM && on_steps_page()) step = 1;      /* rc18 (card #1406): the grid's BPM knob moves 1 BPM a detent */
 #endif
+    int32_t dd = d;                                    /* the detents as turned (rc24, QA: a table steps one a detent, whatever the speed) */
     if (d > 1 || d < -1) d *= 2;
     v = ui_p[id] + (int)d * step;
 #if WT_NODRUMS
     if (UI_IS_TABLE(id)) {              /* rc23: a detent is the next table there is (numbers with no table are passed over); it stops at the ends */
-        int n = d > 0 ? (int)d : (int)-d, dir = d > 0 ? 1 : -1;
+        int n = dd > 0 ? (int)dd : (int)-dd, dir = dd > 0 ? 1 : -1;
         for (v = ui_p[id]; n > 0; n--) {
             int nx = v + dir;
             while (nx >= 0 && nx < WT_TABLE_IDS && !tab_exists(nx)) nx += dir;
@@ -3166,6 +3171,7 @@ static void wui_input(void)
     for (i = 0; i < (uint32_t)B_OCTDN; i++)
         if ((WT_W2 || i != (uint32_t)B_SEL) && i != (uint32_t)B_PLAY && i != (uint32_t)B_REC && ((edge >> i) & 1u)) {
 #if WT_W2
+            if (tl.pend && i != (uint32_t)B_EDIT) tl.pend = 0;                /* rc24 (QA): another button while EDIT is held: it is not the table list's gesture */
             if (tl.open) { tl.open = 0; wui.dirty = 1; continue; }            /* rc23b: the table list is open: any button closes it and does nothing else */
             if (i == (uint32_t)B_EDIT && !(b & (1u << B_SEL)) && tl_on_table_page()) {       /* rc23b: held, the table list; a tap is EDIT, on release */
                 tl.pend = 1; tl.t = fm1_ms ? fm1_ms : 1;
@@ -3214,6 +3220,7 @@ static void wui_input(void)
         }
     if (wui.navbtn >= 0 && !((b >> wui.navbtn) & 1u)) { wui.navbtn = -1; wui.dirty = 1; }
 #if WT_W2
+    if (tl.pend && !tl_on_table_page()) tl.pend = 0;                     /* rc24 (QA): the page changed under the held EDIT: no list there */
     if (tl.pend) {                              /* rc23b: EDIT went down on A TABLE / B TABLE */
         if (!((b >> B_EDIT) & 1u)) { tl.pend = 0; edit_step(); }        /* let go before 0.2 s: the tap, as EDIT does it (above) */
         else if (fm1_ms - tl.t > 200u) { tl.pend = 0; tl.open = 1; tl.osc = (uint8_t)(PAGES[wui.page].kind == K_OSC_B); wui.dirty = 1; }
@@ -3494,10 +3501,12 @@ static int pop_showing;             /* a confirm or list picker is up: the sub-h
  * no pictures, each pixel coloured by how far its centre lies inside the shape's edge. Lengths are in sixteenths of a pixel;
  * a pixel's cover goes from 0 to 16 across one pixel at the edge. The canvas is drawn a band at a time, so every shape
  * looks only at the rows the band holds. ---- */
+static int32_t aa_amax = 16;                                            /* the most cover a shape gets (16: opaque) */
 static void aa_px(int32_t x, int32_t y, uint16_t c, int32_t a)          /* a: cover, 0..16 */
 {
     uint16_t *p;
     y += cv_oy;
+    a = a * aa_amax / 16;
     if (a <= 0 || (uint32_t)x >= cv_w || y < cv_y0 || y >= cv_y1) return;
     p = &cv_px[(uint32_t)y * cv_w + (uint32_t)x];
     if (a >= 16) { *p = swap16(c); return; }
@@ -3531,6 +3540,25 @@ static void aa_disc(int32_t cx16, int32_t cy16, int32_t r16, uint16_t c)
             int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, a = r16 + 8 - aa_sqrt((uint32_t)(dx * dx + dy * dy));
             if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
         }
+}
+/* a disc whose colour runs from ctop at its top edge to cbot at its bottom edge (RGB565 channels mixed straight) */
+static uint16_t aa_mix(uint16_t a, uint16_t b, int32_t t)               /* t: 0..256, 0 is a */
+{
+    int32_t r = (a >> 11) + (((b >> 11) - (a >> 11)) * t >> 8), g = ((a >> 5) & 63) + ((((b >> 5) & 63) - ((a >> 5) & 63)) * t >> 8), bl = (a & 31) + (((b & 31) - (a & 31)) * t >> 8);
+    return (uint16_t)((r << 11) | (g << 5) | bl);
+}
+static void aa_discg(int32_t cx16, int32_t cy16, int32_t r16, uint16_t ctop, uint16_t cbot)
+{
+    int32_t x, y, y0, y1, x0 = (cx16 - r16) / 16 - 1, x1 = (cx16 + r16) / 16 + 1;
+    aa_rows(cy16, r16, &y0, &y1);
+    for (y = y0; y <= y1; y++) {
+        int32_t t = ((y * 16 + 8) - (cy16 - r16)) * 256 / (2 * r16);
+        uint16_t c = aa_mix(ctop, cbot, t < 0 ? 0 : t > 256 ? 256 : t);
+        for (x = x0; x <= x1; x++) {
+            int32_t dx = x * 16 + 8 - cx16, dy = y * 16 + 8 - cy16, a = r16 + 8 - aa_sqrt((uint32_t)(dx * dx + dy * dy));
+            if (a > 0) aa_px(x, y, c, a > 16 ? 16 : a);
+        }
+    }
 }
 /* a line with round ends (a pointer): from (x0, y0) to (x1, y1), half width hw, all in 1/16 px */
 static void aa_stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t hw, uint16_t c)
@@ -3596,6 +3624,81 @@ static int dial_xs;                             /* rc15 envelope pages: the valu
 #else
 #define dial_xs 0
 #endif
+#if WT_W2
+static int dial_strip;                          /* rc24: the dials sit on the knob strip (a dark groove shows on it) */
+static int dial_compact;                        /* rc24: the SAVE page: no cap, the value inside the ring, the name under it (its text fills the rows below) */
+
+/* SHRUB's knob strip: the bottom 92 rows, a dark gradient with a top line (card #1493: y 148..239, lines at 148 and 149) */
+static void wui_knob_strip(void)
+{
+    int y;
+    for (y = 148; y < 240; y++) { int t = (y - 148) * 256 / 91; cv_rect(0, y, 240, 1, aa_mix(RGB(36, 36, 36), RGB(24, 24, 24), t)); }
+    cv_rect(0, 148, 240, 1, RGB(8, 8, 8));
+    cv_rect(0, 149, 240, 1, RGB(70, 70, 70));
+    dial_strip = 1;
+}
+#endif
+/* ---- rc24 (cards #1494, #1493): the FILTER page's response curve, in the room the one-row dials leave (SHRUB's filter page has one). A drawing of
+ * the filter's shape from its type, cutoff and resonance (a two-pole state-variable filter, as the synth's; drive, mix and key tracking are not
+ * in it), not a measurement. Integer only: frequencies as the synth's own pitch table gives them, magnitudes in Q16, decibels by a log2 fit. ---- */
+static int32_t fp_log2q8(uint64_t v)                     /* log2(v) in 1/256 (v >= 1); the part after the leading one by f (1.3466 - 0.3466 f) */
+{
+    int n = 63;
+    int64_t f, l;
+    if (!v) return -4096;
+    while (!((v >> n) & 1u)) n--;
+    f = (int64_t)(n >= 16 ? (v >> (n - 16)) - 65536u : (v << (16 - n)) - 65536u);       /* 0..65535 */
+    l = f * (88249 - ((22715 * f) >> 16)) >> 16;                                         /* Q16 */
+    return n * 256 + (int32_t)(l >> 8);
+}
+static int32_t fp_db16(uint64_t m2)                      /* 10 log10(m2 / 2^32), m2 a Q32 power: in 1/16 dB */
+{
+    return (fp_log2q8(m2 ? m2 : 1) - 32 * 256) * 6020 / 32000;           /* 3.0103 dB a doubling, in 1/16 dB: 48.165 / 256 a log2 step */
+}
+static int32_t fp_resp(int type, int32_t sc, int32_t sf, int32_t res)    /* the response in 1/16 dB at pitch sf (1/256 semitone) for cutoff pitch sc */
+{
+    uint64_t r, x2, k2, a, den, num;
+    int32_t k;
+    if (type <= 0) return 0;
+    r = ((uint64_t)wt_pitch_inc(sf) << 16) / (wt_pitch_inc(sc) ? wt_pitch_inc(sc) : 1);                    /* f / fc in Q16 */
+    x2 = (r * r) >> 16;                                                                                     /* (f / fc)^2, Q16 */
+    k = 131072 - res * 128;                                                                                 /* the damping, Q16: 2 down to 0.04 */
+    if (k < 2600) k = 2600;
+    k2 = ((uint64_t)k * (uint64_t)k) >> 16;
+    a = x2 > 65536 ? x2 - 65536 : 65536 - x2;
+    den = ((a * a) >> 16) + ((k2 * x2) >> 16);                                                              /* (1 - x^2)^2 + k^2 x^2, Q16 */
+    if (den < 1) den = 1;
+    switch (type) {
+    case 1: case 2: num = 65536; break;                                                                     /* low pass */
+    case 3: num = (x2 * x2) >> 16; break;                                                                   /* high pass */
+    case 4: num = (k2 * x2) >> 16; break;                                                                   /* band pass */
+    default: num = (a * a) >> 16; break;                                                                    /* notch */
+    }
+    {   uint64_t m2 = (num << 32) / den;                                                                    /* Q32 power */
+        int32_t d = fp_db16(m2);
+        return type == 2 ? d * 2 : d;                                                                       /* LP24: two of them */
+    }
+}
+static void wui_filter_plot(int32_t y0, int32_t h)
+{
+    int x, type = ui_p[P_F_TYPE], i;
+    int32_t sc = ui_p[P_F_CUTOFF] * 256 / 10, lasty = -1, lastx = 0, ybase = y0 + h - 3, yz = y0 + h - 3 - 40 * (h - 6) / 60;
+    cv_rect(6, y0, 228, h, C_BLACK);
+    for (i = 0; i < 10; i++) cv_rect(8 + i * 22 + 4, y0, 1, h, RGB(30, 30, 30));          /* the grid: octave-ish verticals ... */
+    for (i = 0; i < 5; i++) cv_rect(6, y0 + 8 + i * (h - 16) / 4, 228, 1, RGB(30, 30, 30));   /* ... and horizontals */
+    cv_rect(6, yz, 228, 1, C_LINE);                                                                  /* 0 dB */
+    cv_text(6, 44, &FONT_S, E_FILT[type < 0 ? 0 : type > 6 ? 6 : type], C_KORANGE);
+    for (x = 0; x < 224; x++) {
+        int32_t sf = 3967 + x * 30433 / 223, d, y;
+        if (type == 6) break;                                                                         /* VOWEL: the formants move with the cutoff: no curve drawn */
+        d = fp_resp(type, sc, sf, ui_p[P_F_RESO]);
+        y = ybase - (d / 16 + 40) * (h - 6) / 60;
+        y = y < y0 + 1 ? y0 + 1 : y > ybase ? ybase : y;
+        if (type > 0) cv_rect(8 + x, y, 1, ybase - y + 1, RGB(0, 40, 12));                           /* the area under it ... */
+        if (lasty >= 0) cv_line(8 + lastx, lasty, 8 + x, y, C_KRANGE);                               /* ... and the curve */
+        lastx = x; lasty = y;
+    }
+}
 static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t r)
 {
     char b[16] = {0};
@@ -3631,27 +3734,44 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
     f = (v - mn) * 1000 / span;
     f0 = mn < 0 ? 500 : 0;                      /* a bipolar value's arc starts at 12 o'clock */
 #if WT_W2
-    {   /* rc24 (cards #1489, #1493): SHRUB's knob, in Orange and Bright Terminal Green: a smooth ring, the position arc, a knob inside
-         * with a pointer, the name under it and the value under that in a smaller face; the modulation range and where it is now
-         * in a thin ring outside. dial_xs (the envelope pages' small dials) keeps its own text below. */
-        int32_t cx16 = cx * 16 + 8, cy16 = cy * 16 + 8, r16 = r * 16, hw = 2 * 16, kr = (r - 6) * 16, ang = frac_deg(f);
-        int32_t px, py, qx, qy, idx = ((ang * 1024) / 360) & 1023, sx = wt_sin1024[idx], sc = wt_sin1024[(idx + 256) & 1023];
-        aa_ring(cx16, cy16, r16, hw, -135, 135, C_KTRACK);
-        if (f >= f0) { if (f > f0) aa_ring(cx16, cy16, r16, hw, frac_deg(f0), frac_deg(f), C_KORANGE); }
-        else aa_ring(cx16, cy16, r16, hw, frac_deg(f), frac_deg(f0), C_KORANGE);
+    {   /* rc24 (cards #1489, #1493): SHRUB's knob, every size in its proportions (they are given for R = 21.5 px = 344 sixteenths), in Orange and
+         * Bright Terminal Green: a groove, the position arc, a cap with a pointer, the modulation range outside, then the name and the value. */
+        int32_t R = r * 16 + 8, cx16 = cx * 16 + 8, cy16 = cy * 16 + 8, ang = frac_deg(f);
+#define KS(v) ((v) * R / 344)
+        int32_t idx = ((ang * 1024) / 360) & 1023, sx = wt_sin1024[idx], sc = wt_sin1024[(idx + 256) & 1023], da = ((144 * 1024) / 360) & 1023;
+        aa_ring(cx16, cy16, R, KS(26), -135, 135, dial_strip ? RGB(14, 14, 14) : C_KTRACK);
+        aa_disc(cx16 + R * wt_sin1024[da] / 32768, cy16 - R * wt_sin1024[(da + 256) & 1023] / 32768, KS(20), RGB(96, 96, 96));      /* the groove's end dots */
+        aa_disc(cx16 - R * wt_sin1024[da] / 32768, cy16 - R * wt_sin1024[(da + 256) & 1023] / 32768, KS(20), RGB(96, 96, 96));
+        if (f >= f0) { if (f > f0) aa_ring(cx16, cy16, R, KS(18), frac_deg(f0), ang, C_KORANGE); }
+        else aa_ring(cx16, cy16, R, KS(18), ang, frac_deg(f0), C_KORANGE);
         if (lo >= 0 || hi >= 0) {
-            aa_ring(cx16, cy16, r16 + 5 * 16, 12, frac_deg(lo), frac_deg(hi), C_KRANGE);
-            if (now >= 0) { int32_t na = frac_deg(now), ni = ((na * 1024) / 360) & 1023; aa_disc(cx16 + (r16 + 5 * 16) * wt_sin1024[ni] / 32768, cy16 - (r16 + 5 * 16) * wt_sin1024[(ni + 256) & 1023] / 32768, 36, C_WHITE); }
+            int32_t MR = R + KS(80);
+            aa_ring(cx16, cy16, MR, KS(38), frac_deg(lo), frac_deg(hi), RGB(0, 70, 24));
+            aa_amax = 14; aa_ring(cx16, cy16, MR, KS(11), frac_deg(lo), frac_deg(hi), C_KRANGE); aa_amax = 16;
+            if (now >= 0) { int32_t ni = ((frac_deg(now) * 1024) / 360) & 1023, mx = cx16 + MR * wt_sin1024[ni] / 32768, my = cy16 - MR * wt_sin1024[(ni + 256) & 1023] / 32768;
+                aa_disc(mx, my, KS(52), C_KRANGE); aa_disc(mx, my, KS(30), C_WHITE); }
         }
-        aa_disc(cx16, cy16, kr, RGB(96, 96, 96));                         /* the knob: a rim ... */
-        aa_disc(cx16, cy16, kr - 14, RGB(30, 30, 30));                    /* ... and its face */
-        px = cx16 + (kr * 3 / 10) * sx / 32768; py = cy16 - (kr * 3 / 10) * sc / 32768;
-        qx = cx16 + (kr - 28) * sx / 32768; qy = cy16 - (kr - 28) * sc / 32768;
-        aa_stroke(px, py, qx, qy, 14, C_KORANGE);                         /* the pointer */
+        if (dial_compact) {
+            if (!(modmode && dest)) wui_value(b, id, shown);
+            {   int32_t mw = r * 3 / 2;
+                const felucca_font_t *ft = text_w(&FONT_B, b) <= mw ? &FONT_B : text_w(&FONT_S, b) <= mw ? &FONT_S : &FONT_XS;
+                cv_text(cx - text_w(ft, b) / 2, cy - ft->h / 2 + 1, ft, b, C_HI);
+            }
+            {   const felucca_font_t *lf = text_w(&FONT_S, label) <= 58 ? &FONT_S : &FONT_XS;
+                cv_text(cx - text_w(lf, label) / 2, cy + r + 6, lf, label, RGB(205, 205, 205));
+            }
+            return;
+        }
+        aa_amax = 8; aa_disc(cx16, cy16 + KS(28), KS(300), C_BLACK); aa_amax = 16;                         /* a shadow under the cap */
+        aa_discg(cx16, cy16, KS(284), RGB(42, 42, 42), RGB(5, 5, 5));                                      /* the cap ... */
+        aa_discg(cx16, cy16, KS(220), RGB(96, 96, 96), RGB(44, 44, 44));                                   /* ... its top ... */
+        aa_amax = 8; aa_ring(cx16, cy16, KS(214), KS(8), 0, 360, RGB(140, 140, 140)); aa_amax = 16;       /* ... and its rim */
+        aa_stroke(cx16 + KS(88) * sx / 32768, cy16 - KS(88) * sc / 32768, cx16 + KS(190) * sx / 32768, cy16 - KS(190) * sc / 32768, KS(22), RGB(247, 247, 247));
+#undef KS
         if (!(modmode && dest)) wui_value(b, id, shown);
         if (dial_xs) { cv_text(cx - text_w(&FONT_XS, label) / 2, cy + 19, &FONT_XS, label, C_WHITE); return; }
-        {   const felucca_font_t *lf = text_w(&FONT_S, label) <= 58 ? &FONT_S : &FONT_XS;
-            cv_text(cx - text_w(lf, label) / 2, cy + r + 5, lf, label, C_WHITE);
+        {   const felucca_font_t *lf = text_w(&FONT_S, label) <= 58 ? &FONT_S : text_w(&FONT_XS, label) <= 58 ? &FONT_XS : &FONT_T;
+            cv_text(cx - text_w(lf, label) / 2, cy + r + (lf == &FONT_T ? 6 : 3), lf, label, RGB(205, 205, 205));
         }
         {   char tg[12] = {0};
             int n = 0, first = 0, k = 0, vw, tw = 0;
@@ -3660,9 +3780,12 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
                 if (n) { str_cpy(tg, wt_src_names[first % S_COUNT], 8); k = (int)str_len(tg); if (n > 1) { tg[k++] = '+'; tg[k] = 0; } tw = text_w(&FONT_XS, tg) + 4; }
             }
             vw = text_w(&FONT_XS, b);
-            while (tw && vw + tw > 60) { tg[--k] = 0; tw = k ? text_w(&FONT_XS, tg) + 4 : 0; }
-            cv_text(cx - (vw + tw) / 2, cy + r + 21, &FONT_XS, b, C_HI);
-            if (tw) cv_text(cx - (vw + tw) / 2 + vw + 4, cy + r + 21, &FONT_XS, tg, C_KRANGE);
+            while (tw && vw + tw > 62 && k > 1) {       /* too wide: the name loses letters, a trailing + is kept (QA1, card #1408) */
+                if (tg[k - 1] == '+') { tg[k - 2] = '+'; tg[--k] = 0; } else tg[--k] = 0;
+                tw = text_w(&FONT_XS, tg) + 4;
+            }
+            cv_text(cx - (vw + tw) / 2, cy + r + 19, &FONT_XS, b, C_HI);
+            if (tw) cv_text(cx - (vw + tw) / 2 + vw + 4, cy + r + 19, &FONT_XS, tg, C_KRANGE);
         }
         return;
     }
@@ -4390,7 +4513,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc23b"
+#define WT2_VERSION "rc24"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4547,6 +4670,9 @@ static void fx_pill(int32_t x, int32_t y, int on)
 }
 #endif
 #define HDR_R 226                               /* rc13 review: right-aligned header-band text ends here (ink at x 224), clear of the low-battery dot */
+#if WT_W2
+static int hdr_name_w;                          /* rc24: the width of the patch name as drawn in the header */
+#endif
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -4567,13 +4693,25 @@ static void wui_content_page(void)
         else
 #endif
         cv_text(6, 3, &FONT_M, pg->title, C_HI);
+#if WT_W2
+        {   /* rc24 (card #1495): the patch name prominent: the largest of three faces that fits beside the title, in Manish's orange */
+            const felucca_font_t *pf = &FONT_M;
+            int room = HDR_R + 8 - (6 + text_w(&FONT_M, osc_ring_at(wui.page) >= 0 ? "OSC A 1/8" : pg->title) + 12);
+            if (text_w(pf, wui.pname) > room) pf = &FONT_B;
+            if (text_w(pf, wui.pname) > room) pf = &FONT_S;
+            if (text_w(pf, wui.pname) > room) pf = &FONT_XS;
+            cv_text(234 - text_w(pf, wui.pname), pf == &FONT_M ? 3 : pf == &FONT_B || pf == &FONT_S ? 7 : 10, pf, wui.pname, C_KORANGE);
+            hdr_name_w = text_w(pf, wui.pname);
+        }
+#else
         cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
+#endif
 #if WT_W2
         {   int fid = fx_flag_id(wui.page);
             int32_t px = 6 + text_w(&FONT_M, pg->title) + 8;
             pill_low = 0;
             if (fid >= 0) {
-                if (px + PILL_W + 4 > 234 - text_w(&FONT_S, wui.pname)) pill_low = 1;       /* no room beside a long title and name: where the counter was */
+                if (px + PILL_W + 4 > 234 - hdr_name_w) pill_low = 1;       /* no room beside a long title and name: where the counter was */
                 fx_pill(pill_low ? 8 : px, pill_low ? 21 : pill_y(), fx_flag_on(fid));
             }
         }
@@ -4628,45 +4766,80 @@ static void wui_content_page(void)
         }
         if (o && !ui_p[P_OSC(1, O_ON)]) { const char *off = "OFF"; cv_text(234 - text_w(&FONT_S, off), 44, &FONT_S, off, C_OFFTXT); }
         wui_wave(o, 62, WT_W2 ? 80 : 84);
+#if WT_W2
+        wui_knob_strip();
+#endif
         for (i = 0; i < 4; i++)
-            if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, WT_W2 ? 174 : 184, 21);
+            if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, WT_W2 ? 181 : 184, 21);
+#if WT_W2
+        dial_strip = 0;
+#endif
         return;
     }
 #if WT_W2
     if (pg->kind == K_ENV) { wui_env(); return; }
 #endif
     if (pg->btn == B_SAVE) {
-        for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 112, 21);
-    } else
 #if WT_W2
+        dial_compact = 1;
+#endif
+        for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 112, 21);
+#if WT_W2
+        dial_compact = 0;
+#endif
+    } else {
+#if WT_W2
+    if (pid[wui.page][0] == P_F_TYPE) wui_filter_plot(62, 80);          /* rc24: the room above the dials shows the filter */
+    wui_knob_strip();
     for (i = 0; i < 4; i++)                     /* rc24 (card #1494): all four in one row, as on the oscillator pages (the same size) */
-        if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 174, 21);
+        if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 30 + i * 60, 181, 21);
+    dial_strip = 0;
+    if (pid[wui.page][0] != P_F_TYPE && !(pid[wui.page][0] >= VP_MD0 && pid[wui.page][0] <= VP_MD3) && !(pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4])) {
+        /* rc24 (cards #1489, #1495): the room above the dials reads out the knob last turned, large: its name, and its value in the biggest face */
+        int kt = ui_kt, vid, vv;
+        char big[16] = {0};
+        if (pid[wui.page][kt] < 0) kt = 0;
+        vid = pid[wui.page][kt];
+        if (vid >= 0) {
+            const felucca_font_t *bf;
+            vv = ui_p[vid];
+            if (vv < 0 && vid < P_COUNT && wt_param_byp(vid)) vv = -vv;
+            wui_value(big, vid, vv);
+            {   int k, digits = 1;          /* the big face has the figures and the signs only */
+                for (k = 0; big[k]; k++) if (!((big[k] >= '0' && big[k] <= '9') || big[k] == '%' || big[k] == '.' || big[k] == '+' || big[k] == '-' || big[k] == ' ')) digits = 0;
+                bf = digits && text_w(&FONT_L, big) <= 216 ? &FONT_L : &FONT_M;
+            }
+            cv_text(120 - text_w(&FONT_S, pg->l[kt]) / 2, 74, &FONT_S, pg->l[kt], RGB(205, 205, 205));
+            cv_text(120 - text_w(bf, big) / 2, 98, bf, big, C_KORANGE);
+        }
+    }
 #else
     for (i = 0; i < 4; i++)
         if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], pg->l[i], 60 + (i & 1) * 120, 84 + (i >> 1) * 100, 34);
 #endif
+    }
 #if WT_W2
     if (pid[wui.page][0] >= VP_MD0 && pid[wui.page][0] <= VP_MD3) {     /* rc18 (card #1407): a GOES TO page is one matrix slot: which one, and how many are left */
         int src = MSRC[pid[wui.page][0] - VP_MD0], sl = src_slot(src, 0), n = 0, fr = mx_free(), k;
         char tb[24];
         for (i = 0; i < 8; i++) n += mx_used(i) && ui_p[P_MX(i, 0)] == src;
-        if (sl >= 0 && mx_used(sl)) { str_cpy(tb, "MOD SLOT ", 12); fmt_int(tb + 9, sl + 1); cv_text(126, 160, &FONT_XS, tb, C_WHITE); }
-        else cv_text(126, 160, &FONT_XS, "NOT ASSIGNED", C_WHITE);
-        if (n > 1) { tb[0] = '+'; fmt_int(tb + 1, n - 1); k = (int)str_len(tb); str_cpy(tb + k, " MORE", 8); cv_text(126, 176, &FONT_XS, tb, C_WHITE); }
-        if (fr) { fmt_int(tb, fr); k = (int)str_len(tb); str_cpy(tb + k, " OF 8 FREE", 12); cv_text(126, 192, &FONT_XS, tb, C_TERM_FG); }
-        else cv_text(126, 192, &FONT_XS, "MATRIX FULL 8/8", C_WARN);
-        cv_text(126, 208, &FONT_XS, "GLO: MOD MATRIX", C_TERM_FG);
+        if (sl >= 0 && mx_used(sl)) { str_cpy(tb, "MOD SLOT ", 12); fmt_int(tb + 9, sl + 1); cv_text(6, 64, &FONT_XS, tb, C_WHITE); }
+        else cv_text(6, 64, &FONT_XS, "NOT ASSIGNED", C_WHITE);
+        if (n > 1) { tb[0] = '+'; fmt_int(tb + 1, n - 1); k = (int)str_len(tb); str_cpy(tb + k, " MORE", 8); cv_text(6, 82, &FONT_XS, tb, C_WHITE); }
+        if (fr) { fmt_int(tb, fr); k = (int)str_len(tb); str_cpy(tb + k, " OF 8 FREE", 12); cv_text(6, 100, &FONT_XS, tb, C_TERM_FG); }
+        else cv_text(6, 100, &FONT_XS, "MATRIX FULL 8/8", C_WARN);
+        cv_text(6, 118, &FONT_XS, "GLO: MOD MATRIX", C_TERM_FG);
     }
 #endif
     if (pg->title[0] == 'S' && pg->title[1] == 'Y' && pg->title[2] == 'N' && pg->title[3] == 'C' && !pg->title[4]) {      /* the SYNC page: what the clock is doing */
         char tb[24];
-        if (!ui_p[P_CLK_SRC]) cv_text(6, 150, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
-        else if (!synth.clk.seen) { cv_text(6, 150, &FONT_S, "WAITING FOR CLOCK ...", WT_W2 ? C_WHITE : RGB(255, 190, 70)); wui.anim = 1; }
+        if (!ui_p[P_CLK_SRC]) cv_text(6, 62, &FONT_S, "OWN TEMPO (PLAY SETUP)", C_GRAY);
+        else if (!synth.clk.seen) { cv_text(6, 62, &FONT_S, "WAITING FOR CLOCK ...", WT_W2 ? C_WHITE : RGB(255, 190, 70)); wui.anim = 1; }
         else { int bt = (int)(synth.clk.bpm * 10.0f + 0.5f); fmt_int(tb, bt / 10); { int n = (int)str_len(tb); tb[n++] = '.'; tb[n++] = (char)('0' + bt % 10); tb[n] = 0; }
-               cv_text(6, 150, &FONT_S, "LOCKED", C_HI); cv_text(76, 150, &FONT_M, tb, C_HI); cv_text(76 + text_w(&FONT_M, tb) + 6, 156, &FONT_S, "BPM", C_GRAY); wui.anim = 1; }
-        cv_text(6, 190, &FONT_XS, "MIDI IN: THE TRS JACK.  USB: THE USB-C PORT.", C_GRAY);
-        cv_text(6, 204, &FONT_XS, "START / STOP ON: START, CONTINUE AND STOP", C_GRAY);
-        cv_text(6, 218, &FONT_XS, "FROM THE CLOCK CONTROL THE SEQUENCERS.", C_GRAY);
+               cv_text(6, 62, &FONT_S, "LOCKED", C_HI); cv_text(76, 62, &FONT_M, tb, C_HI); cv_text(76 + text_w(&FONT_M, tb) + 6, 68, &FONT_S, "BPM", C_GRAY); wui.anim = 1; }
+        cv_text(6, 98, &FONT_XS, "MIDI IN: THE TRS JACK.  USB: THE USB-C PORT.", C_GRAY);
+        cv_text(6, 112, &FONT_XS, "START / STOP ON: START, CONTINUE AND STOP", C_GRAY);
+        cv_text(6, 126, &FONT_XS, "FROM THE CLOCK CONTROL THE SEQUENCERS.", C_GRAY);
     }
 #if WT_W2
     if (pg->btn == B_SAVE && wui.what == W_PAT) {                                     /* rc18 (card #1409): the pattern's name, the pattern slots with their names, what SAVE will do */

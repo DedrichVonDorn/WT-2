@@ -57,9 +57,13 @@ static int add(int id, const uint8_t *blob, int len)
 static int del(int id)
 {
     wt_utab_t u;
+    uint32_t at[64];
+    int n, i;
     wt_utab_scan(area, asize, &u);
     if (!u.blob[id]) return -1;
-    return nor(u.at[id] + 2, WTU_ST_GONE);
+    n = wt_utab_entries(area, asize, id, at, 64);                     /* every valid entry of the id, not only the latest */
+    for (i = n - 1; i >= 0; i--) if (!nor(at[i] + 2, WTU_ST_GONE)) return 0;
+    return 1;
 }
 static int holds(const wt_utab_t *u, int id, int t)     /* id holds factory table t, byte for byte, inside the area */
 {
@@ -97,6 +101,13 @@ int main(int argc, char **argv)
     ok(add(3, fac[20], flen[20]) == 1 && wt_utab_scan(area, asize, &u) == 5 && holds(&u, 3, 20), "replacing a table does not give the new one", u.count);
     ok(del(6) == 1 && wt_utab_scan(area, asize, &u) == 4 && !u.blob[6] && holds(&u, 0, 0) && holds(&u, 9, 3) && holds(&u, 12, 4), "deleting one table touched another", u.count);
     ok(add(40, fac[0], flen[0]) == -1 && add(5, fac[0], flen[0] - 1) == -1, "an id out of range or a cut table was accepted", 0);
+    /* a replace cut off before the old entry was marked deleted leaves both valid; a delete must then remove the table, not show the old one (QA of rc23b) */
+    fresh(16384); add(4, fac[1], flen[1]);
+    budget = WTU_ENT + 1 + flen[2] + 1;                                 /* header, body started, body, valid: cut before the old entry is marked deleted */
+    ok(add(4, fac[2], flen[2]) == 0, "the replace was not cut off where the old entry is still valid", 0);
+    budget = -1; wt_utab_scan(area, asize, &u);
+    ok(holds(&u, 4, 2), "after that cut the newer table is not the table", 0);
+    ok(del(4) == 1 && wt_utab_scan(area, asize, &u) == 0 && !u.blob[4], "a delete after a replace cut off before the old entry was marked deleted brings the old table back", 0);
     /* the power goes after every single byte of an add */
     {
         int cuts = 0, whole = 0;

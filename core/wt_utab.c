@@ -23,7 +23,11 @@
  *     [4..5]  the table's length in bytes (a packed table, core/wt_pack.c)
  *     [6..7]  the sum of the table's bytes, 16 bits
  *     [8..]   the table, then 0xFF up to a multiple of 4
- * The same id twice: the later entry is the table (to replace one, write the new entry, then mark the old one deleted).
+ * The same id twice: the later entry is the table (to replace one, write the new entry, then mark the old one deleted). A power cut
+ * between those two steps leaves both valid, so a DELETE must mark every valid entry of the id (wt_utab_entries lists them), not
+ * only the latest: otherwise the older table reappears (QA of rc23b). There is no way to reclaim the space of deleted or replaced
+ * entries short of erasing the whole area and writing the tables again; the area is bigger than the keyboard's RAM, so a writer
+ * that must do that has to take the tables back from the host (card #1461, open).
  * A valid entry whose table does not pass wt_pack_check or the sum is passed over like a deleted one. */
 #include "wt_int.h"
 
@@ -65,6 +69,25 @@ int wt_utab_scan(const uint8_t *area, uint32_t size, wt_utab_t *u)
     u->end = at;
     for (i = 0; i < WTU_IDS; i++) u->count += u->blob[i] != 0;
     return u->count;
+}
+
+/* Every valid entry of table id, oldest first (offsets into the area; up to max); returns how many. A delete marks all of them. */
+int wt_utab_entries(const uint8_t *area, uint32_t size, int id, uint32_t *at, int max)
+{
+    uint32_t p = WTU_HDR;
+    int n = 0;
+    if (!area || size < WTU_HDR || area[0] != 'W' || area[1] != 'T' || area[2] != 'U' || area[3] != '1') return 0;
+    while (p + WTU_ENT <= size) {
+        const uint8_t *e = area + p;
+        uint32_t len, span;
+        if (e[0] == 0xFF) break;
+        if (e[0] != WTU_MARK || e[2] == WTU_ST_HEADER) { p += WTU_ENT; continue; }
+        len = u16at(e + 4); span = WTU_ENT + ((len + 3u) & ~3u);
+        if (span > size - p) break;
+        if (e[2] == WTU_ST_VALID && e[1] == id && len >= WTP_HDR && wt_pack_check(e + WTU_ENT, (int)len) == (int)len && wt_utab_sum(e + WTU_ENT, (int)len) == u16at(e + 6) && n < max) at[n++] = p;
+        p += span;
+    }
+    return n;
 }
 
 /* the longest table that can still be appended (0: none; the area has to be erased and written again) */

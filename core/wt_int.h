@@ -59,5 +59,6 @@ typedef struct {
 int wt_utab_scan(const uint8_t *area, uint32_t size, wt_utab_t *u);
 uint32_t wt_utab_room(const wt_utab_t *u, uint32_t size);
 uint32_t wt_utab_sum(const uint8_t *blob, int len);
+int wt_utab_entries(const uint8_t *area, uint32_t size, int id, uint32_t *at, int max);
 int wt_utab_header(uint8_t hdr[WTU_ENT], int id, const uint8_t *blob, int len);
 #endif

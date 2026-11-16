@@ -4174,7 +4174,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc20b"
+#define WT2_VERSION "rc22"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

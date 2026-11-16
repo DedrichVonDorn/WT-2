@@ -23,8 +23,16 @@ void wt_analyse(const int16_t *x, int32_t *a, int32_t *b, int kmax)
     }
 }
 
-/* One cycle of M samples from harmonics 1..H; the top taper_pct percent of them roll off on a cos^2 slope. */
+/* One cycle of M samples from harmonics 1..H; the top taper_pct percent of them roll off on a cos^2 slope.
+ * WT-2 from rc22 (card #1463), fit = 1, as the level builder below asks: a cycle whose peak passes full scale is made
+ * again, turned down to fit (g, Q15), where it used to be clipped. Leaving harmonics out can raise the peak, so this
+ * happens in the levels for higher notes (FOLD-SINE, BASIC SHP); a cycle that fits is made once and comes out as before.
+ * wt_synth_cycle itself (the in-between frames, core/wt_tables.c) still clips, in every product. */
+#if WT_NODRUMS
+static void cycle(int16_t *out, const int32_t *a, const int32_t *b, int H, int M, int taper_pct, int fit)
+#else
 void wt_synth_cycle(int16_t *out, const int32_t *a, const int32_t *b, int H, int M, int taper_pct)
+#endif
 {
     int k, n, k0 = H - H * taper_pct / 100;
     int32_t w[WT_N / 2 + 1];
@@ -35,6 +43,10 @@ void wt_synth_cycle(int16_t *out, const int32_t *a, const int32_t *b, int H, int
             w[k] = (c * c) >> 15;
         }
     }
+#if WT_NODRUMS
+    int32_t g = 0, pk = 0, over = 0;
+again:
+#endif
     for (n = 0; n < M; n++) {
         int64_t acc = 0;
         for (k = 1; k <= H; k++) {
@@ -42,9 +54,26 @@ void wt_synth_cycle(int16_t *out, const int32_t *a, const int32_t *b, int H, int
             acc += (((int64_t)a[k] * wt_sin1024[(idx + 256) & 1023] + (int64_t)b[k] * wt_sin1024[idx]) >> 15) * w[k];
         }
         acc >>= 15;
+#if WT_NODRUMS
+        if (g) acc = (acc * g) >> 15;
+        else {
+            if (acc > 32767 || acc < -32768) over = 1;
+            if (acc > pk) pk = (int32_t)acc; else if (-acc > pk) pk = (int32_t)-acc;
+        }
+#endif
         out[n] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
     }
+#if WT_NODRUMS
+    if (fit && over && !g) { g = (32767 << 15) / pk; goto again; }
+#endif
 }
+
+#if WT_NODRUMS
+void wt_synth_cycle(int16_t *out, const int32_t *a, const int32_t *b, int H, int M, int taper_pct)
+{
+    cycle(out, a, b, H, M, taper_pct, 0);
+}
+#endif
 
 /* Fills the level layout (harmonics, size) of t for nint frames; returns the samples all levels need. */
 int wt_levels_layout(wt_table_t *t, int nint)
@@ -81,7 +110,11 @@ int wt_table_build_levels(wt_table_t *t, const char *name, const int16_t *frames
         if (wt_idle) wt_idle();
         wt_analyse(frames + (size_t)f * WT_N, a, b, t->H[0]);
         for (L = 0; L < t->nlev; L++)
+#if WT_NODRUMS
+            cycle(t->lev[L] + ((size_t)f << t->lg[L]), a, b, t->H[L], 1 << t->lg[L], wt_cfg.taper, 1);
+#else
             wt_synth_cycle(t->lev[L] + ((size_t)f << t->lg[L]), a, b, t->H[L], 1 << t->lg[L], wt_cfg.taper);
+#endif
     }
     return 0;
 }

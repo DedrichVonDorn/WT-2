@@ -50,7 +50,18 @@ void wt_global_init(void)
  * magnitudes M_k and the phases. To keep the blend from depending on where in the cycle each frame happens to start,
  * phases are first expressed relative to the fundamental's: psi_k = phi_k - k phi_1 (when the fundamental is strong
  * enough to define it). Serum's "spectral morphing (frequency + phase blend)" is the same idea.
- * The in-between frames are made here, in the time domain, so the builder (wt_build.c) sees plain internal frames. */
+ * The in-between frames are made here, in the time domain, so the builder (wt_build.c) sees plain internal frames.
+ *
+ * WT-2 (WT_NODRUMS) from rc22, card #1463. The oscillator crossfades between neighbouring internal frames, so an
+ * in-between frame whose harmonics are turned against both of its neighbours leaves a hole in the level as WT POS moves
+ * (FOLD-SINE lost 17 dB around 40 %). Two cases made such frames, both where the fundamental passes through zero:
+ *   - one of the two frames has no fundamental to anchor to and the other has: the anchor then turned from the one
+ *     frame's fundamental to an arbitrary zero. Now the phases are anchored only when both frames have a fundamental.
+ *   - the fundamental has changed sign between the frames: the anchor turned through half a cycle, a quarter of it by
+ *     the in-between frame. Now, when the anchor would turn by more than a quarter cycle, it is tried both ways (the
+ *     cycle has shifted / the fundamental has flipped) and the one that turns the other harmonics less is taken.
+ * Where the fundamental has flipped, or a frame has none, it is blended as a plain value (through zero), not turned.
+ * WT-1 and the SMK-37 build keep the code as it was, sample for sample. */
 typedef struct { int32_t a[WT_N / 2 + 1], b[WT_N / 2 + 1]; } coef_t;
 
 static double wrap_pi(double x) { while (x > M_PI) x -= 2 * M_PI; while (x < -M_PI) x += 2 * M_PI; return x; }
@@ -67,6 +78,38 @@ static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef
     }
     if (mx[1] > 0.05 * big_x) f1x = px[1];                 /* fundamental strong enough to anchor the phases */
     if (my[1] > 0.05 * big_y) f1y = py[1];
+#if WT_NODRUMS
+    {
+        int plain = 0;                                      /* blend the fundamental as a value, not as a phase */
+        if (!(mx[1] > 0.05 * big_x) || !(my[1] > 0.05 * big_y)) { f1x = f1y = 0; plain = 1; }
+        else if (fabs(wrap_pi(f1y - f1x)) > M_PI / 2) {
+            double alt = wrap_pi(f1y + M_PI), turn = 0, flip = 0;
+            for (k = 2; k <= H; k++) {
+                double w = mx[k] < my[k] ? mx[k] : my[k];
+                turn += w * fabs(wrap_pi((py[k] - k * f1y) - (px[k] - k * f1x)));
+                flip += w * fabs(wrap_pi((py[k] - k * alt) - (px[k] - k * f1x)));
+            }
+            if (flip < turn) { f1y = alt; plain = 1; }
+        }
+        f1 = f1x + t * wrap_pi(f1y - f1x);
+        if (plain) {                                        /* each frame's fundamental as seen from its own anchor */
+            double re = (1 - t) * mx[1] * cos(px[1] - f1x) + t * my[1] * cos(py[1] - f1y);
+            double im = (1 - t) * mx[1] * sin(px[1] - f1x) + t * my[1] * sin(py[1] - f1y);
+            out->a[1] = (int32_t)lround(re * cos(f1) - im * sin(f1));
+            out->b[1] = (int32_t)lround(re * sin(f1) + im * cos(f1));
+        }
+        for (k = plain ? 2 : 1; k <= H; k++) {
+            double m = mx[k] + t * (my[k] - mx[k]), sx = px[k] - k * f1x, sy = py[k] - k * f1y, psi, phi;
+            if (mx[k] < 0.002 * big_x) psi = sy;
+            else if (my[k] < 0.002 * big_y) psi = sx;
+            else psi = sx + t * wrap_pi(sy - sx);
+            phi = psi + k * f1;
+            out->a[k] = (int32_t)lround(m * cos(phi));
+            out->b[k] = (int32_t)lround(m * sin(phi));
+        }
+        return;
+    }
+#endif
     f1 = f1x + t * wrap_pi(f1y - f1x);
     for (k = 1; k <= H; k++) {
         double m = mx[k] + t * (my[k] - mx[k]), sx = px[k] - k * f1x, sy = py[k] - k * f1y, psi, phi;

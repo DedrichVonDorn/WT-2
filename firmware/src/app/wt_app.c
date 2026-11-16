@@ -18,6 +18,9 @@ static wt_synth_t synth;
 #if !WT_NODRUMS
 static wt_drums_t drums __attribute__((section(".pool")));      /* both kits and the drum patterns */
 #endif
+#if WT_NODRUMS && !defined(WT_DATA_WT2)
+#error "WT-2 needs its own wt_data (tools/gen_wt_data built with -DWT_NODRUMS=1): rc22, card #1463"
+#endif
 static wt_table_t wtab[WT_NTABLES];
 /* 31 internal frames x 1152 samples of mip levels each: 71 KB per table, in the pool */
 #define WT_TAB_SAMPLES (WT_FAC_NINT * 1152)

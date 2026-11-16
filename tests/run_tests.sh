@@ -12,6 +12,18 @@ cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -o build/wt_test $SRC -lm
 mkdir -p build/gen
 cc -O2 -std=gnu99 -ffp-contract=off -Icore -o build/gen/gen_wt_data tools/gen_wt_data.c core/wt_tables.c core/wt_build.c -lm
 ./build/gen/gen_wt_data build/gen/wt_data.c build/gen/wt_data.h 2>/dev/null
+# WT-2's own constant data (rc22, card #1463): its in-between frames and level scaling are not WT-1's
+mkdir -p build/gen_wt2
+cc -O2 -std=gnu99 -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/gen_wt2/gen_wt_data tools/gen_wt_data.c core/wt_tables.c core/wt_build.c -lm
+./build/gen_wt2/gen_wt_data build/gen_wt2/wt_data.c build/gen_wt2/wt_data.h 2>/dev/null
+# rc22: the factory tables as built, pinned: WT-1's as rc20b made them; WT-2's with the WT POS holes closed and its levels
+# turned down where they used to clip; and the device's generated data gives the firmware exactly WT-2's host tables
+for V in "" "-DWT_NODRUMS=1"; do
+  cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off $V -Icore -o build/wt_tables_test tests/wt_tables_test.c core/wt_tables.c core/wt_build.c -lm
+  ./build/wt_tables_test
+done
+cc -g -O1 -std=gnu99 -Wall -Wextra -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/wt_tables_test tests/wt_tables_test.c core/wt_build.c build/gen_wt2/wt_data.c -lm
+./build/wt_tables_test
 cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/device_core_test tests/device_core_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_patch.c build/gen/wt_data.c 2>/dev/null
 for P in pad space; do
   printf "patch $P\nnote 52 90 5\nnote 59 90 5\nnote 64 90 5\nlen 1\n" > build/dev_ref.wts
@@ -31,16 +43,16 @@ cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefine
 cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/chord_test tests/chord_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/chord_test
 # rc8: Filter 2 on the actual integer device code path; includes pre-F2 WT-2 golden hashes.
-cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/filter2_test tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/filter2_test tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
 ./build/filter2_test
-cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/filter2_bench tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/filter2_bench tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
 ./build/filter2_bench --bench
 # rc16: the reverb's HI CUT on the device code path; open = rc15 bit for bit (tests/rv_hicut_golden.txt, rendered by the rc15 core)
-cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/rv_hicut_test tests/rv_hicut_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c -lm
+cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/rv_hicut_test tests/rv_hicut_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
 ./build/rv_hicut_test
 # rc19 (card #1415): the core's CPU work must not change a sample: 51 sustained-chord scenes on the device code path against the
 # hashes the rc17 core gave, and the 32-bit arithmetic that replaced 64-bit arithmetic against the rc17 lines (tests/cpu_bench.c).
-cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/cpu_bench tests/cpu_bench.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen/wt_data.c
+cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/cpu_bench tests/cpu_bench.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c
 ./build/cpu_bench --check
 ./build/cpu_bench --math
 # rc6 metronome: dry stereo click, timing, accent, count-in and external clock hold.

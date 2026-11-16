@@ -50,6 +50,7 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 FPU = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # the DSP, the sequencer and the audio engine: separate units at -O2
 O2_UNITS = ["core/wt_synth.c", "core/wt_build.c", "core/wt_fx.c", "core/wt_seq.c", "core/wt_drums.c", "core/wt_patch.c", "build/gen/wt_data.c"]   # relative to the tree
+GEN_DEFS = []                       # for tools/gen_wt_data: WT-2 (VARIANT=wt2) has its own tables from rc22 (card #1463)
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -148,7 +149,7 @@ def generate():
         raise SystemExit("build: gen_font.py failed")
     exe = GEN / "gen_wt_data"           # runs on this machine, with the core's own table code
     cc = os.environ.get("CC", "cc")
-    for cmd in ([cc, "-O2", "-std=gnu99", "-ffp-contract=off", "-I" + str(SRC / "core"), "-o", str(exe), str(tools / "gen_wt_data.c"),
+    for cmd in ([cc, "-O2", "-std=gnu99", "-ffp-contract=off", *GEN_DEFS, "-I" + str(SRC / "core"), "-o", str(exe), str(tools / "gen_wt_data.c"),
                  str(SRC / "core" / "wt_tables.c"), str(SRC / "core" / "wt_build.c"), "-lm"],
                 [str(exe), str(GEN / "wt_data.c"), str(GEN / "wt_data.h")]):
         p = subprocess.run(cmd, capture_output=True, text=True)
@@ -442,6 +443,7 @@ def main():
         OUT = pkg_dir / obj if OUT == pkg_dir else pkg_dir / (obj + "-" + OUT.name)
         LDR = OUT / "loader"
         BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], "-DWT_NODRUMS=1"]
+        GEN_DEFS.append("-DWT_NODRUMS=1")
         global O2_UNITS
         O2_UNITS = [u for u in O2_UNITS if not u.endswith("wt_drums.c")]   # the 909/808 engines are not linked
     name = f"{stem}.fwsc"

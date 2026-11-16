@@ -707,6 +707,34 @@ int main(int argc, char **argv)
     }
 #endif
 
+#if WT_NODRUMS
+    {   /* rc23 (cards #1457 to #1459): tables beyond the first three */
+        int a = P_OSC(0, O_TABLE);
+        wui_load_patch(0); drain(); clear_ui_state(); wui_sync(); host_tabs_settle();
+        wui.page = (int8_t)page_named("A TABLE");
+        ui_p[a] = 10; wq_put(WC_PARAM, (uint8_t)a, 10); drain();
+        wt_tabs_poll(); fm1_ms += 200; wt_tabs_poll(); wt_tabs_poll(); wt_tabs_poll(); wt_tabs_poll(); wt_tabs_poll();
+        shot("rc23", "rc23_table_building", "A TABLE: K1 turned to RESO SAW, a moment after the knob rests", "The table's name at once; the wave panel reads BUILDING and a percentage until the table is in RAM (the oscillator is silent meanwhile).");
+        host_tabs_settle();
+        shot("rc23", "rc23_table_built", "A TABLE: RESO SAW, built", "One of the 29 packed tables: its name and its wave at WT POS.");
+        ui_p[a] = 0; wq_put(WC_PARAM, (uint8_t)a, 0);
+        ui_p[P_OSC(0, O_TABLE2)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_TABLE2), 0);
+        ui_p[P_OSC(1, O_TABLE)] = 1; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE), 1);
+        ui_p[P_OSC(1, O_TABLE2)] = 2; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 2);
+        drain(); host_tabs_settle();
+        ui_p[a] = 5; wq_put(WC_PARAM, (uint8_t)a, 5); drain(); host_tabs_settle();
+        shot("rc23", "rc23_table_no_room", "A TABLE: SQR SYNC while the patch also names BASIC SHP, FOLD-SINE and ODD-EVEN", "The one combination with no room: the three first tables and a fourth. TABLE MEMORY FULL; the panel reads NO ROOM FOR A 4TH TABLE and that oscillator is silent.");
+        wui.toast_t = 0;
+        shot("rc23", "rc23_table_no_room_panel", "The same, after the notice has gone", "The wave panel keeps saying NO ROOM FOR A 4TH TABLE until one of the three first tables is let go.");
+        ui_p[P_OSC(1, O_TABLE)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE), 0);
+        ui_p[P_OSC(1, O_TABLE2)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 0);
+        ui_p[a] = 40; wq_put(WC_PARAM, (uint8_t)a, 40); drain(); host_tabs_settle();
+        shot("rc23", "rc23_table_none", "A patch that names table number 40 (no such table on this keyboard)", "NO SUCH TABLE / PLAYING BASIC SHP; the dial reads NO TABLE and the panel shows BASIC SHP, which is what plays.");
+        wui.toast_t = 0;
+        wui_load_patch(0); drain(); clear_ui_state(); wui_sync(); host_tabs_settle();
+    }
+#endif
+
     fclose(meta);
     printf("%d screens, %d pages in this build (NPAGE)\n", nshot, NPAGE);
     return 0;

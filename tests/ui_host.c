@@ -1978,6 +1978,53 @@ int main(int argc, char **argv)
         }
         sim_buttons = 0; sim_keys = 0; wui.toast_t = 0; frame();
     }
+    /* ---- rc23 (cards #1457 to #1459): the tables beyond the first three ---- */
+    {
+        int a = P_OSC(0, O_TABLE), a2 = P_OSC(0, O_TABLE2), k;
+        char b[16];
+        wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("A TABLE"); frame();
+        CHECK(ui_p[a] == 0, "rc23: the first patch does not start on table 0 (%d)", ui_p[a]);
+        turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1);
+        CHECK(ui_p[a] == 3 && synth.p[a] == 3, "rc23: three detents on TABLE do not reach table 3 (%d, synth %d)", ui_p[a], synth.p[a]);
+        wui_value(b, a, ui_p[a]);
+        CHECK(!strcmp(b, "PWM"), "rc23: table 3 is not shown as PWM (%s)", b);
+        CHECK(tab_ptr(3) == NULL, "rc23: table 3 was built before the knob had rested");
+        host_tabs_settle();
+        CHECK(tab_ptr(3) != NULL && synth.table[3] == tab_ptr(3), "rc23: table 3 is not built and playing after the knob rested");
+        for (k = 0; k < 40; k++) turn(EN_K1, 1);
+        CHECK(ui_p[a] == 31, "rc23: TABLE does not stop at the last table there is (%d)", ui_p[a]);
+        wui_value(b, a, ui_p[a]);
+        CHECK(!strcmp(b, "SCREECH"), "rc23: table 31 is not shown as SCREECH (%s)", b);
+        turn(EN_K1, -1); turn(EN_K1, -1); turn(EN_K1, -1);
+        CHECK(ui_p[a] == 28, "rc23: three detents back from 31 is not 28 (%d)", ui_p[a]);
+        for (k = 0; k < 40; k++) turn(EN_K1, -1);
+        CHECK(ui_p[a] == 0, "rc23: TABLE does not stop at table 0 (%d)", ui_p[a]);
+        for (k = 0; k < 7; k++) turn(EN_K2, 1);
+        CHECK(ui_p[a2] == 7, "rc23: MORPH TO does not step through the same list (%d)", ui_p[a2]);
+        wui_value(b, a2, 1); CHECK(!strcmp(b, "FOLD-SINE"), "rc23: table 1 is not FOLD-SINE any more (%s)", b);
+        /* a patch that names a number with no table: it plays table 0 and the screen says so */
+        ui_p[a] = 40; wq_put(WC_PARAM, (uint8_t)a, 40); drain(); host_tabs_settle(); frame();
+        CHECK(tab_ptr(40) == tab_ptr(0) && tab_ptr(0), "rc23: a number with no table does not play table 0");
+        CHECK(!strcmp(wui.toast, "NO SUCH TABLE"), "rc23: no notice for a number with no table (%s)", wui.toast);
+        wui_value(b, a, 40); CHECK(!strcmp(b, "NO TABLE"), "rc23: a number with no table is not shown as NO TABLE (%s)", b);
+        turn(EN_K1, -1);
+        CHECK(ui_p[a] == 31, "rc23: one detent down from a number with no table is not the last table (%d)", ui_p[a]);
+        /* no room: the three first tables named, and a fourth */
+        wui.toast[0] = 0;
+        ui_p[a] = 0; wq_put(WC_PARAM, (uint8_t)a, 0);
+        ui_p[a2] = 0; wq_put(WC_PARAM, (uint8_t)a2, 0);
+        ui_p[P_OSC(1, O_TABLE)] = 1; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE), 1);
+        ui_p[P_OSC(1, O_TABLE2)] = 2; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 2);
+        drain(); host_tabs_settle(); frame();
+        CHECK(tab_ptr(0) && tab_ptr(1) && tab_ptr(2) && tabs.full < 0, "rc23: the three first tables are not all in RAM when a patch names them (%d)", tabs.full);
+        ui_p[a] = 5; wq_put(WC_PARAM, (uint8_t)a, 5); drain(); host_tabs_settle(); frame();
+        CHECK(tabs.full == 5 && !tab_ptr(5), "rc23: the fourth table found room beside the three first ones (%d)", tabs.full);
+        CHECK(!strcmp(wui.toast, "TABLE MEMORY FULL"), "rc23: no notice when a fourth table has no room (%s)", wui.toast);
+        ui_p[P_OSC(1, O_TABLE2)] = 1; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 1); drain(); host_tabs_settle(); frame();
+        CHECK(tabs.full < 0 && tab_ptr(5), "rc23: the fourth table did not load once a first table was let go (%d)", tabs.full);
+        wui.toast_t = 0; wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

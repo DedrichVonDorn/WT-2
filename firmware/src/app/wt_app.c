@@ -74,19 +74,25 @@ static const uint8_t *tab_port_pack(int id, int *len)      /* 3..31: the packed 
 }
 static uint32_t tab_port_ms(void) { return fm1_ms; }
 #include "wt_tabs.c"
-/* The audio interrupt changes what a table number plays, between two blocks (WC_TABLE, below). This returns when it has:
- * from then on no block reads what the number played before. At power-on the interrupt is not running yet and nothing is
- * reading: after 100 ms without it the change is made here (the queued command says the same thing when it does run). */
+/* The audio interrupt changes what a table number plays, between two blocks (WC_TABLE, below). This returns when it has
+ * taken every command up to that one: from then on no block reads what the number played before. Until wt_boot is done
+ * the interrupt is not running and nothing is reading: the change is made here. Should the interrupt ever not answer
+ * (100 ms, or a long count if the clock itself has stopped), the change is made here as well rather than hang. */
+static uint8_t tab_live;
 static void tab_port_set(int id, const wt_table_t *t)
 {
-    uint32_t t0 = fm1_ms, w;
+    uint32_t t0 = fm1_ms, w, d0, spins = 0;
     int ent = 0, i;
+    if (!tab_live) { wt_synth_set_table(&synth, id, t); return; }
     for (i = 0; i < TAB_UNITS; i++) if (t == &tabs.e[i].t) ent = i + 1;
-    while (wq_w - wq_r >= WCQ - 1u && fm1_ms - t0 < 100u) fm1_wdt_feed();
+    do {
+        while (wq_w - wq_r >= WCQ - 1u && fm1_ms - t0 < 100u && ++spins < 4000000u) fm1_wdt_feed();
+        d0 = wq_dropped;
+        wq_put(WC_TABLE, (uint8_t)id, (int16_t)ent);
+    } while (wq_dropped != d0 && fm1_ms - t0 < 100u && ++spins < 4000000u);
     w = wq_w;
-    wq_put(WC_TABLE, (uint8_t)id, (int16_t)ent);
-    while ((int32_t)(wq_r - (w + 1u)) < 0 && fm1_ms - t0 < 100u) fm1_wdt_feed();
-    if ((int32_t)(wq_r - (w + 1u)) < 0) wt_synth_set_table(&synth, id, t);
+    while ((int32_t)(wq_r - w) < 0 && fm1_ms - t0 < 100u && ++spins < 4000000u) fm1_wdt_feed();
+    if ((int32_t)(wq_r - w) < 0) wt_synth_set_table(&synth, id, t);
 }
 #endif
 
@@ -173,6 +179,7 @@ static int wt_boot(void)
     wt_synth_init(&synth);
     wt_tabs_init();                         /* rc23: the first three tables at power-on, as ever; the others when a patch names them */
     for (i = 0; i < WT_NTABLES; i++) rc |= wt_tabs_load_now(i);
+    tab_live = 1;                           /* from here the audio interrupt switches tables (tab_port_set) */
 #else
     for (i = 0; i < WT_NTABLES; i++)
         rc |= wt_table_build_levels(&wtab[i], NAME[i], frames[i], wt_fac_nint[i], wt_fac_nsrc[i], wt_fac_expand[i], 1, wtab_mem[i], WT_TAB_SAMPLES);

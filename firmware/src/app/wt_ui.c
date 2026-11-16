@@ -3572,7 +3572,8 @@ static void wui_wave(int o, int32_t y0, int32_t h)
         char b[24];
         cv_rect(6, y0, 228, h, C_PANEL);
         if (tabs.full == id) str_cpy(b, "NO ROOM FOR A 4TH TABLE", sizeof b);
-        else { int n = 0; str_cpy(b, "BUILDING ", sizeof b); n = 9; if (pc >= 10) b[n++] = (char)('0' + pc / 10); b[n++] = (char)('0' + pc % 10); b[n++] = ' '; b[n++] = '%'; b[n] = 0; }
+        else if (!pc) str_cpy(b, "BUILDING", sizeof b);    /* not begun: the knob has only just come to rest, or another table is ahead of it */
+        else { int n = 9; str_cpy(b, "BUILDING ", sizeof b); if (pc >= 10) b[n++] = (char)('0' + pc / 10); b[n++] = (char)('0' + pc % 10); b[n++] = ' '; b[n++] = '%'; b[n] = 0; }
         cv_text(6 + (228 - text_w(&FONT_S, b)) / 2, y0 + h / 2 - 8, &FONT_S, b, tabs.full == id ? C_WARN : col);
         wui.anim = 1;
         return;

@@ -102,8 +102,8 @@ static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef
         else {
             double d = wrap_pi(sy - sx);
 #if WT_NODRUMS
-            /* a flipped fundamental: turned the way that, with the anchor's own turn, is the shorter way round; and the
-             * same way on every machine, whatever the last bit of the arithmetic says */
+            /* a flipped fundamental: turned the way that, with the anchor's own turn, is the shorter way round; a rule,
+             * so that the last bit of the arithmetic does not pick the way */
             if (k == 1 && fabs(d) > M_PI - 1e-6) d = wrap_pi(f1y - f1x) > 0 ? -M_PI : M_PI;
 #endif
             psi = sx + t * d;

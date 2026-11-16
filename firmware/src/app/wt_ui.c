@@ -1989,7 +1989,9 @@ static void wui_knob(int k, int32_t d)
 #if WT_W2
     if (id == P_BPM && on_steps_page()) step = 1;      /* rc18 (card #1406): the grid's BPM knob moves 1 BPM a detent */
 #endif
+#if WT_NODRUMS
     int32_t dd = d;                                    /* the detents as turned (rc24, QA: a table steps one a detent, whatever the speed) */
+#endif
     if (d > 1 || d < -1) d *= 2;
     v = ui_p[id] + (int)d * step;
 #if WT_NODRUMS
@@ -3638,6 +3640,7 @@ static void wui_knob_strip(void)
     dial_strip = 1;
 }
 #endif
+#if WT_W2
 /* ---- rc24 (cards #1494, #1493): the FILTER page's response curve, in the room the one-row dials leave (SHRUB's filter page has one). A drawing of
  * the filter's shape from its type, cutoff and resonance (a two-pole state-variable filter, as the synth's; drive, mix and key tracking are not
  * in it), not a measurement. Integer only: frequencies as the synth's own pitch table gives them, magnitudes in Q16, decibels by a log2 fit. ---- */
@@ -3699,6 +3702,7 @@ static void wui_filter_plot(int32_t y0, int32_t h)
         lastx = x; lasty = y;
     }
 }
+#endif
 static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t r)
 {
     char b[16] = {0};

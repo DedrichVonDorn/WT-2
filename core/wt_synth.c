@@ -51,8 +51,8 @@ static void params_init(void)
     static const char *of[O_SIZE] = {"ON", "TABLE", "WTPOS", "WARPMODE", "WARP", "OCT", "SEMI", "FINE", "PHASE", "RAND",
                                      "UNI", "DETUNE", "BLEND", "SPREAD", "LEVEL", "PAN", "FM", "PD", "TABLE2", "MORPH", "FLT"};
     static const int omin[O_SIZE] = {0, 0, 0, 0, -1000, -3, -12, -100, 0, 0, 1, 0, 0, 0, 0, -1000, 0, 0, 0, 0, 0};
-    static const int omax[O_SIZE] = {1, WT_NTABLES - 1, 1000, 3, 1000, 3, 12, 100, 360, 100, WT_MAXUNI, 1000, 1000, 1000,
-                                     1000, 1000, 1000, 1000, WT_NTABLES - 1, 1000, 1};
+    static const int omax[O_SIZE] = {1, WT_TABLE_IDS - 1, 1000, 3, 1000, 3, 12, 100, 360, 100, WT_MAXUNI, 1000, 1000, 1000,
+                                     1000, 1000, 1000, 1000, WT_TABLE_IDS - 1, 1000, 1};
     static const int odef[O_SIZE] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 250, 750, 500, 700, 0, 0, 0, 0, 0, 1};
     static const char *ef[E_SIZE] = {"DLY", "ATK", "HLD", "DEC", "SUS", "REL"};
     if (pdesc_ready) return;
@@ -424,6 +424,21 @@ static void filter2_prep(wt_synth_t *s, wt_voice_t *v)
 }
 #endif
 
+#if WT_NODRUMS
+/* WT-2 from rc23: what an oscillator plays while its table is not loaded: one frame of silence (every level reads the same
+ * 512 zeros, which nothing writes) */
+static const int16_t g_zero[WT_N];
+static wt_table_t g_quiet;
+static void quiet_init(void)
+{
+    int L;
+    if (g_quiet.nlev) return;
+    wt_levels_layout(&g_quiet, 1);
+    g_quiet.nframes = g_quiet.nsrc = g_quiet.expand = 1;
+    for (L = 0; L < g_quiet.nlev; L++) g_quiet.lev[L] = (int16_t *)g_zero;
+}
+#endif
+
 /* ---------------------------------------------------------------- sub oscillator (analytic, anti-aliased) */
 #define SUBAMP 29490
 static wt_table_t g_saw;                          /* one band-limited saw cycle, shared */
@@ -722,6 +737,9 @@ void wt_synth_init(wt_synth_t *s)
 #endif
     params_init();
     memset(s, 0, sizeof *s);
+#if WT_NODRUMS
+    quiet_init();
+#endif
     { int k; for (k = 0; k < 10; k++) s->byp[k] = -1.0f; }
     s->rng = 0x12345679u;
     s->lane_budget = WT_NVOICES * 2 * WT_MAXUNI;
@@ -741,7 +759,7 @@ void wt_synth_init(wt_synth_t *s)
 
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t)
 {
-    if (slot >= 0 && slot < WT_NTABLES) s->table[slot] = t;
+    if (slot >= 0 && slot < WT_TABLE_IDS) s->table[slot] = t;
 }
 
 void wt_synth_set_sample(wt_synth_t *s, int slot, const wt_sample_t *smp)
@@ -1315,6 +1333,10 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
     for (o = 0; o < 2; o++) {
         const wt_table_t *t = s->table[P[P_OSC(o, O_TABLE)]];
         const wt_table_t *t2 = s->table[P[P_OSC(o, O_TABLE2)]];
+#if WT_NODRUMS
+        if (!t) { int id = P[P_OSC(o, O_TABLE)]; s->table_miss[id >> 5] |= 1u << (id & 31); t = &g_quiet; }
+        if (!t2) { int id = P[P_OSC(o, O_TABLE2)]; s->table_miss[id >> 5] |= 1u << (id & 31); t2 = &g_quiet; }
+#endif
         int n = P[P_OSC(o, O_UNI)];
         {   int n0 = P[P_OSC(0, O_UNI)], n1 = P[P_OSC(1, O_ON)] ? P[P_OSC(1, O_UNI)] : 0, tot = n0 + n1;
 #if WT_NODRUMS

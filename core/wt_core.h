@@ -25,6 +25,14 @@
 #endif
 #define WT_MAXFRAMES 64
 #define WT_NTABLES 3
+#if WT_NODRUMS
+/* WT-2 from rc23 (cards #1457, #1459): the table numbers a patch can name. 0..2 are the first three tables (WT_NTABLES, as
+ * ever), 3..31 the packed factory tables, 32..63 user tables. A number with no table loaded plays silence and is noted in
+ * wt_synth_t.table_miss, so the keyboard can load it. */
+#define WT_TABLE_IDS 64
+#else
+#define WT_TABLE_IDS WT_NTABLES
+#endif
 #define WT_NVOICES 8
 #define WT_MAXUNI 5
 #define WT_CTL 16                   /* control block, samples */
@@ -433,7 +441,10 @@ typedef struct {
 struct wt_drums;
 typedef struct {
     int16_t p[P_COUNT];
-    const wt_table_t *table[WT_NTABLES];
+    const wt_table_t *table[WT_TABLE_IDS];
+#if WT_NODRUMS
+    volatile uint32_t table_miss[2];        /* bit n: a voice asked for table n and found none (set by the audio side, cleared by the owner) */
+#endif
     wt_sample_t smp[WT_NSAMPLES];
     wt_voice_t v[WT_NVOICES];
     uint32_t lfo_ph[2], lfo_rnd[2][2];

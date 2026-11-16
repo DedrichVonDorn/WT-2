@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Writes the device's constant data: the lookup tables, the factory wavetables' internal frames and the noise loops, made by
  * the very code the Mac and the browser run (core/wt_tables.c), so all three agree sample for sample.
- *   gen_wt_data OUT.c OUT.h
+ *   gen_wt_data OUT.c OUT.h [TABLES.wtp]
  * Built with -DWT_NODRUMS=1 it writes WT-2's data: from rc22 (card #1463) WT-2's in-between frames differ from WT-1's. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,6 +74,27 @@ int main(int argc, char **argv)
     fprintf(h, "static const int wt_fac_nint[3] = {%d, %d, %d}, wt_fac_nsrc[3] = {%d, %d, %d}, wt_fac_expand[3] = {%d, %d, %d};\n", nints[0], nints[1], nints[2], nsrcs[0], nsrcs[1], nsrcs[2], Es[0], Es[1], Es[2]);
     for (w = 0; w < 3; w++) fprintf(h, "extern const int16_t wt_fac_frames_%d[%d];\nextern const int16_t wt_loop_%d[%d];\n", w, nints[w] * WT_N, w, sm[0].n);
     fprintf(h, "extern const int16_t wt_saw_frame[%d];\n", WT_N);
+#if WT_NODRUMS
+    /* rc23 (card #1456): the packed factory tables (factory/wt2-tables.wtp, made by tools/wavetables/wt_pack_tool), as they are */
+    {
+        static unsigned char pk[1 << 20];
+        FILE *p = argc > 3 ? fopen(argv[3], "rb") : NULL;
+        long n = p ? (long)fread(pk, 1, sizeof pk, p) : 0, i;
+        int count = n > 6 && pk[0] == 'W' && pk[1] == 'T' && pk[2] == 'P' && pk[3] == '1' ? pk[4] : -1;
+        if (argc > 3 && count < 1) { fprintf(stderr, "gen_wt_data: %s is not a packed table file\n", argv[3]); return 1; }
+        if (p) fclose(p);
+        if (count < 0) count = 0;
+        fprintf(h, "#define WT_PACK_COUNT %d             /* packed factory tables: table numbers 3 .. %d */\n", count, count + 2);
+        if (count) {
+            fprintf(h, "extern const uint8_t wt_pack_data[%ld];\nextern const uint32_t wt_pack_off[%d];\n", n, count + 1);
+            fprintf(c, "const uint8_t wt_pack_data[%ld] = {", n);
+            for (i = 0; i < n; i++) fprintf(c, "%s%d,", i % 32 ? "" : "\n", pk[i]);
+            fprintf(c, "\n};\nconst uint32_t wt_pack_off[%d] = {", count + 1);
+            for (i = 0; i < count; i++) fprintf(c, "%uu,", (unsigned)(pk[6 + 4 * i] | (pk[7 + 4 * i] << 8) | (pk[8 + 4 * i] << 16) | ((unsigned)pk[9 + 4 * i] << 24)));
+            fprintf(c, "%ldu};\n", n);
+        }
+    }
+#endif
     fclose(c); fclose(h);
     fprintf(stderr, "wt_data: %d factory frames per table, loops of %d samples\n", nint, sm[0].n);
     return 0;

@@ -119,6 +119,37 @@ int wt_table_build_levels(wt_table_t *t, const char *name, const int16_t *frames
     return 0;
 }
 
+#if WT_NODRUMS
+/* ---- WT-2 from rc23 (card #1457): the same table, a frame at a time ---- */
+int wt_table_begin(wt_table_t *t, const char *name, int nint, int nsrc, int expand, int morph, int16_t *mem, int cap)
+{
+    int L, i, total;
+    int16_t *p = mem;
+    for (i = 0; i < (int)sizeof *t; i++) ((char *)t)[i] = 0;
+    for (i = 0; i < 11 && name[i]; i++) t->name[i] = name[i];
+    t->nframes = nint; t->nsrc = nsrc; t->expand = expand; t->morph = morph;
+    total = wt_levels_layout(t, nint);
+    if (total > cap) return -1;
+    t->mem = mem;
+    for (L = 0; L < t->nlev; L++) { t->lev[L] = p; p += nint << t->lg[L]; }
+    return 0;
+}
+
+void wt_table_frame_harm(wt_table_t *t, int f, const int32_t *a, const int32_t *b)
+{
+    int L;
+    for (L = 0; L < t->nlev; L++)
+        cycle(t->lev[L] + ((size_t)f << t->lg[L]), a, b, t->H[L], 1 << t->lg[L], wt_cfg.taper, 1);
+}
+
+void wt_table_frame_wave(wt_table_t *t, int f, const int16_t *frame)
+{
+    int32_t a[WT_N / 2 + 1], b[WT_N / 2 + 1];
+    wt_analyse(frame, a, b, t->H[0]);
+    wt_table_frame_harm(t, f, a, b);
+}
+#endif
+
 int wt_table_bytes(const wt_table_t *t)
 {
     int L, n = 0;

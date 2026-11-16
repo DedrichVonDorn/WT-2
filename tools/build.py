@@ -151,7 +151,7 @@ def generate():
     cc = os.environ.get("CC", "cc")
     for cmd in ([cc, "-O2", "-std=gnu99", "-ffp-contract=off", *GEN_DEFS, "-I" + str(SRC / "core"), "-o", str(exe), str(tools / "gen_wt_data.c"),
                  str(SRC / "core" / "wt_tables.c"), str(SRC / "core" / "wt_build.c"), "-lm"],
-                [str(exe), str(GEN / "wt_data.c"), str(GEN / "wt_data.h")]):
+                [str(exe), str(GEN / "wt_data.c"), str(GEN / "wt_data.h"), *([str(SRC / "factory" / "wt2-tables.wtp")] if GEN_DEFS else [])]):
         p = subprocess.run(cmd, capture_output=True, text=True)
         sys.stdout.write(p.stdout)
         if p.returncode:
@@ -446,6 +446,7 @@ def main():
         GEN_DEFS.append("-DWT_NODRUMS=1")
         global O2_UNITS
         O2_UNITS = [u for u in O2_UNITS if not u.endswith("wt_drums.c")]   # the 909/808 engines are not linked
+        O2_UNITS.insert(-1, "core/wt_pack.c")                             # rc23: WT-2's packed wavetables
     name = f"{stem}.fwsc"
     if a.release:
         # identity FM-1_9 + major, minor, patch as two digits each (0.10 -> FM-1_9001000). FM-1 is the

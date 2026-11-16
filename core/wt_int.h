@@ -22,3 +22,21 @@ uint32_t wt_pitch_inc(int32_t semi256);        /* phase increment (cycles/sample
 
 void wt_analyse(const int16_t *x, int32_t *a, int32_t *b, int kmax);
 void wt_synth_cycle(int16_t *out, const int32_t *a, const int32_t *b, int H, int M, int taper_pct);
+
+#if WT_NODRUMS
+/* WT-2 from rc23 (card #1456): packed wavetables (wt_pack.c) and the builder taken a frame at a time (wt_build.c) */
+#define WTP_MAGIC 0xA7
+#define WTP_HDR 16
+#define WTP_MAXFRAMES 16
+#define WTP_MAXH 127
+int wt_pack_check(const uint8_t *blob, int maxlen);      /* the blob's length if it can be unpacked, else 0 */
+int wt_pack_frames(const uint8_t *blob);
+void wt_pack_name(const uint8_t *blob, char name[12]);
+void wt_pack_frame(const uint8_t *blob, int f, int32_t *a, int32_t *b, int kmax);
+/* A table built a frame at a time, so the keyboard can do it between other work: begin, then every frame once, in any order.
+ * A frame's levels are whole or not yet written: the table may be given to the synth only after the last frame. */
+int wt_table_begin(wt_table_t *t, const char *name, int nint, int nsrc, int expand, int morph, int16_t *mem, int cap);
+void wt_table_frame_harm(wt_table_t *t, int f, const int32_t *a, const int32_t *b);     /* harmonics 1..t->H[0] */
+void wt_table_frame_wave(wt_table_t *t, int f, const int16_t *frame);                   /* WT_N samples */
+int wt_table_build_packed(wt_table_t *t, const uint8_t *blob, int16_t *mem, int cap);   /* all frames at once (hosts, tests) */
+#endif

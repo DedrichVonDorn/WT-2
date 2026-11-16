@@ -15,7 +15,7 @@ cc -O2 -std=gnu99 -ffp-contract=off -Icore -o build/gen/gen_wt_data tools/gen_wt
 # WT-2's own constant data (rc22, card #1463): its in-between frames and level scaling are not WT-1's
 mkdir -p build/gen_wt2
 cc -O2 -std=gnu99 -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/gen_wt2/gen_wt_data tools/gen_wt_data.c core/wt_tables.c core/wt_build.c -lm
-./build/gen_wt2/gen_wt_data build/gen_wt2/wt_data.c build/gen_wt2/wt_data.h 2>/dev/null
+./build/gen_wt2/gen_wt_data build/gen_wt2/wt_data.c build/gen_wt2/wt_data.h factory/wt2-tables.wtp 2>/dev/null
 # rc22: the factory tables as built, pinned: WT-1's as rc20b made them; WT-2's with the WT POS holes closed and its levels
 # turned down where they used to clip; and the device's generated data gives the firmware exactly WT-2's host tables
 for V in "" "-DWT_NODRUMS=1"; do
@@ -24,6 +24,11 @@ for V in "" "-DWT_NODRUMS=1"; do
 done
 cc -g -O1 -std=gnu99 -Wall -Wextra -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/wt_tables_test tests/wt_tables_test.c core/wt_build.c build/gen_wt2/wt_data.c -lm
 ./build/wt_tables_test
+# rc23: WT-2's packed wavetables: the file, the firmware's copy of it, damaged tables, and table numbers with nothing loaded
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_pack_test tests/wt_pack_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c -lm 2>/dev/null
+./build/wt_pack_test
+cc -g -O1 -std=gnu99 -Wall -Wextra -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/wt_pack_test tests/wt_pack_test.c core/wt_patch.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c build/gen_wt2/wt_data.c -lm 2>/dev/null
+./build/wt_pack_test
 cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_DEVICE=1 -Icore -Ibuild/gen -o build/device_core_test tests/device_core_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_patch.c build/gen/wt_data.c 2>/dev/null
 for P in pad space; do
   printf "patch $P\nnote 52 90 5\nnote 59 90 5\nnote 64 90 5\nlen 1\n" > build/dev_ref.wts

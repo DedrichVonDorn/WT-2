@@ -54,17 +54,35 @@ void wt_global_init(void)
  *
  * WT-2 (WT_NODRUMS) from rc22, card #1463. The oscillator crossfades between neighbouring internal frames, so an
  * in-between frame whose harmonics are turned against both of its neighbours leaves a hole in the level as WT POS moves
- * (FOLD-SINE lost 17 dB around 40 %). Two cases made such frames, both where the fundamental passes through zero:
+ * (FOLD-SINE: up to 18.7 dB down between two internal frames, near WT POS 42 %). Two cases made such frames, both where
+ * the fundamental passes through zero:
  *   - one of the two frames has no fundamental to anchor to and the other has: the anchor then turned from the one
  *     frame's fundamental to an arbitrary zero. Now the phases are anchored only when both frames have a fundamental.
  *   - the fundamental has changed sign between the frames: the anchor turned through half a cycle, a quarter of it by
  *     the in-between frame. Now, when the anchor would turn by more than a quarter cycle, it is tried both ways (the
- *     cycle has shifted / the fundamental has flipped) and the one that turns the other harmonics less is taken.
- * Where the fundamental has flipped, or a frame has none, it is blended as a plain value (through zero), not turned.
+ *     cycle has shifted / the fundamental has flipped), and the way that leaves less of the frame opposed() to its
+ *     neighbours is taken; the old way when there is nothing to choose.
+ * A fundamental that has flipped is turned through the half cycle like any other harmonic (the in-between frame has it
+ * a quarter cycle from both neighbours, so it never cancels: the top level plays the fundamental alone), by a rule and
+ * not by the last bit of the arithmetic, so every machine makes the same frame.
  * WT-1 and the SMK-37 build keep the code as it was, sample for sample. */
 typedef struct { int32_t a[WT_N / 2 + 1], b[WT_N / 2 + 1]; } coef_t;
 
 static double wrap_pi(double x) { while (x > M_PI) x -= 2 * M_PI; while (x < -M_PI) x += 2 * M_PI; return x; }
+
+#if WT_NODRUMS
+/* Half way between two frames, is a harmonic opposite to where the two frames have it? Its phase against the anchor turns
+ * by d and the anchor carries it by `carry`; the in-between frame has it half of the sum on from the first frame. When the
+ * sum is an odd number of whole turns longer than the short way round, that is half a turn off: the oscillator's crossfade
+ * to either neighbour then cancels it. On the half-turn boundary (d = +-pi) the last bit of the arithmetic picks the way,
+ * so both ways are tried. */
+static int opposed1(double p) { return (int)(lround((p - wrap_pi(p)) / (2 * M_PI)) & 1); }
+static int opposed(double d, double carry)
+{
+    if (fabs(d) > M_PI - 1e-6) return opposed1(M_PI + carry) || opposed1(-M_PI + carry);
+    return opposed1(d + carry);
+}
+#endif
 
 static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef_t *out)
 {
@@ -79,35 +97,16 @@ static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef
     if (mx[1] > 0.05 * big_x) f1x = px[1];                 /* fundamental strong enough to anchor the phases */
     if (my[1] > 0.05 * big_y) f1y = py[1];
 #if WT_NODRUMS
-    {
-        int plain = 0;                                      /* blend the fundamental as a value, not as a phase */
-        if (!(mx[1] > 0.05 * big_x) || !(my[1] > 0.05 * big_y)) { f1x = f1y = 0; plain = 1; }
-        else if (fabs(wrap_pi(f1y - f1x)) > M_PI / 2) {
-            double alt = wrap_pi(f1y + M_PI), turn = 0, flip = 0;
-            for (k = 2; k <= H; k++) {
-                double w = mx[k] < my[k] ? mx[k] : my[k];
-                turn += w * fabs(wrap_pi((py[k] - k * f1y) - (px[k] - k * f1x)));
-                flip += w * fabs(wrap_pi((py[k] - k * alt) - (px[k] - k * f1x)));
-            }
-            if (flip < turn) { f1y = alt; plain = 1; }
+    if (!(mx[1] > 0.05 * big_x) || !(my[1] > 0.05 * big_y)) f1x = f1y = 0;      /* anchored only when both frames can be */
+    else if (fabs(wrap_pi(f1y - f1x)) > M_PI / 2) {         /* has the cycle shifted, or the fundamental changed sign? */
+        double alt = wrap_pi(f1y + M_PI), turn = 0, flip = 0;
+        for (k = 2; k <= H; k++) {
+            double w = mx[k] < my[k] ? mx[k] : my[k];
+            if (mx[k] < 0.002 * big_x || my[k] < 0.002 * big_y) continue;
+            turn += w * opposed(wrap_pi((py[k] - k * f1y) - (px[k] - k * f1x)), k * wrap_pi(f1y - f1x));
+            flip += w * opposed(wrap_pi((py[k] - k * alt) - (px[k] - k * f1x)), k * wrap_pi(alt - f1x));
         }
-        f1 = f1x + t * wrap_pi(f1y - f1x);
-        if (plain) {                                        /* each frame's fundamental as seen from its own anchor */
-            double re = (1 - t) * mx[1] * cos(px[1] - f1x) + t * my[1] * cos(py[1] - f1y);
-            double im = (1 - t) * mx[1] * sin(px[1] - f1x) + t * my[1] * sin(py[1] - f1y);
-            out->a[1] = (int32_t)lround(re * cos(f1) - im * sin(f1));
-            out->b[1] = (int32_t)lround(re * sin(f1) + im * cos(f1));
-        }
-        for (k = plain ? 2 : 1; k <= H; k++) {
-            double m = mx[k] + t * (my[k] - mx[k]), sx = px[k] - k * f1x, sy = py[k] - k * f1y, psi, phi;
-            if (mx[k] < 0.002 * big_x) psi = sy;
-            else if (my[k] < 0.002 * big_y) psi = sx;
-            else psi = sx + t * wrap_pi(sy - sx);
-            phi = psi + k * f1;
-            out->a[k] = (int32_t)lround(m * cos(phi));
-            out->b[k] = (int32_t)lround(m * sin(phi));
-        }
-        return;
+        if (flip < turn) f1y = alt;
     }
 #endif
     f1 = f1x + t * wrap_pi(f1y - f1x);
@@ -115,7 +114,15 @@ static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef
         double m = mx[k] + t * (my[k] - mx[k]), sx = px[k] - k * f1x, sy = py[k] - k * f1y, psi, phi;
         if (mx[k] < 0.002 * big_x) psi = sy;                /* a vanishing harmonic has no meaningful phase */
         else if (my[k] < 0.002 * big_y) psi = sx;
-        else psi = sx + t * wrap_pi(sy - sx);
+        else {
+            double d = wrap_pi(sy - sx);
+#if WT_NODRUMS
+            /* a flipped fundamental: turned the way that, with the anchor's own turn, is the shorter way round; and the
+             * same way on every machine, whatever the last bit of the arithmetic says */
+            if (k == 1 && fabs(d) > M_PI - 1e-6) d = wrap_pi(f1y - f1x) > 0 ? -M_PI : M_PI;
+#endif
+            psi = sx + t * d;
+        }
         phi = psi + k * f1;
         out->a[k] = (int32_t)lround(m * cos(phi));
         out->b[k] = (int32_t)lround(m * sin(phi));

@@ -8,9 +8,13 @@
  * Checks:
  *   - the frames the fix is not about are the same in both products (REST, one constant for WT-1 and WT-2): WT-2 differs
  *     from WT-1 in FOLD-SINE's internal frames 11, 13 and 23 and ODD-EVEN's 29, and nowhere else
- *   - WT-2: no hole between neighbouring internal frames. Half way between two of them the level is within 1 dB of the
- *     mean of the two (up to rc21 FOLD-SINE was as much as 18.4 dB down there, around WT POS 40 %)
+ *   - WT-2: no hole between neighbouring internal frames, at any level. Sixteen points along each crossfade, against the
+ *     straight line between the two frames' levels: within 1 dB at levels 0 to 4, within 3.5 dB at the two top levels
+ *     (a fundamental that changes sign costs 3 dB there at best). Up to rc21 FOLD-SINE was up to 18.7 dB down
+ *     between two internal frames near WT POS 42 %
  *   - WT-2: a level whose peak would pass full scale is turned down, not clipped (WT-1 clips, as it always has)
+ *   - WT-2: the in-between frame's rules, on two-frame tables made for the purpose (CASES below): a flipped fundamental,
+ *     a shifted cycle, a turn under a quarter cycle, the weights of the vote, the anchor's threshold
  *   wt_tables_test [--print]      --print: the hashes, to paste below after an intended change */
 #include <math.h>
 #include <stdio.h>
@@ -33,9 +37,9 @@ static const int CHANGED[3][4] = {{-1, -1, -1, -1}, {11, 13, 23, -1}, {29, -1, -
 static const uint64_t REST[3] = {0xb0552fb246f58c3eull, 0x568a27775692a959ull, 0x2d364afd6e39927dull};
 /* ... of all internal frames, and of all levels: WT-1 (rc20b), then WT-2 (rc22) */
 static const uint64_t FRAMES[2][3] = {{0xb0552fb246f58c3eull, 0x6503cc2c981fcf8full, 0xe5e5bb8c963639d7ull},
-                                      {0xb0552fb246f58c3eull, 0x12760f3684dcde14ull, 0xe6a2a229e04cc57aull}};
+                                      {0xb0552fb246f58c3eull, 0x35b25eabc33cb25aull, 0xe6a2a229e04cc57aull}};
 static const uint64_t LEVELS[2][3] = {{0x708791f8cdb09164ull, 0x71368141251bea96ull, 0x0a7b7354cd099888ull},
-                                      {0x16dbfa9f32fec50aull, 0x167ea1b455a2cc88ull, 0xc45fb5c632443f45ull}};
+                                      {0x16dbfa9f32fec50aull, 0xbca3d1ba17b7d1dfull, 0xc45fb5c632443f45ull}};
 
 static int checks, failed;
 static void ok(int cond, const char *what, int t, double v)
@@ -54,15 +58,86 @@ static uint64_t fnv(uint64_t h, const int16_t *p, size_t n)       /* the samples
     return h;
 }
 
-static double rms(const int16_t *a, const int16_t *b)             /* of a, or of the mean of a and b */
+static double rmsmix(const int16_t *a, const int16_t *b, double u, int n)      /* of a, or of a crossfaded u of the way to b */
 {
     double s = 0;
-    int n;
-    for (n = 0; n < WT_N; n++) { double v = b ? 0.5 * (a[n] + b[n]) : a[n]; s += v * v; }
-    return sqrt(s / WT_N);
+    int i;
+    for (i = 0; i < n; i++) { double v = b ? (1 - u) * a[i] + u * b[i] : a[i]; s += v * v; }
+    return sqrt(s / n) + 1e-9;
+}
+
+static double low(const double *v, int from, int to)
+{
+    double m = 0;
+    for (; from < to; from++) if (v[from] < m) m = v[from];
+    return m;
 }
 
 static int16_t fr[WT_MAXFRAMES * WT_N], mem[WT_MAXFRAMES * 1152];
+
+#if WT_NODRUMS && !defined(WT_DEVICE)
+/* The in-between frame's rules (core/wt_tables.c, spectral_mix), each on a table of two frames A and B with one frame made
+ * half way between them. A frame is up to four harmonics: number, amplitude, phase in degrees (sin(k x + phase)).
+ * want[]: how far each of those harmonics' phases has moved on in the in-between frame from where A has it, in degrees. The values
+ * were worked out by hand from the rules and are what rc22 gives; the phases are odd numbers on purpose, so nothing sits
+ * on a half-cycle boundary where the last bit of the arithmetic would decide. */
+typedef struct { const char *what; int k[4]; double aa[4], ap[4], ba[4], bp[4], want[4]; } mcase;
+static const mcase CASES[] = {
+    /* the fundamental has changed sign, nothing else moved: the others stay put, the fundamental is a quarter turn on */
+    {"a flipped fundamental", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {180, 40, 109}, {-90, 0, 0}},
+    /* the same, and the whole cycle 30 degrees later as well: the fundamental goes the short way (150 degrees, so 75) */
+    {"a flipped fundamental in a shifted cycle", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {150, 40 - 60, 109 - 90}, {75, -30, -45}},
+    /* B is A 0.4 of a cycle later (its third harmonic 17 degrees off that, to keep clear of a boundary). Carried round
+     * with the cycle, harmonics 2 and 3 would sit opposite both frames half way; read as a flip, each goes the short way */
+    {"a cycle shifted by 0.4", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {-144, 40 - 288, 109 - 432 + 17}, {-72, 36, -27.5}},
+    /* the fundamental alone has turned 115 degrees: as a turn the fifth harmonic stays where both frames have it, as a
+     * flip it would sit opposite (a "flip whenever it is over a quarter cycle" rule fails here) */
+    {"a turn over a quarter cycle that is a turn", {1, 5}, {1, .6}, {0, 23}, {1, .6}, {115.2, 23}, {57.6, 0}},
+    /* the fundamental alone has turned 80 degrees, under the quarter cycle: never read as a flip, though the sixth
+     * harmonic would be better off (it sits opposite: that is rc20b's behaviour, kept) */
+    {"a turn under a quarter cycle", {1, 6}, {1, .6}, {0, 23}, {1, .6}, {80, 23}, {40, 180}},
+    /* 100 degrees, over the quarter cycle: read as a flip, which keeps the tenth harmonic in place */
+    {"a turn over a quarter cycle that is a flip", {1, 10}, {1, .6}, {0, 23}, {1, .6}, {100, 23}, {50, 0}},
+    /* the vote is weighted by what both frames have. As a turn the sixth harmonic stays; the tenth and eleventh would
+     * rather have a flip, but the tenth is strong in A only and the eleventh is weak: the turn wins */
+    {"the vote's weights", {1, 6, 10, 11}, {1, .5, .9, .04}, {0, 23, 63, 80}, {1, .5, .05, .04}, {100, 23, 63, 80}, {50, 0, 180, 180}},
+    /* a fundamental at a fifth of the strongest harmonic still anchors the phases: B is A 57 degrees later */
+    {"the anchor's threshold", {1, 4}, {.2, 1}, {0, 23}, {.2, 1}, {-57, 23 - 228}, {-28.5, -114}},
+};
+
+static void rules(int print)
+{
+    int c, i, n, cap = wt_cfg.morph_cap;
+    wt_cfg.morph_cap = 3;                       /* two stored frames and one in-between */
+    for (c = 0; c < (int)(sizeof CASES / sizeof CASES[0]); c++) {
+        const mcase *m = &CASES[c];
+        wt_table_t tb;
+        int32_t a0[16], b0[16], a1[16], b1[16];
+        for (n = 0; n < WT_N; n++) {
+            double x = 2 * M_PI * n / WT_N, va = 0, vb = 0;
+            for (i = 0; i < 4; i++) if (m->k[i]) {
+                va += m->aa[i] * sin(m->k[i] * x + m->ap[i] * M_PI / 180);
+                vb += m->ba[i] * sin(m->k[i] * x + m->bp[i] * M_PI / 180);
+            }
+            fr[n] = (int16_t)lround(9000 * va); fr[WT_N + n] = (int16_t)lround(9000 * vb);
+        }
+        if (wt_table_build_ex(&tb, "T", fr, 2, 1) || tb.nframes != 3) { printf("FAIL %s: build\n", m->what); failed++; continue; }
+        wt_analyse(tb.lev[0], a0, b0, 15); wt_analyse(tb.lev[0] + WT_N, a1, b1, 15);
+        for (i = 0; i < 4; i++) if (m->k[i]) {
+            int k = m->k[i];
+            /* sin(k x + p): a harmonic that has turned on by d has its (a, b) turned by -d */
+            double d = (atan2((double)b0[k], (double)a0[k]) - atan2((double)b1[k], (double)a1[k])) * 180 / M_PI, e;
+            while (d > 180) d -= 360;
+            while (d <= -180) d += 360;
+            e = fabs(d - m->want[i]); if (e > 180) e = 360 - e;
+            if (print) printf("rule \"%s\": harmonic %d turned %+.1f degrees (want %+.1f)\n", m->what, k, d, m->want[i]);
+            ok(e < 3, m->what, -1, d);
+        }
+        wt_table_free(&tb);
+    }
+    wt_cfg.morph_cap = cap;
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -75,7 +150,7 @@ int main(int argc, char **argv)
         const int16_t *src;
         int nsrc, E, nint;
         uint64_t hall = 14695981039346656037ull, hrest = hall, hlev = hall;
-        double worst = 0;
+        double worst = 0, wl[WT_MAXLEV];
 #ifdef WT_DEVICE
         static const int16_t *const FAC[3] = {wt_fac_frames_0, wt_fac_frames_1, wt_fac_frames_2};
         src = FAC[t]; nint = wt_fac_nint[t]; nsrc = wt_fac_nsrc[t]; E = wt_fac_expand[t];
@@ -90,24 +165,39 @@ int main(int argc, char **argv)
         }
         if (wt_table_build_levels(&tb, NAME[t], src, nint, nsrc, E, 1, mem, WT_MAXFRAMES * 1152)) { printf("%s: build failed\n", NAME[t]); return 1; }
         for (L = 0; L < tb.nlev; L++) hlev = fnv(hlev, tb.lev[L], (size_t)nint << tb.lg[L]);
-        /* half way between two neighbouring internal frames (level 0 is what low notes play), against the mean of the two */
-        for (f = 0; f + 1 < nint; f++) {
-            const int16_t *a = tb.lev[0] + (size_t)f * WT_N, *b = a + WT_N;
-            double d = 20 * log10(rms(a, b) / (0.5 * (rms(a, NULL) + rms(b, NULL))));
-            if (d < worst) worst = d;
+        /* along the crossfade between two neighbouring internal frames, against the straight line between their levels */
+        for (L = 0; L < tb.nlev; L++) {
+            int n = 1 << tb.lg[L], q;
+            double loud = 0;
+            wl[L] = 0;
+            for (f = 0; f < nint; f++) { double r = rmsmix(tb.lev[L] + (size_t)f * n, NULL, 0, n); if (r > loud) loud = r; }
+            for (f = 0; f + 1 < nint; f++) {
+                const int16_t *a = tb.lev[L] + (size_t)f * n, *b = a + n;
+                double ra = rmsmix(a, NULL, 0, n), rb = rmsmix(b, NULL, 0, n);
+                if (ra < 0.01 * loud && rb < 0.01 * loud) continue;       /* both 40 dB under the level's loudest frame */
+                for (q = 1; q < 16; q++) {
+                    double u = q / 16.0, d = 20 * log10(rmsmix(a, b, u, n) / ((1 - u) * ra + u * rb));
+                    if (d < wl[L]) wl[L] = d;
+                }
+            }
+            if (wl[L] < worst) worst = wl[L];
         }
-        if (print) printf("%s (%s%s): %d internal frames; REST 0x%016llxull FRAMES 0x%016llxull LEVELS 0x%016llxull; deepest hole between neighbours %.2f dB\n",
+        if (print) printf("%s (%s%s): %d internal frames; REST 0x%016llxull FRAMES 0x%016llxull LEVELS 0x%016llxull; deepest hole between neighbours %.2f dB (levels 0-4 %.2f, top two %.2f)\n",
                           NAME[t], w2 ? "WT-2" : "WT-1",
 #ifdef WT_DEVICE
                           ", device path",
 #else
                           "",
 #endif
-                          nint, (unsigned long long)hrest, (unsigned long long)hall, (unsigned long long)hlev, worst);
+                          nint, (unsigned long long)hrest, (unsigned long long)hall, (unsigned long long)hlev, worst, low(wl, 0, tb.nlev - 2), low(wl, tb.nlev - 2, tb.nlev));
         ok(hrest == REST[t], "a frame rc22 was not to change is not as in rc20b", t, 0);
         ok(hall == FRAMES[w2][t], "the internal frames are not the pinned ones", t, 0);
         ok(hlev == LEVELS[w2][t], "the levels are not the pinned ones", t, 0);
-        if (w2) ok(worst > -1.0, "a hole between two neighbouring internal frames, dB", t, worst);
+        if (w2) {
+            ok(tb.nlev == 7, "the table does not have 7 levels", t, tb.nlev);
+            ok(low(wl, 0, tb.nlev - 2) > -1.0, "a hole between two neighbouring internal frames, levels 0 to 4, dB", t, low(wl, 0, tb.nlev - 2));
+            ok(low(wl, tb.nlev - 2, tb.nlev) > -3.5, "a hole between two neighbouring internal frames, the two top levels, dB", t, low(wl, tb.nlev - 2, tb.nlev));
+        }
     }
     /* A frame that fits at full bandwidth but whose fundamental alone is taller than full scale: sin x + sin 3x / 3 peaks
      * at 0.943 of its fundamental. The top level (the fundamental only) must come out a whole sine in WT-2; WT-1 clips it. */
@@ -141,6 +231,9 @@ int main(int argc, char **argv)
         for (pk = 0, n = 0; n < 1 << tb.lg[top]; n++) if (abs(tb.lev[top][n]) > pk) pk = abs(tb.lev[top][n]);
         ok(pk > 28900 && pk < 29100, "a level that fits was changed", -1, pk);
     }
+#if WT_NODRUMS && !defined(WT_DEVICE)
+    rules(print);
+#endif
     printf("wt_tables_test (%s%s): %d checks, %d failed\n", w2 ? "WT-2" : "WT-1",
 #ifdef WT_DEVICE
            ", device path",

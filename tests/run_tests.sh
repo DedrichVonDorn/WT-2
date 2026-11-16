@@ -38,6 +38,9 @@ done
 printf "patch pluck\nplay\nlen 1\n" > build/dev_ref.wts          # the sequencer: its bass line through the pluck patch
 ./build/wtrender build/dev_ref.wts build/dev_ref_seq.wav >/dev/null
 echo "scene seq:"; ./build/device_core_test build/dev_ref_seq.wav pluck seq
+# rc23 (card #1461): the directory of user wavetables in the flash, against a model of the flash (power cuts, rubbish, a full area)
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_utab_test tests/wt_utab_test.c core/wt_utab.c core/wt_pack.c core/wt_tables.c core/wt_build.c -lm
+./build/wt_utab_test
 # rc23: WT-2's tables in RAM (firmware/src/app/wt_tabs.c): room, eviction, moves, building a frame at a time, 6000 random patch changes
 cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_tabs_test tests/wt_tabs_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c -lm 2>/dev/null
 ./build/wt_tabs_test

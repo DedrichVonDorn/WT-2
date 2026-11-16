@@ -39,4 +39,25 @@ int wt_table_begin(wt_table_t *t, const char *name, int nint, int nsrc, int expa
 void wt_table_frame_harm(wt_table_t *t, int f, const int32_t *a, const int32_t *b);     /* harmonics 1..t->H[0] */
 void wt_table_frame_wave(wt_table_t *t, int f, const int16_t *frame);                   /* WT_N samples */
 int wt_table_build_packed(wt_table_t *t, const uint8_t *blob, int16_t *mem, int cap);   /* all frames at once (hosts, tests) */
+
+/* user wavetables in the flash (wt_utab.c, card #1461): the directory. Read-only here. */
+#define WTU_HDR 8
+#define WTU_ENT 8
+#define WTU_IDS 32
+#define WTU_MARK 0xE5
+#define WTU_ST_HEADER 0xFF
+#define WTU_ST_BODY 0xFE
+#define WTU_ST_VALID 0x7E
+#define WTU_ST_GONE 0x00
+typedef struct {
+    const uint8_t *blob[WTU_IDS];       /* the packed table for each id, or NULL */
+    uint16_t len[WTU_IDS];
+    uint32_t at[WTU_IDS];               /* where its entry starts */
+    uint32_t end;                       /* where the next entry would start */
+    uint8_t count, damaged, present;
+} wt_utab_t;
+int wt_utab_scan(const uint8_t *area, uint32_t size, wt_utab_t *u);
+uint32_t wt_utab_room(const wt_utab_t *u, uint32_t size);
+uint32_t wt_utab_sum(const uint8_t *blob, int len);
+int wt_utab_header(uint8_t hdr[WTU_ENT], int id, const uint8_t *blob, int len);
 #endif

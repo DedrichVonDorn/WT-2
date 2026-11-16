@@ -60,29 +60,15 @@ void wt_global_init(void)
  *     frame's fundamental to an arbitrary zero. Now the phases are anchored only when both frames have a fundamental.
  *   - the fundamental has changed sign between the frames: the anchor turned through half a cycle, a quarter of it by
  *     the in-between frame. Now, when the anchor would turn by more than a quarter cycle, it is tried both ways (the
- *     cycle has shifted / the fundamental has flipped), and the way that leaves less of the frame opposed() to its
- *     neighbours is taken; the old way when there is nothing to choose.
+ *     cycle has shifted / the fundamental has flipped) and the one that turns the other harmonics less against the
+ *     anchor is taken. A cycle that really has shifted is still carried round as a moving shape, as before.
  * A fundamental that has flipped is turned through the half cycle like any other harmonic (the in-between frame has it
- * a quarter cycle from both neighbours, so it never cancels: the top level plays the fundamental alone), by a rule and
- * not by the last bit of the arithmetic, so every machine makes the same frame.
+ * a quarter cycle from both neighbours, so it never cancels: the top level plays the fundamental alone), and which way
+ * round is a rule (the shorter way), not the last bit of the arithmetic.
  * WT-1 and the SMK-37 build keep the code as it was, sample for sample. */
 typedef struct { int32_t a[WT_N / 2 + 1], b[WT_N / 2 + 1]; } coef_t;
 
 static double wrap_pi(double x) { while (x > M_PI) x -= 2 * M_PI; while (x < -M_PI) x += 2 * M_PI; return x; }
-
-#if WT_NODRUMS
-/* Half way between two frames, is a harmonic opposite to where the two frames have it? Its phase against the anchor turns
- * by d and the anchor carries it by `carry`; the in-between frame has it half of the sum on from the first frame. When the
- * sum is an odd number of whole turns longer than the short way round, that is half a turn off: the oscillator's crossfade
- * to either neighbour then cancels it. On the half-turn boundary (d = +-pi) the last bit of the arithmetic picks the way,
- * so both ways are tried. */
-static int opposed1(double p) { return (int)(lround((p - wrap_pi(p)) / (2 * M_PI)) & 1); }
-static int opposed(double d, double carry)
-{
-    if (fabs(d) > M_PI - 1e-6) return opposed1(M_PI + carry) || opposed1(-M_PI + carry);
-    return opposed1(d + carry);
-}
-#endif
 
 static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef_t *out)
 {
@@ -100,11 +86,10 @@ static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef
     if (!(mx[1] > 0.05 * big_x) || !(my[1] > 0.05 * big_y)) f1x = f1y = 0;      /* anchored only when both frames can be */
     else if (fabs(wrap_pi(f1y - f1x)) > M_PI / 2) {         /* has the cycle shifted, or the fundamental changed sign? */
         double alt = wrap_pi(f1y + M_PI), turn = 0, flip = 0;
-        for (k = 2; k <= H; k++) {
+        for (k = 2; k <= H; k++) {      /* how far the other harmonics turn against the anchor, each way; a tie is a shift */
             double w = mx[k] < my[k] ? mx[k] : my[k];
-            if (mx[k] < 0.002 * big_x || my[k] < 0.002 * big_y) continue;
-            turn += w * opposed(wrap_pi((py[k] - k * f1y) - (px[k] - k * f1x)), k * wrap_pi(f1y - f1x));
-            flip += w * opposed(wrap_pi((py[k] - k * alt) - (px[k] - k * f1x)), k * wrap_pi(alt - f1x));
+            turn += w * fabs(wrap_pi((py[k] - k * f1y) - (px[k] - k * f1x)));
+            flip += w * fabs(wrap_pi((py[k] - k * alt) - (px[k] - k * f1x)));
         }
         if (flip < turn) f1y = alt;
     }

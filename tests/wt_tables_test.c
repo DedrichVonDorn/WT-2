@@ -14,7 +14,7 @@
  *     between two internal frames near WT POS 42 %
  *   - WT-2: a level whose peak would pass full scale is turned down, not clipped (WT-1 clips, as it always has)
  *   - WT-2: the in-between frame's rules, on two-frame tables made for the purpose (CASES below): a flipped fundamental,
- *     a shifted cycle, a turn under a quarter cycle, the weights of the vote, the anchor's threshold
+ *     a shifted cycle, turns under and over a quarter cycle, the weights of the vote, the anchor's threshold
  *   wt_tables_test [--print]      --print: the hashes, to paste below after an intended change */
 #include <math.h>
 #include <stdio.h>
@@ -87,22 +87,30 @@ static const mcase CASES[] = {
     {"a flipped fundamental", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {180, 40, 109}, {-90, 0, 0}},
     /* the same, and the whole cycle 30 degrees later as well: the fundamental goes the short way (150 degrees, so 75) */
     {"a flipped fundamental in a shifted cycle", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {150, 40 - 60, 109 - 90}, {75, -30, -45}},
-    /* B is A 0.4 of a cycle later (its third harmonic 17 degrees off that, to keep clear of a boundary). Carried round
-     * with the cycle, harmonics 2 and 3 would sit opposite both frames half way; read as a flip, each goes the short way */
-    {"a cycle shifted by 0.4", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {-144, 40 - 288, 109 - 432 + 17}, {-72, 36, -27.5}},
-    /* the fundamental alone has turned 115 degrees: as a turn the fifth harmonic stays where both frames have it, as a
-     * flip it would sit opposite (a "flip whenever it is over a quarter cycle" rule fails here) */
-    {"a turn over a quarter cycle that is a turn", {1, 5}, {1, .6}, {0, 23}, {1, .6}, {115.2, 23}, {57.6, 0}},
-    /* the fundamental alone has turned 80 degrees, under the quarter cycle: never read as a flip, though the sixth
-     * harmonic would be better off (it sits opposite: that is rc20b's behaviour, kept) */
-    {"a turn under a quarter cycle", {1, 6}, {1, .6}, {0, 23}, {1, .6}, {80, 23}, {40, 180}},
-    /* 100 degrees, over the quarter cycle: read as a flip, which keeps the tenth harmonic in place */
-    {"a turn over a quarter cycle that is a flip", {1, 10}, {1, .6}, {0, 23}, {1, .6}, {100, 23}, {50, 0}},
-    /* the vote is weighted by what both frames have. As a turn the sixth harmonic stays; the tenth and eleventh would
-     * rather have a flip, but the tenth is strong in A only and the eleventh is weak: the turn wins */
-    {"the vote's weights", {1, 6, 10, 11}, {1, .5, .9, .04}, {0, 23, 63, 80}, {1, .5, .05, .04}, {100, 23, 63, 80}, {50, 0, 180, 180}},
-    /* a fundamental at a fifth of the strongest harmonic still anchors the phases: B is A 57 degrees later */
-    {"the anchor's threshold", {1, 4}, {.2, 1}, {0, 23}, {.2, 1}, {-57, 23 - 228}, {-28.5, -114}},
+    /* B is A 0.4 of a cycle later (its third harmonic 17 degrees off that): a shift, carried round as a moving shape
+     * exactly as rc20b does (a "flip whenever it is over a quarter cycle" rule fails here) */
+    {"a cycle shifted by 0.4", {1, 2, 3}, {1, .5, .3}, {0, 40, 109}, {1, .5, .3}, {-144, 40 - 288, 109 - 432 + 17}, {-72, -144, 152.5}},
+    /* the fundamental alone has turned 50 degrees, under the quarter cycle: never put to the vote (as a flip the third
+     * harmonic would turn less, 30 degrees against 150, and would end up half a turn from here) */
+    {"a turn under a quarter cycle", {1, 3}, {1, .6}, {0, 23}, {1, .6}, {50, 23}, {25, 0}},
+    /* the fundamental alone has turned 115 degrees, over the quarter cycle: put to the vote, and the fifth harmonic turns
+     * less as a flip (36 degrees against 144). Neither a shift nor a flip, really: this pins the vote, not a good sound */
+    {"a turn over a quarter cycle", {1, 5}, {1, .6}, {0, 23}, {1, .6}, {115.2, 23}, {57.6, 180}},
+    /* either side of the quarter cycle, with a third harmonic that has moved on by itself as well. At 86 degrees there is
+     * no vote (a flip would have won it); at 94 there is, and the flip wins it */
+    {"just under a quarter cycle", {1, 3}, {1, .6}, {0, 23}, {1, .6}, {86, 123}, {43, 50}},
+    {"just over a quarter cycle", {1, 3}, {1, .6}, {0, 23}, {1, .6}, {94, 143}, {47, -120}},
+    /* the vote is weighted by what both frames have. The third harmonic says shift; the fifth says flip but is strong in
+     * A only, and the eleventh says flip but is weak: the shift wins (with equal weights, or the larger, the flip would) */
+    {"the vote's weights", {1, 3, 5, 11}, {1, .5, .9, .04}, {0, 23, 63, 80}, {1, .5, .05, .04}, {115.2, 23, 63, 80}, {57.6, 180, 0, 0}},
+    /* a fundamental at 20 % and at 8 % of the strongest harmonic anchors the phases (B is A 57 degrees later, and the
+     * fourth harmonic is carried with it); at 3 % it does not, and the fourth harmonic goes the short way */
+    {"the anchor at 20 %", {1, 4}, {.2, 1}, {0, 23}, {.2, 1}, {-57, 23 - 228}, {-28.5, -114}},
+    {"the anchor at 8 %", {1, 4}, {.08, 1}, {0, 23}, {.08, 1}, {-57, 23 - 228}, {-28.5, -114}},
+    {"no anchor at 3 %", {1, 4}, {.03, 1}, {0, 23}, {.03, 1}, {-57, 23 - 228}, {-28.5, 66}},
+    /* without an anchor a fundamental that has turned 170 degrees goes the short way like any harmonic: the fixed way
+     * round is only for the exact half turn */
+    {"no anchor, the fundamental 170 degrees on", {1, 4}, {.03, 1}, {0, 23}, {.03, 1}, {170, 23}, {85, 0}},
 };
 
 static void rules(int print)

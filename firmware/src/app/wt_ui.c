@@ -413,11 +413,13 @@ static const char *ui_tab_name(int id)
 #define UI_TABNAME(v) ui_tab_name(v)
 #define UI_TAB(v) tab_ptr(v)                    /* NULL while the table is not built */
 #define UI_TAB_BASIC(v) ((v) == 0)
+#define UI_TAB_OK(t) (t) &&
 #define UI_IS_TABLE(id) ((id) == P_OSC(0, O_TABLE) || (id) == P_OSC(0, O_TABLE2) || (id) == P_OSC(1, O_TABLE) || (id) == P_OSC(1, O_TABLE2))
 #else
 #define UI_TABNAME(v) E_TABLES[(v) % 3]
 #define UI_TAB(v) (&wtab[(v) % WT_NTABLES])
 #define UI_TAB_BASIC(v) ((v) % 3 == 0)
+#define UI_TAB_OK(t)
 #endif
 static const char *const E_SUBW[4] = {"SINE", "TRIANGLE", "SQUARE", "PULSE"};
 static const char *const E_NOISE[5] = {"WHITE", "PINK", "BROWN", "GEIGER", "OFF"};
@@ -786,7 +788,11 @@ typedef struct { char name[12]; int16_t v[P_COUNT]; } urec_t;
 _Static_assert(sizeof(st_head_t) + UPER * sizeof(urec_t) <= PLAT_STORE_MAX, "a patch object does not fit the store");
 _Static_assert(sizeof(st_head_t) + 6 * sizeof(wt_pat_t) <= PLAT_STORE_MAX, "a pattern object does not fit the store");
 #if WT_NODRUMS
+#if WT_NODRUMS
+static uint8_t sbuf[PLAT_STORE_MAX];           /* flash scratch. rc23: in the RAM again on WT-2 (the wavetable units took the pool's spare) */
+#else
 static uint8_t sbuf[PLAT_STORE_MAX] WT_POOL;   /* flash scratch: the pool, not the 96 KB RAM */
+#endif
 #else
 static uint8_t sbuf[PLAT_STORE_MAX];
 #endif
@@ -1975,7 +1981,7 @@ static void wui_knob(int k, int32_t d)
     if (id == P_OSC(0, O_WTPOS) || id == P_OSC(1, O_WTPOS)) {   /* WT POS stops on each stored frame (a clean saw, square ...) when the knob passes it */
         const wt_table_t *tb = UI_TAB(ui_p[id - O_WTPOS + O_TABLE]);
         int fi, old = ui_p[id];
-        for (fi = 0; tb && fi < tb->nsrc && tb->nsrc > 1 && (v > old ? v - old : old - v) <= 3 * step; fi++) {        /* (a fast spin passes through) */
+        for (fi = 0; UI_TAB_OK(tb) fi < tb->nsrc && tb->nsrc > 1 && (v > old ? v - old : old - v) <= 3 * step; fi++) {        /* (a fast spin passes through) */
             int fp = fi * 1000 / (tb->nsrc - 1);
             if ((old < fp && v >= fp) || (old > fp && v <= fp)) { v = fp; break; }
         }

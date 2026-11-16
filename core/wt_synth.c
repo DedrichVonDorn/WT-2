@@ -445,7 +445,7 @@ static wt_table_t g_saw;                          /* one band-limited saw cycle,
 #ifdef WT_DEVICE
 extern const int16_t wt_saw_frame[WT_N];          /* generated (tools/gen_wt_data) */
 #if WT_NODRUMS
-static int16_t g_saw_mem[1152] WT_POOL;           /* the sub's saw, in the pool on WT-2 (the 96 KB RAM is the tight one) */
+static int16_t g_saw_mem[1152];                   /* the sub's saw. rc23: in the RAM again on WT-2 (the wavetable units took the pool's spare) */
 #else
 static int16_t g_saw_mem[1152];                   /* 7 levels of one frame: 512 + 256 + 128 + 4 x 64 samples */
 #endif

@@ -4554,7 +4554,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24d"
+#define WT2_VERSION "rc24e"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4712,7 +4712,6 @@ static void fx_pill(int32_t x, int32_t y, int on)
 #endif
 #define HDR_R 226                               /* rc13 review: right-aligned header-band text ends here (ink at x 224), clear of the low-battery dot */
 #if WT_W2
-static int hdr_name_w;                          /* rc24: the width of the patch name as drawn in the header */
 #endif
 #define SYO (WT_W2 ? -88 : 0)                   /* rc24: the SYNC page's text moves up out of the dials' way on WT-2 only */
 static void wui_content_page(void)
@@ -4721,7 +4720,6 @@ static void wui_content_page(void)
     const wpage_t *pg = &PAGES[wui.page];
     int i;
 #if WT_W2
-    static int pill_low;
     if (pg->kind == K_STEPS) { wui_seq(); if (synth.seq.run) wui.anim = 1; return; }       /* the sequencer draws its own header */
     if (pg->kind == K_BATT) { wui_batt(); return; }                                         /* rc13: so does BATTERY */
 #endif
@@ -4731,50 +4729,49 @@ static void wui_content_page(void)
         if (!pop_showing) cv_text(6, 26, &FONT_XS, wui.sel_latched ? "TURN ANY KNOB  SEL ENDS" : "TURN ANY KNOB WHILE HOLDING SEL", C_GRAY);
     } else {
 #if WT_W2
-        /* rc24c (card #1518): the oscillator pages' n/8 moves to the second row, so the title is as short as any other and the patch name keeps its room */
-#endif
+        /* rc25 (card #1518, Manish: "Put the name on its own line, you can move something else into the corner, like CPU"): row 1 is the title, the FX
+         * switch and, in the corner, the CPU readout; row 2 is the patch name, large and orange, with the page counter and the scale at its right. */
         cv_text(6, 3, &FONT_M, pg->title, C_HI);
-#if WT_W2
-        {   /* rc24 (card #1495): the patch name prominent: the largest of three faces that fits beside the title, in Manish's orange */
-            const felucca_font_t *pf = &FONT_M;
-            char tt[20], nm[16];
-            int room, k;
-            str_cpy(tt, pg->title, 19);
-            room = 228 - (6 + text_w(&FONT_M, tt) + 12);                                   /* the title as it is drawn */
-            str_cpy(nm, wui.pname, 15);
-            if (text_w(pf, nm) > room) pf = &FONT_B;
-            if (text_w(pf, nm) > room) pf = &FONT_S;
-            if (text_w(pf, nm) > room) pf = &FONT_XS;
-            for (k = (int)str_len(nm); k > 0 && text_w(pf, nm) > room; ) nm[--k] = 0;      /* still too wide: the name loses its end, never the title */
-            cv_text(234 - text_w(pf, nm), pf == &FONT_M ? 3 : pf == &FONT_B || pf == &FONT_S ? 7 : 10, pf, nm, C_KORANGE);
-            hdr_name_w = text_w(pf, nm);
-        }
-#else
-        cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
-#endif
-#if WT_W2
         {   int fid = fx_flag_id(wui.page);
-            int32_t px = 6 + text_w(&FONT_M, pg->title) + 8;
-            pill_low = 0;
-            if (fid >= 0) {
-                if (px + PILL_W + 4 > 234 - hdr_name_w) pill_low = 1;       /* no room beside a long title and name: where the counter was */
-                fx_pill(pill_low ? 8 : px, pill_low ? 21 : pill_y(), fx_flag_on(fid));
+            int32_t px = 6 + text_w(&FONT_M, pg->title) + 8, left = px;
+            if (fid >= 0) { fx_pill(px, pill_y(), fx_flag_on(fid)); left = px + PILL_W + 6; }
+            if (!pop_showing) {
+                char cnt[16], sc[16], pc[8];
+                const char *cm = ui_p[P_CPUMODE] == 2 ? "SAVE" : synth.lane_budget < WT_NVOICES * 2 * WT_MAXUNI ? "LIMIT" : "";
+                int32_t pw = text_w(&FONT_XS, "100%"), cpw = text_w(&FONT_XS, "CPU"), full = pw + 4 + cpw + (cm[0] ? 4 + text_w(&FONT_XS, cm) : 0), avail = HDR_R - left;
+                int32_t rw, room;
+                const felucca_font_t *pf = &FONT_M;
+                char nm[16];
+                int k;
+                fmt_pct(pc, (int32_t)plat_cpu_pct());
+                if (avail >= full) {                                            /* the corner: SAVE / LIMIT, CPU, and the percentage, as they were on row 2 */
+                    int32_t cx = HDR_R - pw - 4 - cpw;
+                    cv_text(cx - 4 - text_w(&FONT_XS, cm), 9, &FONT_XS, cm, C_AMB);
+                    cv_text(cx, 9, &FONT_XS, "CPU", C_DIM);
+                    cv_text(HDR_R - text_w(&FONT_XS, pc), 9, &FONT_XS, pc, C_GRAY);
+                } else if (avail >= pw) cv_text(HDR_R - text_w(&FONT_XS, pc), 9, &FONT_XS, pc, C_GRAY);       /* a long title and the switch: the percentage alone */
+                if (osc_ring_at(wui.page) >= 0) { fmt_int(cnt, osc_ring_at(wui.page) + 1); k = (int)str_len(cnt); cnt[k] = '/'; fmt_int(cnt + k + 1, OSC_RING_N); }      /* the place in EDIT's ring */
+                else { fmt_int(cnt, wui.page + 1); k = (int)str_len(cnt); cnt[k] = '/'; fmt_int(cnt + k + 1, NPAGE); }
+                sc[0] = 0;
+                if (ui_p[P_SCALE]) { str_cpy(sc, E_ROOT[ui_p[P_ROOT] % 12], 3); { int ln = (int)str_len(sc); sc[ln++] = ' '; str_cpy(sc + ln, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], 14 - ln); } }
+                rw = text_w(&FONT_XS, cnt) + (sc[0] ? 8 + text_w(&FONT_XS, sc) : 0);
+                cv_text(HDR_R - text_w(&FONT_XS, cnt), 26, &FONT_XS, cnt, C_DIM);
+                if (sc[0]) cv_text(HDR_R - text_w(&FONT_XS, cnt) - 8 - text_w(&FONT_XS, sc), 26, &FONT_XS, sc, C_AMB);
+                room = HDR_R - 6 - rw - 8;                                      /* the name: the largest face that fits left of the counter and the scale */
+                str_cpy(nm, wui.pname, 15);
+                if (text_w(pf, nm) > room) pf = &FONT_B;
+                if (text_w(pf, nm) > room) pf = &FONT_S;
+                if (text_w(pf, nm) > room) pf = &FONT_XS;
+                for (k = (int)str_len(nm); k > 0 && text_w(pf, nm) > room; ) nm[--k] = 0;
+                cv_text(6, pf == &FONT_M ? 22 : pf == &FONT_B || pf == &FONT_S ? 26 : 29, pf, nm, C_KORANGE);
             }
         }
-#endif
+#else
+        cv_text(6, 3, &FONT_M, pg->title, C_HI);
+        cv_text(234 - text_w(&FONT_S, wui.pname), 8, &FONT_S, wui.pname, C_GRAY);
         if (!pop_showing) {
-#if WT_W2
-        if (!pill_low) {
-#endif
-#if WT_W2
-        if (osc_ring_at(wui.page) >= 0) { fmt_int(b, osc_ring_at(wui.page) + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, OSC_RING_N); }      /* the place in EDIT's ring (rc24c) */
-        else
-#endif
-        { fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE); }
+        fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE);
         cv_text(6, 26, &FONT_XS, b, C_DIM);
-#if WT_W2
-        }
-#endif
         if (ui_p[P_SCALE]) { str_cpy(b, E_ROOT[ui_p[P_ROOT] % 12], 3); { int ln = (int)str_len(b); b[ln++] = ' '; str_cpy(b + ln, wt_scale_names[ui_p[P_SCALE] % WT_NSCALES], 14 - ln); } cv_text(60, 26, &FONT_XS, b, C_AMB); }
         fmt_pct(b, (int32_t)plat_cpu_pct());
         {   /* rc13 review: the readout ends at x 224 on every page (clear of the low-battery dot at 229..234); the % right-aligned,
@@ -4785,6 +4782,7 @@ static void wui_content_page(void)
             cv_text(cx, 26, &FONT_XS, "CPU", C_DIM); cv_text(HDR_R - text_w(&FONT_XS, b), 26, &FONT_XS, b, C_GRAY);
         }
         }
+#endif
     }
     if (pg->kind == K_STEPS) { wui_steps(); if (synth.seq.run) wui.anim = 1; return; }
     if (pg->kind == K_PERF) { wui_perf(); return; }

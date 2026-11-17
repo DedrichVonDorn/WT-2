@@ -9,3 +9,7 @@ Added: none. Removed: none.
 ## rc24d (cards #1490, #1518)
 Changed from rc24c: `002_boot_after_crash` and `003_boot_table_build_failed` (the notice is drawn over the landing's first frame, which is black), `017_landing` (the final frame, the same picture as before, 2.1 s after the screen came up), the eight oscillator pages and the screens that show one of them (`021` to `024`, `030` to `033`, `093`, `097`, `100`, `109`, `149`, `244`, `256`, `258` to `266`): the n/8 counter is on the second row and the title is just the page name; `088_page_about` (version rc24d).
 Added (6), group rc24c: `267` to `272_rc24c_landing_NNNN`, the landing screen's animation at 0, 450, 800, 1150, 1500 and 1850 ms.
+
+## rc24e (card #1518)
+Changed from rc24d: every screen with a page header (208): the patch name is on its own second line in orange, the CPU readout is in the top-right corner of the title row, the page counter and the scale are at the right of the second row. Pages with their own header (STEPS, BATTERY) and the screens that are pop-ups over the page are as before where the header is dimmed or hidden. 88: the version `rc24e`.
+Added: none. Removed: none.

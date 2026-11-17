@@ -2047,6 +2047,27 @@ int main(int argc, char **argv)
         wui.toast_t = 0; wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
     }
 #if WT_W2
+    /* ---- rc24e (card #1518, Manish: the name on its own line, CPU in the corner): on every page the patch name (orange) is on row 2 only, inside the screen
+     * and clear of the title row; the corner shows the CPU percentage; the counter is at the right of row 2 ---- */
+    {
+        int pg, bad = 0, nopct = 0, saved = wui.page, x, y;
+        char keep[16];
+        str_cpy(keep, wui.pname, 15);
+        str_cpy(wui.pname, "MMMMMMMMMMMM", 15);
+        for (pg = 0; pg < NPAGE; pg++) {
+            int top = 0, row2 = 0, right = 0, pct = 0;
+            if (PAGES[pg].kind == K_STEPS || PAGES[pg].kind == K_BATT) continue;      /* these draw their own headers */
+            wui.page = (int8_t)pg; wui.popup = 0; wui.dirty = 1; wui_draw();
+            for (y = 0; y < 22; y++) for (x = 0; x < 240; x++) top += fb[y * 240 + x] == C_KORANGE;
+            for (y = 22; y < 44; y++) for (x = 0; x < 240; x++) if (fb[y * 240 + x] == C_KORANGE) { row2++; if (x > right) right = x; }
+            for (y = 8; y < 22; y++) for (x = 150; x < 230; x++) pct += fb[y * 240 + x] == C_GRAY;
+            if (top || row2 < 60 || right > 226) { bad++; printf("   dbg header page %s: orange in row 1 %d, on row 2 %d, right edge %d\n", PAGES[pg].title, top, row2, right); }
+            if (!pct) nopct++;
+        }
+        CHECK(!bad, "rc24e: %d pages put the patch name off its own line or past x 226", bad);
+        CHECK(!nopct, "rc24e: %d pages have no CPU percentage in the corner", nopct);
+        str_cpy(wui.pname, keep, 15); wui.page = (int8_t)saved; wui.dirty = 1;
+    }
     /* ---- rc24 (QA of the FILTER curve): fp_resp against the exact response of the synth's own two-pole filter, in floating point ---- */
     {
         int type, cut, res, p, bad = 0, n = 0;

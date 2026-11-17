@@ -41,7 +41,7 @@ def r3(b): return b[0] | b[1] << 7 | b[2] << 14
 def tsum(b): return sum(b) & 0xFFFF
 
 STATUS = {0: 'ok', 1: 'no such table', 2: 'not a good table (the keyboard\'s checks failed)', 3: 'out of order', 4: 'bad argument',
-          6: 'the flash did not take it', 7: 'no room: run "compact" (or "wipe")', 8: 'no flash', 9: 'the area is damaged: run "wipe" (after "get"ting what you want to keep)'}
+          6: 'the flash did not take it', 7: 'no room: run "compact" (or "wipe")', 8: 'no flash', 9: 'the area is damaged, or it holds the FM-1\'s sample slots: "wipe --yes" erases it for good ("get" what you want to keep first)'}
 
 
 class Failed(Exception):
@@ -80,11 +80,12 @@ class Midi:
 
 
 class Keyboard:
-    def __init__(self, tr): self.tr = tr
+    def __init__(self, tr): self.tr = tr; self.tries = 1
 
     def call(self, cmd, args=b'', timeout=5):
         msg = bytes([0xF0, 0x7D, 0x57, 0x54, cmd]) + args + b'\xF7'
         for attempt in range(3):
+            self.tries = attempt + 1
             try: r = self.tr.ask(msg, timeout)
             except TimeoutError: continue
             if r[4] != cmd: raise Failed('the keyboard answered %02X to %02X' % (r[4], cmd))
@@ -113,7 +114,11 @@ class Keyboard:
             self.ok(self.call(0x13, bytes([seq]) + pack7(blob[off:off + n])))
             seq = (seq + 1) & 127
             progress('  %3d %%' % (100 * min(off + n, len(blob)) // len(blob)))
-        self.ok(self.call(0x14, timeout=10))
+        r = self.call(0x14, timeout=10)
+        if r[0] == 3 and self.tries > 1:                       # the first TEND's answer was lost and the retry found nothing open: is the table there?
+            t = self.call(0x11, bytes([i]))
+            if t[0] == 0 and r3(t[5:8]) == tsum(blob) and r3(t[2:5]) == len(blob): return
+        self.ok(r)
 
     def get(self, i, size):
         out = bytearray()
@@ -123,7 +128,10 @@ class Keyboard:
             out += unpack7(r[4:])
         return bytes(out)
 
-    def delete(self, i): self.ok(self.call(0x17, bytes([i])))
+    def delete(self, i):
+        r = self.call(0x17, bytes([i]))
+        if r[0] == 1 and self.tries > 1: return                # the first answer was lost and the delete had happened
+        self.ok(r)
     def wipe(self): self.ok(self.call(0x18, b'UTAB', 120))
 
 
@@ -156,15 +164,27 @@ def main(argv):
             if '--yes' not in argv: raise SystemExit('wipe erases every user table: add --yes (use "compact" to keep them)')
             kb.wipe(); print('erased')
         elif cmd == 'compact':
+            import os, tempfile, shutil
             room, info = kb.list(); keep = {i: kb.get(i, n) for i, (name, n, s) in info.items()}
             for i, b in keep.items():
                 if tsum(b) != info[i][2]: raise Failed('table ID %d read back wrong; nothing was erased' % i)
-            if backup:
-                import os; os.makedirs(backup, exist_ok=True)
-                for i, b in keep.items(): open(os.path.join(backup, 'table_%02d.wtb' % i), 'wb').write(b)
+            mine = backup is None
+            backup = backup or tempfile.mkdtemp(prefix='wt_tables_')      # a copy on disk BEFORE the erase, always (QA of rc25)
+            os.makedirs(backup, exist_ok=True)
+            for i, b in keep.items(): open(os.path.join(backup, 'table_%02d.wtb' % i), 'wb').write(b)
             kb.wipe()
-            for i, b in sorted(keep.items()): kb.put(i, b, progress=lambda s: None)
+            try:
+                for i, b in sorted(keep.items()):
+                    for attempt in range(3):
+                        try: kb.put(i, b, progress=lambda s: None); break
+                        except Failed:
+                            if attempt == 2: raise
+                            time.sleep(1)
+            except Failed as e:
+                raise Failed('%s while sending table ID %d back. Your tables are safe in %s: send them again with "put ID FILE" for each table_NN.wtb' % (e, i, backup))
             room2, _ = kb.list(); print('%d tables kept; room was %d bytes, now %d' % (len(keep), room, room2))
+            if mine: shutil.rmtree(backup)
+            else: print('copies kept in', backup)
         else: raise SystemExit(__doc__)
     except Failed as e:
         raise SystemExit('wt_send: %s' % e)

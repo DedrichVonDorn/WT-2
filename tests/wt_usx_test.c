@@ -4,7 +4,7 @@
  * so the memory checker sees any access outside it).
  *   - a table sent in pieces comes back byte for byte (TGET), with the right name, length and sum; list, info, replace, delete
  *   - the protocol's refusals: out of order, the same piece twice, a short table, a wrong sum, a table that is not packed, too long
- *   - the power goes at every flash operation of a replace (and of a first table, a delete and a wipe), three ways each (nothing
+ *   - the power goes at every flash operation of a replace (and of a first table, a delete and a wipe), four ways each (nothing
  *     of the step done, part of it, rubbish in the part): afterwards every other table is untouched, the id holds the old table or
  *     the new one (never a mixture), and sending again works (after a wipe when the area says it is damaged)
  *   - filling the whole 240 KiB until there is no room, then the wipe and sending everything again
@@ -32,7 +32,7 @@ static int noflash;
 static long ops_left = -1, nops;           /* operations until the power goes (< 0: never); operations done */
 static int cutmode, dead, cut_kind;                 /* cut_kind: what was being done when the power went (1 erase, 2 program) */
 static int alloffs;
-static int ev_last, ev_id, ev_n;
+static int ev_last, ev_id, ev_n, ev_pieces;
 static int m_erase(uint32_t off)
 {
     uint32_t i, r;
@@ -41,7 +41,7 @@ static int m_erase(uint32_t off)
     if (ops_left == 0) {
         dead = 1; cut_kind = 1; r = rnd() % 4096u;
         if (cutmode == 1) { for (i = 0; i < r; i++) area[off + i] = 0xFF; area[off + r] |= (uint8_t)rnd(); }
-        else if (cutmode == 2) for (i = 0; i < 4096u; i++) area[off + i] |= (uint8_t)rnd();
+        else if (cutmode >= 2) for (i = 0; i < 4096u; i++) area[off + i] |= (uint8_t)rnd();
         return -1;
     }
     if (ops_left > 0) ops_left--;
@@ -56,7 +56,8 @@ static int m_prog(uint32_t off, const uint8_t *src, uint32_t n)
     if (off + n > asize || n == 0) { ok(0, "program outside the area", off); return -2; }
     if (ops_left == 0) {
         dead = 1; cut_kind = 2; r = n > 1 ? rnd() % n : 0;
-        if (cutmode >= 1) { for (i = 0; i < r; i++) area[off + i] &= src[i]; area[off + r] &= (uint8_t)(src[r] | (cutmode == 2 ? rnd() : 0)); }
+        if (cutmode == 3) { for (i = 0; i < n; i++) { uint32_t d = rnd() % 3u; if (d == 0) area[off + i] &= src[i]; else if (d == 1) area[off + i] &= (uint8_t)(src[i] | rnd()); } }      /* any subset of the bytes, some half done */
+        else if (cutmode >= 1) { for (i = 0; i < r; i++) area[off + i] &= src[i]; area[off + r] &= (uint8_t)(src[r] | (cutmode == 2 ? rnd() : 0)); }
         return -1;
     }
     if (ops_left > 0) ops_left--;
@@ -68,8 +69,9 @@ static const wt_utab_io_t IO = {m_erase, m_prog, NULL};
 static const uint8_t *usx_port_area(uint32_t *size) { *size = asize; return noflash ? NULL : area; }
 static const wt_utab_io_t *usx_port_io(void) { return &IO; }
 static void usx_port_alloff(void) { alloffs++; }
-static void usx_port_event(int ev, int id) { ev_last = ev; ev_id = id; ev_n++; }
+static void usx_port_event(int ev, int id);
 #include "../firmware/src/app/wt_usx.c"
+static void usx_port_event(int ev, int id) { if (ev == USX_EV_PIECE) { ev_pieces++; return; } ev_last = ev; ev_id = id; ev_n++; }
 
 static void fresh(uint32_t size)
 {
@@ -234,6 +236,72 @@ int main(int argc, char **argv)
         (void)big;
     }
 
+    /* QA of rc25: targeted checks of the writer's edges */
+    {
+        wt_utab_t u2;
+        uint32_t end0;
+        int st, j;
+        static uint8_t big[5000];
+        /* a piece beyond the length that was announced is refused and writes nothing past the entry */
+        fresh(0x8000); upload(0, fac[1], (uint32_t)flen[1]);
+        wt_utab_scan(area, asize, &u2); end0 = u2.end;
+        memset(big, 0x55, sizeof big);
+        ok(begin(2, 100, 5) == 0 && data(0, big, 112) == 3, "a piece longer than the announced table was accepted", 0);
+        { int blankafter = 1; for (j = 0; j < 40; j++) if (area[end0 + WTU_ENT + 100 + 4 + j] != 0xFF) blankafter = 0; ok(blankafter, "an over-long piece wrote past the entry", 0); }
+        /* more than 128 septets, and a seq byte of 128 or more, are refused; a delete with a table open drops it; the voices are silenced at begin */
+        { uint8_t q[400]; memset(q, 0, sizeof q); q[0] = 0x13; q[1] = 0; q[2] = 0;
+          ok(c1(0x15, 0) == 0 && begin(3, (uint32_t)flen[3], wt_utab_sum(fac[3], flen[3])) == 0 && rq(q, 132) == 4 && rq(q, 300) == 4, "TDATA with more than 128 septets was accepted", 0);
+          q[1] = 200; ok(rq(q, 12) == 4 && resp[3] < 128, "a seq byte of 128 or more was accepted, or echoed", resp[3]);
+          alloffs = 0; ok(begin(3, (uint32_t)flen[3], wt_utab_sum(fac[3], flen[3])) == 0 && alloffs > 0, "begin did not silence the voices", alloffs);
+          { uint8_t g[6] = {0x16, 0}; usx_wr3(g + 2, (uint32_t)flen[1] - 10); g[5] = 20; ok(rq(g, 6) == 4, "TGET beyond the table's end was answered", 0); }
+          ok(c1(0x17, 0) == 0 && data(0, fac[3], 10) == 3, "a delete left the open table open", 0);
+        }
+        /* an entry that ends exactly at a sector boundary: the next sector is erased too */
+        fresh(0x4000); memcpy(area, "WTU1", 4); memset(area + 4096, 0x00, 4096);
+        ok(begin(1, 4080, 7) == 0, "begin for an entry ending at a sector boundary", 0);
+        { int blank = 1; for (j = 0; j < 4; j++) if (area[4096 + j] != 0xFF) blank = 0; ok(blank, "the sector after an entry that ends at a boundary was not made blank", 0); }
+        /* junk after the last entry in its own sector: refused, and the earlier tables are kept */
+        { int small = 0; for (j = 1; j < 29; j++) if (flen[j] < flen[small]) small = j;
+          fresh(0x8000); upload(0, fac[small], (uint32_t)flen[small]); wt_utab_scan(area, asize, &u2); area[u2.end + 4] = 0x00; }
+        st = begin(2, (uint32_t)flen[2], wt_utab_sum(fac[2], flen[2]));
+        ok(st == 9 && wt_utab_scan(area, asize, &u2) == 1, "junk after the last entry: not refused, or an earlier table was erased", st);
+        /* an area that stops at an entry running past its end: nothing more is written until it is wiped */
+        fresh(0x8000); memcpy(area, "WTU1", 4); area[8] = 0xE5; area[9] = 1; area[10] = 0x7E; area[12] = 0xFF; area[13] = 0xFF;
+        wt_utab_scan(area, asize, &u2);
+        ok(u2.damaged && begin(2, (uint32_t)flen[2], wt_utab_sum(fac[2], flen[2])) == 9, "a damaged area was written to", u2.damaged);
+        /* the room the area reports is what can be written, to the byte (and 4 more is refused) */
+        fresh(0x2000); memcpy(area, "WTU1", 4); wt_utab_scan(area, asize, &u2);
+        for (j = 0; wt_utab_room(&u2, asize) > WTU_MAXLEN && j < 12; j++) { upload(j, fac[j + 3], (uint32_t)flen[j + 3]); wt_utab_scan(area, asize, &u2); }
+        { uint32_t room = wt_utab_room(&u2, asize);
+          ok(room > 100 && room <= WTU_MAXLEN, "the test area has no usable room figure", room);
+          ok(begin(5, room, 0) == 0 && c1(0x15, 0) == 0, "a table of exactly the room was refused", room);
+          ok(begin(5, room + 4, 0) == 7, "a table 4 bytes over the room was accepted", room); }
+        /* several older entries of an id (cut-off replaces): one finished replace leaves a single valid entry */
+        fresh(0x20000); upload(1, fac[14], (uint32_t)flen[14]);
+        for (j = 0; j < 3; j++) {                                       /* three replaces, each cut off after the new entry became valid and before the old one was marked */
+            long k; int tab = j == 0 ? 7 : j == 1 ? 8 : 9;
+            for (k = 1; k < 100; k++) {
+                static uint8_t sv[0x20000]; memcpy(sv, area, asize); nops = 0; ops_left = k; cutmode = 0; dead = 0;
+                send_from(1, fac[tab], (uint32_t)flen[tab], wt_utab_sum(fac[tab], flen[tab]), 0);
+                ops_left = -1; dead = 0; usx_w.active = 0;
+                { uint32_t at2[8]; if (wt_utab_entries(area, asize, 1, at2, 8) >= 2) break; }
+                memcpy(area, sv, asize);
+            }
+        }
+        { uint32_t at2[8]; int multi = wt_utab_entries(area, asize, 1, at2, 8);
+          ok(multi >= 2, "could not make an id with several valid entries", multi);
+          ok(upload(1, fac[7], (uint32_t)flen[7]) == 0 && wt_utab_entries(area, asize, 1, at2, 8) == 1 && holds(1, 7), "a finished replace left more than one valid entry", multi); }
+        /* a sample slot is not erased by the first upload (the area is the FM-1's sample slots too) */
+        fresh(0x3C000); memcpy(area, "FSMP", 4); area[100] = 0x12;
+        ok(upload(2, fac[2], (uint32_t)flen[2]) == 9 && area[0] == 'F' && area[100] == 0x12, "a first upload erased a sample slot, or did not say so", 0);
+        fresh(0x3C000); memcpy(area + WTU_SLOT, "FSMP", 4);
+        ok(upload(2, fac[2], (uint32_t)flen[2]) == 9 && area[WTU_SLOT] == 'F', "a first upload went over the second sample slot", 0);
+        ok(wipe() == 0 && upload(2, fac[2], (uint32_t)flen[2]) == 0 && holds(2, 2), "after a wipe a table cannot be sent over what were the sample slots", 0);
+        /* the progress events: one for each piece */
+        fresh(0x8000); ev_pieces = 0; upload(0, fac[3], (uint32_t)flen[3]);
+        ok(ev_pieces == (flen[3] + (int)USX_CHUNK - 1) / (int)USX_CHUNK, "the number of progress events is not the number of pieces", ev_pieces);
+    }
+
     /* power goes at every flash operation */
     {
         static uint8_t base[0x20000];
@@ -242,7 +310,7 @@ int main(int argc, char **argv)
         for (phase = 0; phase < 4; phase++) {
             /* 0: replace id 1 (old table there); 1: first table of an empty area; 2: delete; 3: wipe */
             fresh(0x20000);
-            if (phase != 1) { upload(0, fac[13], (uint32_t)flen[13]); upload(1, fac[14], (uint32_t)flen[14]); upload(2, fac[10], (uint32_t)flen[10]); }
+            if (phase != 1) { upload(0, fac[13], (uint32_t)flen[13]); upload(1, fac[14], (uint32_t)flen[14]); upload(2, fac[10], (uint32_t)flen[10]); upload(3, fac[1], (uint32_t)flen[1]); }   /* the last one is long: it spans sectors */
             memcpy(base, area, asize);
             nops = 0;
             if (phase == 0 || phase == 1) upload(1, fac[7], (uint32_t)flen[7]);
@@ -250,11 +318,11 @@ int main(int argc, char **argv)
             else wipe();
             total = nops;
             ok(total >= 1, "an operation made too few flash operations to test", (double)total);
-            for (mode = 0; mode < 3; mode++)
-                for (k = 0; k < total; k++) {
+            for (mode = 0; mode < 4; mode++)
+                for (k = 0; k < total * (mode == 3 ? 12 : 1); k++) {
                     int st, a, b;
                     memcpy(area, base, asize); dead = 0; usx_w.active = 0;
-                    cutmode = mode; ops_left = k;
+                    cutmode = mode; ops_left = k % total;
                     if (phase == 0 || phase == 1) st = upload(1, fac[7], (uint32_t)flen[7]);
                     else if (phase == 2) st = c1(0x17, 1);
                     else st = wipe();
@@ -263,15 +331,20 @@ int main(int argc, char **argv)
                     wt_utab_scan(area, asize, &u);
                     for (i = 0; i < 32; i++) if (u.blob[i]) ok(wt_pack_check(u.blob[i], u.len[i]) == u.len[i], "a table that fails its check is listed", i);
                     if (phase == 3) {
-                        a = u.count == 0 || (holds(0, 13) && holds(1, 14) && holds(2, 10));
-                        ok(a || mode == 2 || u.count <= 3, "a cut-off wipe left rubbish listed", (double)k);
-                        for (i = 0; i < 32; i++) if (u.blob[i] && i > 2) ok(0, "a cut-off wipe invented a table", i);
+                        a = u.count == 0 || (u.count == 4 && holds(0, 13) && holds(1, 14) && holds(2, 10) && holds(3, 1));
+                        ok(a, "a cut-off wipe left some of the tables and not others", (double)(mode * 100 + k));
                     } else {
                         if (phase == 0) { ok(holds(0, 13) && holds(2, 10), "a cut-off write damaged another table", (double)(mode * 100 + k)); }
                         else if (phase == 1) ok(u.count == 0 || (u.count == 1 && holds(1, 7)), "a cut-off first table left something else", (double)(mode * 100 + k));
                         else ok(holds(0, 13) && holds(2, 10), "a cut-off delete damaged another table", (double)(mode * 100 + k));
                         a = holds(1, 14); b = holds(1, 7);
                         if (phase == 0) ok(a || b, "a cut-off replace left neither the old table nor the new", (double)(mode * 100 + k));
+                        if (phase == 0) {                       /* QA of rc25: a delete after a cut-off replace removes the table, old and new (no older copy comes back) */
+                            static uint8_t keep[0x20000];
+                            memcpy(keep, area, asize);
+                            ok(c1(0x17, 1) == 0 && ({ wt_utab_scan(area, asize, &u); !u.blob[1] && holds(0, 13) && holds(2, 10); }), "a delete after a cut-off replace left a table behind", (double)(mode * 100 + k));
+                            memcpy(area, keep, asize); usx_w.active = 0;
+                        }
                         if (phase == 2) ok(a || (u.blob[1] == NULL), "a cut-off delete left a table that is not the old one", (double)(mode * 100 + k));
                     }
                     /* sending again: either it works, or the area says it is damaged and a wipe makes it work */

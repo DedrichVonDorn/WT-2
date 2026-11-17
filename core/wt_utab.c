@@ -143,6 +143,10 @@ int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, u
     if (!area || id < 0 || id >= WTU_IDS || len < WTP_HDR || len > WTU_MAXLEN || sum > 0xFFFFu) return WTU_E_ARG;
     wt_utab_scan(area, size, &u);
     if (!u.present) {                                           /* nothing here yet: start the area (one sector, the rest as it is used) */
+        /* QA of rc25: these 240 KiB are also where the FM-1's three user sample slots live (80 KiB each, "FSMP" header). WT-2 does not play
+         * them, but they may hold someone's samples: never erase them on a first upload; the host has to wipe (TWIPE, asked for in words) */
+        for (s0 = 0; s0 < 3u * WTU_SLOT; s0 += WTU_SLOT)
+            if (s0 + 4u <= size && area[s0] == 'F' && area[s0 + 1] == 'S' && area[s0 + 2] == 'M' && area[s0 + 3] == 'P') return WTU_E_DAMAGED;
         uint8_t M[4] = {'W', 'T', 'U', '1'};            /* a local, not a constant: the flash driver reads its source from RAM */
         if (io->erase(0) || io->prog(0, M, 4)) return WTU_E_FLASH;
         wt_utab_scan(area, size, &u);

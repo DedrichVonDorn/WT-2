@@ -222,7 +222,7 @@ static int wt_boot(void)
 /* ---- rc25 (card #1462): tables sent over USB (wt_usx.c) ---- */
 #if WT_NODRUMS
 static int usx_io_erase(uint32_t off) { return st_erase(USX_BASE + off); }
-static int usx_io_prog(uint32_t off, const uint8_t *src, uint32_t n) { return st_prog(USX_BASE + off, src, n); }
+static int usx_io_prog(uint32_t off, const uint8_t *src, uint32_t n) { audio_silence(); return st_prog(USX_BASE + off, src, n); }   /* QA of rc25: a program stops the audio code like an erase does */
 static void usx_io_idle(void) { fm1_wdt_feed(); }
 static const wt_utab_io_t usx_io = {usx_io_erase, usx_io_prog, usx_io_idle};
 static const uint8_t *usx_port_area(uint32_t *size) { *size = USX_SIZE; return ut_area(); }
@@ -240,6 +240,7 @@ static void usx_port_event(int ev, int id)
     char nm[12];
     nm[0] = 0;
     if (ev == USX_EV_BEGIN) { ui_toast("RECEIVING A TABLE", "KEEP POWER ON"); return; }
+    if (ev == USX_EV_PIECE) { char pc[24]; fmt_int(pc, (int)(usx_w.got * 100u / usx_w.len)); str_cpy(pc + str_len(pc), " PERCENT", 10); ui_toast("RECEIVING A TABLE", pc); return; }
     ut_scan();                                  /* what the flash holds now */
     if (ev == USX_EV_WIPED) { int k; for (k = 0; k < WTU_IDS; k++) wt_tabs_forget(3 + WT_PACK_COUNT + k); ui_toast("USER TABLES ERASED", ""); return; }
     if (id >= 0 && id < WTU_IDS) wt_tabs_forget(3 + WT_PACK_COUNT + id);

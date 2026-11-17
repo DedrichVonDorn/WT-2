@@ -66,6 +66,7 @@ int wt_utab_header(uint8_t hdr[WTU_ENT], int id, const uint8_t *blob, int len);
  * whole table has arrived and passed its checks. All flash access goes through wt_utab_io_t (the keyboard's flash code, or a
  * simulated flash in the tests); offsets are from the start of the area. */
 #define WTU_SECTOR 4096u
+#define WTU_SLOT 0x14000u               /* the FM-1's user sample slots share this area: 3 of 80 KiB (firmware/src/app/slots.c) */
 #define WTU_MAXLEN 4352u                /* the longest packed table that is accepted (16 frames of 127 harmonics are 4,176 bytes) */
 #define WTU_ALLOFF_NONE 0
 enum { WTU_OK = 0, WTU_E_NONE = 1, WTU_E_BAD = 2, WTU_E_ORDER = 3, WTU_E_ARG = 4, WTU_E_FLASH = 6, WTU_E_FULL = 7, WTU_E_DAMAGED = 9 };

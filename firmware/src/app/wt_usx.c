@@ -24,11 +24,11 @@
  *   17 TDEL id                       -> 17 st
  *   18 TWIPE 'U' 'T' 'A' 'B'         -> 18 st                (erases the whole area: the only way to get the space of old tables back)
  * st: 0 ok, 1 no such table, 2 not a good table (checks failed), 3 out of order, 4 bad argument, 6 flash failed, 7 no room (TWIPE,
- * then send the tables again), 8 no flash, 9 the area is damaged (TWIPE). */
+ * then send the tables again), 8 no flash, 9 the area is damaged, or it holds the FM-1's sample slots ("FSMP"): TWIPE erases it for good. */
 #include "wt_int.h"
 
 #if WT_NODRUMS
-enum { USX_EV_BEGIN = 1, USX_EV_SAVED, USX_EV_DELETED, USX_EV_WIPED, USX_EV_FAILED };
+enum { USX_EV_BEGIN = 1, USX_EV_SAVED, USX_EV_DELETED, USX_EV_WIPED, USX_EV_FAILED, USX_EV_PIECE };
 #define USX_CHUNK 112u
 
 static wt_utab_w_t usx_w;
@@ -121,10 +121,10 @@ static uint32_t usx_reply(const uint8_t *q, uint32_t n, uint8_t *o, uint32_t m)
         else if ((got = usx_unpack7(q + 2, n - 2u, buf)) < 0 || (uint32_t)got > USX_CHUNK) st = WTU_E_ARG;
         else {
             st = usx_st(wt_utab_put(&usx_w, buf, (uint32_t)got));
-            if (!st) { usx_exp = (uint8_t)((usx_exp + 1u) & 127u); usx_have = 1; }
+            if (!st) { usx_exp = (uint8_t)((usx_exp + 1u) & 127u); usx_have = 1; usx_port_event(USX_EV_PIECE, usx_w.id); }
             else if (st == WTU_E_FLASH) usx_port_event(USX_EV_FAILED, usx_w.id);
         }
-        o[m++] = (uint8_t)st; o[m++] = seq;
+        o[m++] = (uint8_t)st; o[m++] = (uint8_t)(seq & 127u);       /* QA of rc25: seq is the request's byte, not yet checked */
         break; }
     case 0x14: {
         int tid = usx_w.id;

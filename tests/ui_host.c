@@ -204,6 +204,7 @@ static void usx_port_event(int ev, int id)       /* as wt_app.c's */
     char nm[12];
     nm[0] = 0;
     if (ev == USX_EV_BEGIN) { ui_toast("RECEIVING A TABLE", "KEEP POWER ON"); return; }
+    if (ev == USX_EV_PIECE) { char pc[24]; fmt_int(pc, (int)(usx_w.got * 100u / usx_w.len)); str_cpy(pc + str_len(pc), " PERCENT", 10); ui_toast("RECEIVING A TABLE", pc); return; }
     ut_scan();
     if (ev == USX_EV_WIPED) { int k; for (k = 0; k < WTU_IDS; k++) wt_tabs_forget(32 + k); ui_toast("USER TABLES ERASED", ""); return; }
     if (id >= 0 && id < WTU_IDS) wt_tabs_forget(32 + id);

@@ -4554,7 +4554,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24e"
+#define WT2_VERSION "rc24f"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4735,7 +4735,7 @@ static void wui_content_page(void)
         {   int fid = fx_flag_id(wui.page);
             int32_t px = 6 + text_w(&FONT_M, pg->title) + 8, left = px;
             if (fid >= 0) { fx_pill(px, pill_y(), fx_flag_on(fid)); left = px + PILL_W + 6; }
-            if (!pop_showing) {
+            if (!pop_showing && !wui.popup) {                                    /* (the metronome and transpose pop-ups do not set pop_showing: their sheet starts at y 27, under the top of the name: QA of rc24e) */
                 char cnt[16], sc[16], pc[8];
                 const char *cm = ui_p[P_CPUMODE] == 2 ? "SAVE" : synth.lane_budget < WT_NVOICES * 2 * WT_MAXUNI ? "LIMIT" : "";
                 int32_t pw = text_w(&FONT_XS, "100%"), cpw = text_w(&FONT_XS, "CPU"), full = pw + 4 + cpw + (cm[0] ? 4 + text_w(&FONT_XS, cm) : 0), avail = HDR_R - left;

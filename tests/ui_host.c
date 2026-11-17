@@ -2066,6 +2066,13 @@ int main(int argc, char **argv)
         }
         CHECK(!bad, "rc24e: %d pages put the patch name off its own line or past x 226", bad);
         CHECK(!nopct, "rc24e: %d pages have no CPU percentage in the corner", nopct);
+        {   /* a pop-up open (the metronome's): no part of the name above its sheet */
+            int top = 0;
+            wui.page = (int8_t)page_named("FILTER"); wui.popup = 1; wui.dirty = 1; wui_draw();
+            for (y = 0; y < 27; y++) for (x = 0; x < 240; x++) top += fb[y * 240 + x] == C_KORANGE;
+            CHECK(!top, "rc24f: a pop-up is open and %d orange pixels of the patch name show above its sheet", top);
+            wui.popup = 0;
+        }
         str_cpy(wui.pname, keep, 15); wui.page = (int8_t)saved; wui.dirty = 1;
     }
     /* ---- rc24 (QA of the FILTER curve): fp_resp against the exact response of the synth's own two-pole filter, in floating point ---- */

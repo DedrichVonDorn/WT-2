@@ -106,7 +106,10 @@ fi
 if [ "${WT_FIRMWARE_ONLY:-0}" = 1 ]; then
   echo "Firmware-only validation: editor/WASM rebuild and WASM suites explicitly skipped (WT_FIRMWARE_ONLY=1)."
 elif command -v emcc >/dev/null 2>&1; then
-  ./web/build.sh >/dev/null && node web/test_wasm.mjs && ./web/build-wt2.sh >/dev/null && node web/test_wasm2.mjs
+  ./web/build.sh >/dev/null && node web/test_wasm.mjs && ./web/build-wt2.sh >/dev/null
+  # rc26 (card #1460): the editor's 32 tables against the Mac build of the core
+  cc -O1 -std=gnu99 -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt2_table_ref tests/wt2_table_ref.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c -lm && ./build/wt2_table_ref > build/wt2_table_ref.txt
+  node web/test_wasm2.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

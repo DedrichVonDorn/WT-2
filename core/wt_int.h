@@ -61,4 +61,28 @@ uint32_t wt_utab_room(const wt_utab_t *u, uint32_t size);
 uint32_t wt_utab_sum(const uint8_t *blob, int len);
 int wt_utab_entries(const uint8_t *area, uint32_t size, int id, uint32_t *at, int max);
 int wt_utab_header(uint8_t hdr[WTU_ENT], int id, const uint8_t *blob, int len);
+
+/* the writer (card #1462): tables sent to the keyboard are appended to the area a chunk at a time and only become valid when the
+ * whole table has arrived and passed its checks. All flash access goes through wt_utab_io_t (the keyboard's flash code, or a
+ * simulated flash in the tests); offsets are from the start of the area. */
+#define WTU_SECTOR 4096u
+#define WTU_MAXLEN 4352u                /* the longest packed table that is accepted (16 frames of 127 harmonics are 4,176 bytes) */
+#define WTU_ALLOFF_NONE 0
+enum { WTU_OK = 0, WTU_E_NONE = 1, WTU_E_BAD = 2, WTU_E_ORDER = 3, WTU_E_ARG = 4, WTU_E_FLASH = 6, WTU_E_FULL = 7, WTU_E_DAMAGED = 9 };
+typedef struct {
+    int (*erase)(uint32_t off);                                         /* erase the 4 KiB sector at off; 0 = ok */
+    int (*prog)(uint32_t off, const uint8_t *src, uint32_t n);          /* program n bytes (bits only go 1 to 0); 0 = ok */
+    void (*idle)(void);                                                 /* between slow steps (feeds the watchdog); may be NULL */
+} wt_utab_io_t;
+typedef struct {
+    const wt_utab_io_t *io;
+    const uint8_t *area;
+    uint32_t size, at, len, sum, got;
+    int id, active;
+} wt_utab_w_t;
+int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, uint32_t size, int id, uint32_t len, uint32_t sum);
+int wt_utab_put(wt_utab_w_t *w, const uint8_t *p, uint32_t n);
+int wt_utab_end(wt_utab_w_t *w);
+int wt_utab_delete(const wt_utab_io_t *io, const uint8_t *area, uint32_t size, int id);      /* WTU_OK, WTU_E_NONE, WTU_E_FLASH */
+int wt_utab_wipe(const wt_utab_io_t *io, const uint8_t *area, uint32_t size);
 #endif

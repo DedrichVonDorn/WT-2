@@ -123,6 +123,18 @@ static void tab_drop(tab_ent *e)
     tabs.evictions++;
 }
 
+/* The flash now holds something else (or nothing) behind table number id: a user table was sent, deleted, or the area wiped. What was
+ * built from the old bytes goes (silence until the new table is built, which the next poll starts); a number that had no table and
+ * played table 0 is asked again. */
+static void wt_tabs_forget(int id)
+{
+    tab_ent *e = tab_find(id);
+    if (e) tab_drop(e);
+    if (id >= 3 && id < WT_TABLE_IDS && ((tabs.alias[id >> 5] >> (id & 31)) & 1)) { tab_port_set(id, NULL); tabs.alias[id >> 5] &= ~(1u << (id & 31)); }
+    if (tabs.missing == id) tabs.missing = -1;
+    if (tabs.full == id) tabs.full = -1;
+}
+
 static int tab_free_units(void)
 {
     int u, n = 0;

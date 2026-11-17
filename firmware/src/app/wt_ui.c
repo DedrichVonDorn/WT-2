@@ -1437,6 +1437,7 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
  *   05 COMMIT slot mode name[11]  -> 05 status      (mode 0 save to the slot, 1 play it now, 2 both)
  *   06 GET slot offlo offhi cnt   (slot 127: the sound playing now) -> 06 status offlo offhi cnt vals..   (offsets are 14 bits: a byte holds 7)
  *   07 ERASE slot                 -> 07 status
+ *   10..18 (WT-2 from rc25)       user wavetables: wt_usx.c has the messages
  * status 0 ok, 1 empty slot, 2 incomplete, 3 out of order, 4 bad slot, 5 busy, 6 flash failed */
 static int16_t xstage[P_COUNT];
 static int xstaged;
@@ -1500,6 +1501,10 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
         int slot = n > 1 ? q[1] : 255;
         if (slot >= NUSER) st = 4; else { wq_put(WC_ALLOFF, 0, 0); if (user_write(slot, 0, 0)) st = 6; }
         o[m++] = 7; o[m++] = (uint8_t)st; break; }
+#if WT_NODRUMS
+    case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17: case 0x18:     /* rc25: user tables (wt_usx.c) */
+        m = usx_reply(q, n, o, m); break;
+#endif
     default: o[m++] = 0x7F; o[m++] = q[0]; break;
     }
     o[m++] = 0xF7;
@@ -4584,7 +4589,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24g"
+#define WT2_VERSION "rc25"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

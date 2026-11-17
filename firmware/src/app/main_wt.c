@@ -269,6 +269,9 @@ static void fm1_main(void)
             fl_plain_window_init();                 /* user sample slots read as plaintext through XIP */
             for (k = 0; k < SMP_USER_SLOTS; k++)
                 smp_user_scan(k);
+#if WT_NODRUMS
+            ut_scan();                              /* rc25: the user wavetables in the flash */
+#endif
             ota_boot_cleanup();
         }
     }

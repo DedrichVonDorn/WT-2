@@ -66,8 +66,27 @@ static const int16_t *tab_port_old(int i, int *nint, int *nsrc, int *expand)
     *nint = wt_fac_nint[i]; *nsrc = wt_fac_nsrc[i]; *expand = wt_fac_expand[i];
     return F[i];
 }
-static const uint8_t *tab_port_pack(int id, int *len)      /* 3..31: the packed factory tables; 32..63: user tables (card #1461, none yet) */
+/* rc25 (cards #1461, #1462): the user tables in the flash (core/wt_utab.c), read in place through the plain XIP window, scanned at
+ * power-on and again after each change (wt_usx.c) */
+#include "wt_int.h"
+#define USX_BASE 0xA0000u
+#define USX_SIZE 0x3C000u                           /* 240 KiB: up to the panel's calibration sectors at 0xDC000 */
+static wt_utab_t ut;
+static const uint8_t *ut_area(void) { return flash_ok ? fm1_xip_ptr(USX_BASE) : 0; }
+static void ut_scan(void)
 {
+    const uint8_t *a = ut_area();
+    if (a) wt_utab_scan(a, USX_SIZE, &ut);
+    else { uint8_t *z = (uint8_t *)&ut; uint32_t i; for (i = 0; i < sizeof ut; i++) z[i] = 0; }
+}
+static const uint8_t *tab_port_pack(int id, int *len)      /* 3..31: the packed factory tables; 32..63: the user tables */
+{
+    if (id >= 3 + WT_PACK_COUNT && id < 3 + WT_PACK_COUNT + WTU_IDS) {
+        int k = id - (3 + WT_PACK_COUNT);
+        if (!ut.blob[k]) return 0;
+        *len = ut.len[k];
+        return ut.blob[k];
+    }
     if (id < 3 || id >= 3 + WT_PACK_COUNT) return 0;
     *len = (int)(wt_pack_off[id - 2] - wt_pack_off[id - 3]);
     return wt_pack_data + wt_pack_off[id - 3];
@@ -200,5 +219,32 @@ static int wt_boot(void)
     return rc;
 }
 
+/* ---- rc25 (card #1462): tables sent over USB (wt_usx.c) ---- */
+#if WT_NODRUMS
+static int usx_io_erase(uint32_t off) { return st_erase(USX_BASE + off); }
+static int usx_io_prog(uint32_t off, const uint8_t *src, uint32_t n) { return st_prog(USX_BASE + off, src, n); }
+static void usx_io_idle(void) { fm1_wdt_feed(); }
+static const wt_utab_io_t usx_io = {usx_io_erase, usx_io_prog, usx_io_idle};
+static const uint8_t *usx_port_area(uint32_t *size) { *size = USX_SIZE; return ut_area(); }
+static const wt_utab_io_t *usx_port_io(void) { return &usx_io; }
+static void usx_port_alloff(void) { wq_put(WC_ALLOFF, 0, 0); }
+static void usx_port_event(int ev, int id);
+#include "wt_usx.c"
+#endif
+
 /* ---- the screens and controls (wt_ui.c: also built on the Mac by tests/ui_host.c) ---- */
 #include "wt_ui.c"
+#if WT_NODRUMS
+static void usx_port_event(int ev, int id)
+{
+    char nm[12];
+    nm[0] = 0;
+    if (ev == USX_EV_BEGIN) { ui_toast("RECEIVING A TABLE", "KEEP POWER ON"); return; }
+    ut_scan();                                  /* what the flash holds now */
+    if (ev == USX_EV_WIPED) { int k; for (k = 0; k < WTU_IDS; k++) wt_tabs_forget(3 + WT_PACK_COUNT + k); ui_toast("USER TABLES ERASED", ""); return; }
+    if (id >= 0 && id < WTU_IDS) wt_tabs_forget(3 + WT_PACK_COUNT + id);
+    if (ev == USX_EV_SAVED && id >= 0 && ut.blob[id]) { wt_pack_name(ut.blob[id], nm); ui_toast("TABLE SAVED", nm); }
+    else if (ev == USX_EV_DELETED) ui_toast("TABLE DELETED", "");
+    else ui_toast("TABLE NOT SAVED", "");
+}
+#endif

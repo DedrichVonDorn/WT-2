@@ -110,4 +110,115 @@ int wt_utab_header(uint8_t hdr[WTU_ENT], int id, const uint8_t *blob, int len)
     hdr[4] = (uint8_t)(len & 255); hdr[5] = (uint8_t)(len >> 8); hdr[6] = (uint8_t)(s & 255); hdr[7] = (uint8_t)(s >> 8);
     return 0;
 }
+
+/* ---- the writer (card #1462) ----
+ * The order of every write is what makes a power cut harmless (bits only go 1 to 0, so each step only clears bits):
+ *   1 sectors ahead that are not blank are erased (never the one the entry starts in: it holds earlier entries)
+ *   2 the entry's first byte (0xE5), alone: a cut before it leaves the place blank; a cut inside it leaves a byte that is not 0xFF
+ *   3 the other 7 header bytes with the state still 0xFF: a cut anywhere here is passed over (8 bytes) by wt_utab_scan
+ *   4 the state byte to 0xFE: from here the table is passed over by its length
+ *   5 the table, a chunk at a time
+ *   6 after the length and sum are checked against what the flash now holds: the state byte to 0x7E (valid)
+ *   7 every older valid entry of the id: state byte to 0x00
+ * A cut before 6 leaves the old table (if any) in charge; between 6 and 7 both are valid and the later one wins (a delete marks
+ * both: wt_utab_entries). Space is not reclaimed: wt_utab_wipe erases the whole area and the host sends its tables again. */
+static int utab_blank(const uint8_t *p, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) if (p[i] != 0xFF) return 0;
+    return 1;
+}
+
+static int utab_mark(const wt_utab_io_t *io, uint32_t off, uint8_t v)
+{
+    return io->prog(off + 2, &v, 1) ? WTU_E_FLASH : WTU_OK;
+}
+
+int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, uint32_t size, int id, uint32_t len, uint32_t sum)
+{
+    wt_utab_t u;
+    uint8_t hdr[WTU_ENT];
+    uint32_t at, span, lim, s0;
+    w->active = 0;
+    if (!area || id < 0 || id >= WTU_IDS || len < WTP_HDR || len > WTU_MAXLEN || sum > 0xFFFFu) return WTU_E_ARG;
+    wt_utab_scan(area, size, &u);
+    if (!u.present) {                                           /* nothing here yet: start the area (one sector, the rest as it is used) */
+        uint8_t M[4] = {'W', 'T', 'U', '1'};            /* a local, not a constant: the flash driver reads its source from RAM */
+        if (io->erase(0) || io->prog(0, M, 4)) return WTU_E_FLASH;
+        wt_utab_scan(area, size, &u);
+        if (!u.present) return WTU_E_FLASH;
+    }
+    if (u.damaged) return WTU_E_DAMAGED;
+    if (wt_utab_room(&u, size) < len) return WTU_E_FULL;
+    at = u.end; span = WTU_ENT + ((len + 3u) & ~3u);
+    lim = at + span + 4u; if (lim > size) lim = size;           /* the next entry's first word has to read as erased too */
+    for (s0 = at & ~(WTU_SECTOR - 1u); s0 < lim; s0 += WTU_SECTOR) {
+        uint32_t lo = s0 > at ? s0 : at, hi = s0 + WTU_SECTOR < lim ? s0 + WTU_SECTOR : lim;
+        if (utab_blank(area + lo, hi - lo)) continue;
+        if (s0 < at) return WTU_E_DAMAGED;                      /* junk after the last entry in its own sector: only a wipe clears it */
+        if (io->erase(s0)) return WTU_E_FLASH;
+        if (io->idle) io->idle();
+    }
+    hdr[0] = WTU_MARK; hdr[1] = (uint8_t)id; hdr[2] = WTU_ST_HEADER; hdr[3] = 0xFF;
+    hdr[4] = (uint8_t)(len & 255); hdr[5] = (uint8_t)(len >> 8); hdr[6] = (uint8_t)(sum & 255); hdr[7] = (uint8_t)(sum >> 8);
+    if (io->prog(at, hdr, 1) || io->prog(at + 1, hdr + 1, 7)) return WTU_E_FLASH;
+    if (utab_mark(io, at, WTU_ST_BODY)) return WTU_E_FLASH;
+    w->io = io; w->area = area; w->size = size; w->at = at; w->len = len; w->sum = sum; w->got = 0; w->id = id; w->active = 1;
+    return WTU_OK;
+}
+
+int wt_utab_put(wt_utab_w_t *w, const uint8_t *p, uint32_t n)
+{
+    if (!w->active || n > w->len - w->got) return WTU_E_ORDER;
+    if (n && w->io->prog(w->at + WTU_ENT + w->got, p, n)) { w->active = 0; return WTU_E_FLASH; }
+    w->got += n;
+    return WTU_OK;
+}
+
+int wt_utab_end(wt_utab_w_t *w)
+{
+    uint32_t old[32], i;
+    int n, pass;
+    const uint8_t *b;
+    if (!w->active || w->got != w->len) return WTU_E_ORDER;
+    w->active = 0;
+    b = w->area + w->at + WTU_ENT;                              /* what the flash holds now, not what was sent */
+    if (wt_pack_check(b, (int)w->len) != (int)w->len || wt_utab_sum(b, (int)w->len) != w->sum) return WTU_E_BAD;
+    if (utab_mark(w->io, w->at, WTU_ST_VALID)) return WTU_E_FLASH;
+    for (pass = 0; pass < 4; pass++) {                          /* the table is in charge; the ones it replaces go (oldest first) */
+        n = wt_utab_entries(w->area, w->size, w->id, old, 32);
+        for (i = 0; (int)i < n; i++) {
+            if (old[i] == w->at) continue;
+            if (utab_mark(w->io, old[i], WTU_ST_GONE)) return WTU_E_FLASH;
+        }
+        if (n <= 1) break;
+    }
+    return WTU_OK;
+}
+
+int wt_utab_delete(const wt_utab_io_t *io, const uint8_t *area, uint32_t size, int id)
+{
+    uint32_t at[32];
+    int n, i, pass, any = 0;
+    if (id < 0 || id >= WTU_IDS) return WTU_E_ARG;
+    for (pass = 0; pass < 4; pass++) {
+        n = wt_utab_entries(area, size, id, at, 32);
+        if (!n) break;
+        any = 1;
+        for (i = 0; i < n; i++) if (utab_mark(io, at[i], WTU_ST_GONE)) return WTU_E_FLASH;
+    }
+    return any ? WTU_OK : WTU_E_NONE;
+}
+
+int wt_utab_wipe(const wt_utab_io_t *io, const uint8_t *area, uint32_t size)
+{
+    uint8_t M[4] = {'W', 'T', 'U', '1'};                        /* RAM, see wt_utab_begin */
+    uint32_t s;
+    (void)area;
+    for (s = 0; s < size; s += WTU_SECTOR) {                    /* sector 0 first: a cut leaves "no tables" rather than half of them */
+        if (io->erase(s)) return WTU_E_FLASH;
+        if (io->idle) io->idle();
+    }
+    return io->prog(0, M, 4) ? WTU_E_FLASH : WTU_OK;
+}
 #endif /* WT_NODRUMS */

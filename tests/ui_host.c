@@ -57,7 +57,18 @@ static uint8_t host_pfile[1 << 20];
 static const uint8_t *host_pack[29];
 static void tab_port_set(int id, const wt_table_t *t) { wt_synth_set_table(&synth, id, t); }
 static const int16_t *tab_port_old(int i, int *nint, int *nsrc, int *expand) { *nint = host_nint[i]; *nsrc = host_nsrc[i]; *expand = host_exp[i]; return host_old[i]; }
-static const uint8_t *tab_port_pack(int id, int *len) { if (id < 3 || id > 31 || !host_pack[id - 3]) return 0; *len = host_plen[id - 3]; return host_pack[id - 3]; }
+/* rc25 (card #1462): the user-table area as a block of RAM (on the keyboard: the flash at 0xA0000), read like wt_app.c's ut */
+#include "wt_int.h"
+#define USX_SIZE 0x3C000u
+static uint8_t host_uflash[USX_SIZE];
+static wt_utab_t ut;
+static void ut_scan(void) { wt_utab_scan(host_uflash, USX_SIZE, &ut); }
+static const uint8_t *tab_port_pack(int id, int *len)
+{
+    if (id >= 32 && id < 64) { if (!ut.blob[id - 32]) return 0; *len = ut.len[id - 32]; return ut.blob[id - 32]; }
+    if (id < 3 || id > 31 || !host_pack[id - 3]) return 0;
+    *len = host_plen[id - 3]; return host_pack[id - 3];
+}
 static uint32_t tab_port_ms(void) { return fm1_ms; }
 #include "wt_tabs.c"
 static void host_tabs_settle(void) { int q = 0; while (q < 40) { fm1_ms += 10; q = wt_tabs_poll() ? 0 : q + 1; } }
@@ -174,7 +185,33 @@ static int fs_fail, fs_saves;
 int plat_store_load(uint32_t obj, void *dst, uint32_t max) { uint32_t n; if (obj >= OBJ_NOBJ || fs_len[obj] < 0) return -1; n = (uint32_t)fs_len[obj]; if (n > max) n = max; memcpy(dst, fs_obj[obj], n); return (int)n; }
 int plat_store_save(uint32_t obj, const void *src, uint32_t len) { if (fs_fail || obj >= OBJ_NOBJ || len > PLAT_STORE_MAX) return -1; memcpy(fs_obj[obj], src, len); fs_len[obj] = (int)len; fs_saves++; return 0; }
 
+#if WT_NODRUMS
+static int host_uflash_cut = -1;                /* flash operations until the power goes (-1: never), for the tests that cut it */
+static int usx_io_erase(uint32_t off) { if (host_uflash_cut == 0) return -1; if (host_uflash_cut > 0) host_uflash_cut--; memset(host_uflash + off, 0xFF, 4096); return 0; }
+static int usx_io_prog(uint32_t off, const uint8_t *src, uint32_t n) { uint32_t i; if (host_uflash_cut == 0) return -1; if (host_uflash_cut > 0) host_uflash_cut--; for (i = 0; i < n; i++) host_uflash[off + i] &= src[i]; return 0; }
+static const wt_utab_io_t usx_io = {usx_io_erase, usx_io_prog, NULL};
+static int host_alloffs;
+static const uint8_t *usx_port_area(uint32_t *size) { *size = USX_SIZE; return host_uflash; }
+static const wt_utab_io_t *usx_port_io(void) { return &usx_io; }
+static void usx_port_alloff(void) { host_alloffs++; }
+static void usx_port_event(int ev, int id);
+#include "../firmware/src/app/wt_usx.c"
+#endif
 #include "app/wt_ui.c"
+#if WT_NODRUMS
+static void usx_port_event(int ev, int id)       /* as wt_app.c's */
+{
+    char nm[12];
+    nm[0] = 0;
+    if (ev == USX_EV_BEGIN) { ui_toast("RECEIVING A TABLE", "KEEP POWER ON"); return; }
+    ut_scan();
+    if (ev == USX_EV_WIPED) { int k; for (k = 0; k < WTU_IDS; k++) wt_tabs_forget(32 + k); ui_toast("USER TABLES ERASED", ""); return; }
+    if (id >= 0 && id < WTU_IDS) wt_tabs_forget(32 + id);
+    if (ev == USX_EV_SAVED && id >= 0 && ut.blob[id]) { wt_pack_name(ut.blob[id], nm); ui_toast("TABLE SAVED", nm); }
+    else if (ev == USX_EV_DELETED) ui_toast("TABLE DELETED", "");
+    else ui_toast("TABLE NOT SAVED", "");
+}
+#endif
 
 /* ---- helpers ---- */
 static int fails, checks;
@@ -2154,6 +2191,84 @@ int main(int argc, char **argv)
         wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
     }
 #endif
+    /* ---- rc25 (card #1462): your own tables, through the same message handler the keyboard uses (wui_sysex) ---- */
+    {
+        uint8_t o[480], q[8], d[140];
+        int a = P_OSC(0, O_TABLE), id = 35, k, st;
+        uint32_t rl, len;
+        char nm[12];
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+        memset(host_uflash, 0xFF, sizeof host_uflash); ut_scan();
+        q[0] = 1;
+        rl = wui_sysex(q, 1, o);
+        CHECK(rl == 10 && o[4] == 1 && o[5] == 2 && o[8] == NUSER && o[rl - 1] == 0xF7, "rc25: the patch editor's HELLO answer changed (len %u)", rl);
+        q[0] = 2; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 4 + 2 + 11 * NUSER + 1 && o[4] == 2, "rc25: the patch editor's LIST answer changed (len %u)", rl);
+        CHECK(!tab_exists(id) && !strcmp(tl_group(id), "USER"), "rc25: table 35 exists before anything is sent, or is not in the USER group");
+        /* send packed table 5 as id 3 (number 35) */
+#define SYX(...) do { static const uint8_t _q[] = {__VA_ARGS__}; rl = wui_sysex(_q, sizeof _q, o); } while (0)
+        len = (uint32_t)host_plen[5];
+        q[0] = 0x12; q[1] = 3; usx_wr3(q + 2, len); usx_wr3(q + 5, wt_utab_sum(host_pack[5], (int)len));
+        rl = wui_sysex(q, 8, o);
+        CHECK(rl == 8 && o[4] == 0x12 && o[5] == 0 && o[6] == USX_CHUNK && o[rl - 1] == 0xF7 && host_alloffs > 0, "rc25: TBEGIN through wui_sysex (len %u, status %d)", rl, o[5]);
+        CHECK(!strcmp(wui.toast, "RECEIVING A TABLE"), "rc25: no 'receiving' notice while a table comes in (%s)", wui.toast);
+        for (k = 0, st = 0; (uint32_t)k * USX_CHUNK < len && !st; k++) {
+            uint32_t n2 = len - (uint32_t)k * USX_CHUNK > USX_CHUNK ? USX_CHUNK : len - (uint32_t)k * USX_CHUNK;
+            d[0] = 0x13; d[1] = (uint8_t)(k & 127);
+            rl = wui_sysex(d, 2 + usx_pack7(host_pack[5] + (uint32_t)k * USX_CHUNK, n2, d + 2), o);
+            st = o[5];
+        }
+        CHECK(!st, "rc25: a piece of the table was refused (%d)", st);
+        CHECK(!tab_exists(id), "rc25: the table is playable before it was finished");
+        q[0] = 0x14; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 8 && o[5] == 0 && o[6] == 3, "rc25: TEND through wui_sysex (len %u, status %d)", rl, o[5]);
+        wt_pack_name(host_pack[5], nm);
+        CHECK(tab_exists(id) && !strcmp(wui.toast, "TABLE SAVED") && !strcmp(wui.toast2, nm), "rc25: no 'saved' notice with the table's name (%s / %s)", wui.toast, wui.toast2);
+        tab_name(id, nm);
+        CHECK(!memcmp(nm, host_pack[5] + 5, 11), "rc25: the user table has not got its own name in the list");
+        /* a patch that names it: built, and playing */
+        ui_p[a] = (int16_t)id; wq_put(WC_PARAM, (uint8_t)a, (int16_t)id); drain(); host_tabs_settle();
+        CHECK(tab_ptr(id) != NULL && synth.table[id] == tab_ptr(id), "rc25: a patch that names the user table does not get it built and playing");
+        { const wt_table_t *t1 = tab_ptr(id); int same = t1 && t1->nframes == wt_pack_frames(host_pack[5]); CHECK(same, "rc25: the built table has the wrong number of frames"); }
+        /* replace it with table 9 while the patch names it: the old copy goes, the new one is built */
+        len = (uint32_t)host_plen[9];
+        q[0] = 0x12; q[1] = 3; usx_wr3(q + 2, len); usx_wr3(q + 5, wt_utab_sum(host_pack[9], (int)len)); rl = wui_sysex(q, 8, o);
+        for (k = 0, st = 0; (uint32_t)k * USX_CHUNK < len && !st; k++) {
+            uint32_t n2 = len - (uint32_t)k * USX_CHUNK > USX_CHUNK ? USX_CHUNK : len - (uint32_t)k * USX_CHUNK;
+            d[0] = 0x13; d[1] = (uint8_t)(k & 127);
+            rl = wui_sysex(d, 2 + usx_pack7(host_pack[9] + (uint32_t)k * USX_CHUNK, n2, d + 2), o);
+            st = o[5];
+        }
+        CHECK(tab_ptr(id) != NULL, "rc25: the old copy was dropped before the new table was finished");
+        q[0] = 0x14; rl = wui_sysex(q, 1, o);
+        CHECK(o[5] == 0 && tab_find(id) == NULL && synth.table[id] == NULL, "rc25: the old copy is still playing after the table was replaced");
+        host_tabs_settle();
+        CHECK(tab_ptr(id) != NULL && tab_ptr(id)->nframes == wt_pack_frames(host_pack[9]) && synth.table[id] == tab_ptr(id), "rc25: the replacement was not built and playing (frames %d)", tab_ptr(id) ? tab_ptr(id)->nframes : -1);
+        /* delete it while named: silence at once, then the patch plays table 0 with the notice */
+        q[0] = 0x17; q[1] = 3; rl = wui_sysex(q, 2, o);
+        CHECK(o[5] == 0 && !tab_exists(id) && tab_find(id) == NULL && synth.table[id] == NULL, "rc25: the deleted table is still there");
+        host_tabs_settle();
+        CHECK(tabs.missing == 35 || ((tabs.alias[1] >> 3) & 1), "rc25: a patch naming a deleted table was not given table 0 (missing %d)", tabs.missing);
+        /* the power goes while a table is written: the flash model stops, the old table stays */
+        host_uflash_cut = -1; wt_utab_scan(host_uflash, sizeof host_uflash, &ut);
+        len = (uint32_t)host_plen[2];
+        q[0] = 0x12; q[1] = 4; usx_wr3(q + 2, len); usx_wr3(q + 5, wt_utab_sum(host_pack[2], (int)len)); rl = wui_sysex(q, 8, o);
+        host_uflash_cut = 3;
+        for (k = 0, st = 0; (uint32_t)k * USX_CHUNK < len && !st; k++) {
+            uint32_t n2 = len - (uint32_t)k * USX_CHUNK > USX_CHUNK ? USX_CHUNK : len - (uint32_t)k * USX_CHUNK;
+            d[0] = 0x13; d[1] = (uint8_t)(k & 127);
+            rl = wui_sysex(d, 2 + usx_pack7(host_pack[2] + (uint32_t)k * USX_CHUNK, n2, d + 2), o);
+            st = o[5];
+        }
+        CHECK(st == 6, "rc25: a flash that stops was not reported as 'flash failed' (%d)", st);
+        CHECK(!strcmp(wui.toast, "TABLE NOT SAVED"), "rc25: no notice for a table that could not be saved (%s)", wui.toast);
+        host_uflash_cut = -1; ut_scan();
+        CHECK(!ut.blob[4] && !ut.blob[3], "rc25: a table that was cut off is listed");
+        q[0] = 0x14; rl = wui_sysex(q, 1, o);
+        CHECK(o[5] == 3, "rc25: END after a failed piece was accepted (%d)", o[5]);
+        ui_p[a] = 0; wq_put(WC_PARAM, (uint8_t)a, 0); drain(); host_tabs_settle(); wui.toast_t = 0;
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
+    }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 #endif

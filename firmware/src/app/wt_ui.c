@@ -4554,7 +4554,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24c"
+#define WT2_VERSION "rc24d"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4731,8 +4731,7 @@ static void wui_content_page(void)
         if (!pop_showing) cv_text(6, 26, &FONT_XS, wui.sel_latched ? "TURN ANY KNOB  SEL ENDS" : "TURN ANY KNOB WHILE HOLDING SEL", C_GRAY);
     } else {
 #if WT_W2
-        if (osc_ring_at(wui.page) >= 0) { char ht[20]; osc_header(ht); cv_text(6, 3, &FONT_M, ht, C_HI); }
-        else
+        /* rc24c (card #1518): the oscillator pages' n/8 moves to the second row, so the title is as short as any other and the patch name keeps its room */
 #endif
         cv_text(6, 3, &FONT_M, pg->title, C_HI);
 #if WT_W2
@@ -4740,7 +4739,7 @@ static void wui_content_page(void)
             const felucca_font_t *pf = &FONT_M;
             char tt[20], nm[16];
             int room, k;
-            if (osc_ring_at(wui.page) >= 0) osc_header(tt); else str_cpy(tt, pg->title, 19);
+            str_cpy(tt, pg->title, 19);
             room = 228 - (6 + text_w(&FONT_M, tt) + 12);                                   /* the title as it is drawn */
             str_cpy(nm, wui.pname, 15);
             if (text_w(pf, nm) > room) pf = &FONT_B;
@@ -4765,9 +4764,13 @@ static void wui_content_page(void)
 #endif
         if (!pop_showing) {
 #if WT_W2
-        if (osc_ring_at(wui.page) < 0 && !pill_low) {        /* oscillator pages carry their own n/8 in the title */
+        if (!pill_low) {
 #endif
-        fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE);
+#if WT_W2
+        if (osc_ring_at(wui.page) >= 0) { fmt_int(b, osc_ring_at(wui.page) + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, OSC_RING_N); }      /* the place in EDIT's ring (rc24c) */
+        else
+#endif
+        { fmt_int(b, wui.page + 1); i = (int)str_len(b); b[i] = '/'; fmt_int(b + i + 1, NPAGE); }
         cv_text(6, 26, &FONT_XS, b, C_DIM);
 #if WT_W2
         }
@@ -5452,15 +5455,72 @@ static void land_line(const char *s, int base, uint16_t c)     /* a centred line
     if (text_w(f, s) > 236) { f = &FONT_XS; b = 12; }
     cv_text(120 - text_w(f, s) / 2, base - b, f, s, c);
 }
+/* ---- rc24c (card #1490): the landing screen animates in. A small shader, as the visualizer's are, in integer arithmetic: an interference field of
+ * four sine waves (the synth's own sine table) over a grid of 2 x 2 pixel cells, in green with orange at its hottest, that swells, then drains away
+ * while WT-2 and the four lines come up one after another, ending on exactly the screen of rc20b. land_t is the time in ms since the screen
+ * came up: 0 at power-on (the boot code draws that first frame while the tables build: nearly black), then the main loop's clock. From
+ * LAND_END on the frame is the final one. ---- */
+#define LAND_END 2100u
+static uint32_t land_t;
+static uint16_t land_ramp(int v)                       /* a field value 0..255 as a colour: dark green, green, a touch of orange at the top */
+{
+    int g = v < 128 ? v * 2 / 3 : 85 + (v - 128) * 170 / 127, r = v > 215 ? (v - 215) * 6 : 0, bl = v > 170 ? (v - 170) / 4 : 0;
+    r = r > 255 ? 255 : r;
+    return (uint16_t)RGB(r, g > 255 ? 255 : g, bl > 29 ? 29 : bl);
+}
+static int land_env(uint32_t t)                        /* how strong the field is, 0..256: swells over the first 0.5 s, holds, drains away by 1.9 s */
+{
+    if (t >= 1900u) return 0;
+    if (t < 500u) return (int)(t * 256u / 500u);
+    if (t < 1100u) return 256;
+    return (int)((1900u - t) * 256u / 800u);
+}
+static uint16_t land_fade(uint16_t c, uint32_t t, uint32_t t0)        /* a final colour, faded up from black over 350 ms from t0 */
+{
+    int k = t <= t0 ? 0 : t >= t0 + 350u ? 256 : (int)((t - t0) * 256u / 350u);
+    return aa_mix(RGB(0, 0, 0), c, k);
+}
+static void land_plasma(int band, uint32_t t, int env)
+{
+    int x, y, y0 = band * 60;
+    int32_t tt = (int32_t)(t * 3 / 8);
+    for (y = 0; y < 60; y += 2) {
+        int cy = (y0 + y) / 2, row;
+        for (x = 0; x < 240; x += 2) {
+            int cx = x / 2, dx = cx - 60, dy = cy - 60;
+            int32_t d = (dx * dx + dy * dy) >> 3;
+            int32_t sum = wt_sin1024[((cx * 9 + tt) & 1023)] + wt_sin1024[((cy * 11 - tt * 5 / 4) & 1023)] + wt_sin1024[(((cx + cy) * 6 + tt * 2) & 1023)] + wt_sin1024[((d * 3 - tt * 3) & 1023)];
+            int v = (sum + 131068) >> 10;                                    /* 0..255 */
+            uint16_t c;
+            v = (v * v) >> 8;                                                /* more contrast: the bright ridges stand out */
+            v = v * env >> 8;
+            c = swap16(land_ramp(v));
+            for (row = 0; row < 2; row++) { cv_px[(y + row) * 240 + x] = c; cv_px[(y + row) * 240 + x + 1] = c; }
+        }
+    }
+}
 static void landing_band(int band)
 {
+    uint32_t t = land_t;
     cv_begin(240, 60, C_BLACK);
+    if (t < LAND_END) {
+        int env = land_env(t);
+        if (env > 0) land_plasma(band, t, env);
+    }
     cv_oy = -band * 60;
-    cv_text(120 - text_w(&WT2_LOGO, "WT-2") / 2, 15, &WT2_LOGO, "WT-2", LAND_GREEN);
-    land_line("Firmware for FM-1", 86, LAND_GREEN);
-    land_line("Manual & Editor At", 126, LAND_GREEN);
-    land_line("thatsoundshot.com/wt-2/", 150, LAND_ORANGE);
-    land_line("version " WT_FW_VER, 208, LAND_GREEN);
+    if (t >= LAND_END) {
+        cv_text(120 - text_w(&WT2_LOGO, "WT-2") / 2, 15, &WT2_LOGO, "WT-2", LAND_GREEN);
+        land_line("Firmware for FM-1", 86, LAND_GREEN);
+        land_line("Manual & Editor At", 126, LAND_GREEN);
+        land_line("thatsoundshot.com/wt-2/", 150, LAND_ORANGE);
+        land_line("version " WT_FW_VER, 208, LAND_GREEN);
+    } else {                                                                 /* each comes up in turn over the dying field */
+        if (t > 500u) cv_text(120 - text_w(&WT2_LOGO, "WT-2") / 2, 15, &WT2_LOGO, "WT-2", land_fade(LAND_GREEN, t, 500u));
+        if (t > 850u) land_line("Firmware for FM-1", 86, land_fade(LAND_GREEN, t, 850u));
+        if (t > 1050u) land_line("Manual & Editor At", 126, land_fade(LAND_GREEN, t, 1050u));
+        if (t > 1250u) land_line("thatsoundshot.com/wt-2/", 150, land_fade(LAND_ORANGE, t, 1250u));
+        if (t > 1500u) land_line("version " WT_FW_VER, 208, land_fade(LAND_GREEN, t, 1500u));
+    }
     cv_oy = 0;
     cv_blit(0, (uint32_t)band * 60u);
 }
@@ -5480,12 +5540,23 @@ static void landing_band(int band)
     cv_blit(0, (uint32_t)band * 60u);
 }
 #endif
+#if WT_W2
+static void boot_landing_at(uint32_t t) { int band; land_t = t; for (band = 0; band < 4; band++) landing_band(band); lcd_sync(); }
+static void boot_landing(void) { boot_landing_at(0); }                       /* power-on: the animation's first frame, while the tables build */
+#else
 static void boot_landing(void) { int band; for (band = 0; band < 4; band++) landing_band(band); lcd_sync(); }
+#endif
 
 static void wui_draw(void)
 {
     int band;
     wui.anim = 0;
+#if WT_W2
+    if (wui.splash) {                           /* rc24c (card #1490): the landing screen animates in; it redraws every frame until it is final */
+        land_t = wui.splash_t ? fm1_ms - wui.splash_t : 0;
+        if (land_t < LAND_END) wui.anim = 1;
+    }
+#endif
     for (band = 0; band < 4; band++) {
         if (wui.splash) { landing_band(band); continue; }
         cv_begin(240, 60, C_BG);

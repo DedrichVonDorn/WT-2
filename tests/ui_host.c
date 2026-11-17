@@ -369,7 +369,7 @@ int main(int argc, char **argv)
         fm1_ms = wui.splash_t + 3500u;
         wui_input(); CHECK(!wui.splash && wui.page == pg0, "landing did not expire at 3.5 seconds");
         wui.splash = 1; wui.splash_t = 0;
-        boot_landing();
+        boot_landing_at(LAND_END);
         {   /* rc20 (card #1447): black, WT-2 large in green, the address in orange, the version at the bottom; nothing touches the edges */
             int x, y, green_logo = 0, green_l2 = 0, green_l3 = 0, free_rows = 0, orange = 0, green_ver = 0, edge = 0, other = 0, logo_x0 = 240, logo_x1 = -1, ver_x0 = 240, ver_x1 = -1;
             CHECK(fb[0] == C_BLACK && fb[239] == C_BLACK && fb[239 * 240] == C_BLACK && fb[239 * 240 + 239] == C_BLACK, "boot landing corners are not black");
@@ -413,9 +413,10 @@ int main(int argc, char **argv)
                 CHECK(text_w(&WT2_LAND, LV[1]) > 236 && text_w(&FONT_B, LV[2]) > 236, "landing: the long test versions do not reach the fallbacks");
                 CHECK(bot[0] == 207 && bot[1] == 207 && bot[2] == 207, "landing: version baselines differ by face (ink bottoms %d %d %d)", bot[0], bot[1], bot[2]);
                 for (k = 0; k < 3; k++) CHECK(x0[k] >= 2 && x1[k] <= 237 && x0[k] + x1[k] >= 234 && x0[k] + x1[k] <= 246, "landing: version %d not centred on screen (x %d..%d)", k, x0[k], x1[k]);
-                boot_landing();
+                boot_landing_at(LAND_END);
             }
         }
+        wui.splash_t = fm1_ms - (LAND_END + 10u); boot_landing_at(LAND_END);       /* rc24c: these tests are about the final landing screen (the clock says it is final too) */
         snap("rc7_landing");
         {   /* rc20 (QA): the boot code's notices over the landing screen do not land on the version line, and leave it whole */
             int x, y, green = 0, red = 0, ver0 = 0, ver1 = 0;
@@ -427,11 +428,30 @@ int main(int argc, char **argv)
             for (y = 190; y < 214; y++) for (x = 0; x < 240; x++) ver1 += fb[y * 240 + x] == LAND_GREEN;
             CHECK(!green && red > 150 && ver1 == ver0 && ver0 > 120, "landing: the crash notice and the version line collide (green %d in the notice, red %d, version %d -> %d px)", green, red, ver0, ver1);
             snap("rc20_landing_crash_notice");
-            boot_landing();
+            boot_landing_at(LAND_END);
             draw_text_box(0, LAND_FAIL_Y, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
             for (y = 190, ver1 = 0; y < 214; y++) for (x = 0; x < 240; x++) ver1 += fb[y * 240 + x] == LAND_GREEN;
             CHECK(ver1 == ver0, "landing: TABLE BUILD FAILED cuts the version line (%d -> %d px)", ver0, ver1);
-            boot_landing();
+            boot_landing_at(LAND_END);
+        }
+        {   /* rc24c (card #1490): the landing screen animates in and ends on the final screen */
+            int x, y, lit0, lit1, lit2, k;
+            boot_landing_at(0);
+            for (lit0 = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) lit0 += fb[y * 240 + x] != C_BLACK;
+            CHECK(lit0 == 0, "rc24c: the landing's first frame (power-on, while the tables build) is not black (%d px lit)", lit0);
+            boot_landing_at(700);
+            for (lit1 = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) lit1 += fb[y * 240 + x] != C_BLACK;
+            CHECK(lit1 > 30000, "rc24c: at 700 ms the field is not showing (%d px lit)", lit1);
+            boot_landing_at(LAND_END - 1);
+            for (lit2 = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) lit2 += fb[y * 240 + x] != C_BLACK;
+            { uint16_t last[240 * 240]; memcpy(last, fb, sizeof last);
+              boot_landing_at(LAND_END);
+              for (k = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) k += last[y * 240 + x] != fb[y * 240 + x];
+              CHECK(k < 120, "rc24c: the frame just before the end differs from the final screen in %d px", k); }
+            wui.splash = 1; wui.splash_t = fm1_ms; fm1_ms = wui.splash_t + 100u; wui_draw();
+            CHECK(wui.anim, "rc24c: the landing is animating but the screen is not redrawn every frame");
+            fm1_ms = wui.splash_t + LAND_END + 50u; wui_draw();
+            CHECK(!wui.anim, "rc24c: the landing is final but still asks for frames");
         }
         CHECK(wui.splash, "landing dismissed during its first draw");
         press(B_HOME);

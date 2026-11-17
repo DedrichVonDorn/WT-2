@@ -5,3 +5,7 @@ Baseline: rc23b `70b4be1` (267 screens). rc24 (cards #1489, #1494, #1495): the k
 Changed (211 from rc23b): every screen with a header or dials: the header's patch name is large and orange (every page), the dials are the new knob (every page with dials), four in one row where they were 2x2, the FILTER page has its curve, the other dial pages read out the last-turned knob, the GOES TO and SYNC pages' text moved up. The list is `build/changed_screens_rc24.txt` in a test run; the pages unchanged are the pop-up-only screens, STEPS and the sequencer pages (they draw their own header), (the table list and the table notices from rc23 changed too: they carry the new header).
 Of those, 4 differ only in the version string besides: `002_boot_after_crash`, `003_boot_table_build_failed`, `017_landing`, `088_page_about` (`rc23b` > `rc24c`).
 Added: none. Removed: none.
+
+## rc24d (cards #1490, #1518)
+Changed from rc24c: `002_boot_after_crash` and `003_boot_table_build_failed` (the notice is drawn over the landing's first frame, which is black), `017_landing` (the final frame, the same picture as before, 2.1 s after the screen came up), the eight oscillator pages and the screens that show one of them (`021` to `024`, `030` to `033`, `093`, `097`, `100`, `109`, `149`, `244`, `256`, `258` to `266`): the n/8 counter is on the second row and the title is just the page name; `088_page_about` (version rc24d).
+Added (6), group rc24c: `267` to `272_rc24c_landing_NNNN`, the landing screen's animation at 0, 450, 800, 1150, 1500 and 1850 ms.

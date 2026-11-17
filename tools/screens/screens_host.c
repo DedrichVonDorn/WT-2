@@ -180,6 +180,9 @@ int main(int argc, char **argv)
     palette_set(5);
     wui_init();
     drain();
+#if WT_W2
+    fm1_ms = 3000; wui.splash = 1; wui.splash_t = 1;                  /* rc24c: the landing screen is final 2.1 s after it came up */
+#endif
     shot("System", "landing", "Power on: the landing screen (about 3.5 s after ready, or until any button or key)", "Black: WT-2 large in green / Firmware for FM-1 / Manual & Editor At (green) / thatsoundshot.com/wt-2/ (orange) / version rc20b (green).");
     wui.splash = 0;
     for (k = 0; k < NKEYS; k++) if (white_slot[k] >= 0) key_of_slot[white_slot[k]] = k;
@@ -747,6 +750,20 @@ int main(int argc, char **argv)
         press(B_FX);
         wui_load_patch(0); drain(); clear_ui_state(); wui_sync(); host_tabs_settle();
 #endif
+    }
+#endif
+
+#if WT_W2
+    {   /* rc24c (card #1490): the landing screen's animation, frames at 0, 450, 800, 1150, 1500 and 1850 ms after it came up */
+        static const int T[6] = {0, 450, 800, 1150, 1500, 1850};
+        char nm[32];
+        int j;
+        for (j = 0; j < 6; j++) {
+            wui.splash = 1; wui.splash_t = 100000; fm1_ms = 100000u + (uint32_t)T[j] - 17u;
+            snprintf(nm, sizeof nm, "rc24c_landing_%04d", T[j]);
+            shot("rc24c", nm, "Power on: the landing screen, animating in", "A green interference field swells and drains away while WT-2 and the four lines come up one after another; ends on the landing screen above.");
+        }
+        wui.splash = 0;
     }
 #endif
 

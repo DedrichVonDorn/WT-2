@@ -110,6 +110,8 @@ elif command -v emcc >/dev/null 2>&1; then
   # rc26 (card #1460): the editor's 32 tables against the Mac build of the core
   cc -O1 -std=gnu99 -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt2_table_ref tests/wt2_table_ref.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c -lm && ./build/wt2_table_ref > build/wt2_table_ref.txt
   node web/test_wasm2.mjs
+  # rc28 (card #1543): the Serum 1 .fxp converter (the real-file checks need FXP_DIR / FXP_REF_DIR, see web/test_fxp.mjs)
+  node web/test_fxp.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

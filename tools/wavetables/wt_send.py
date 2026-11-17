@@ -41,7 +41,7 @@ def r3(b): return b[0] | b[1] << 7 | b[2] << 14
 def tsum(b): return sum(b) & 0xFFFF
 
 STATUS = {0: 'ok', 1: 'no such table', 2: 'not a good table (the keyboard\'s checks failed)', 3: 'out of order', 4: 'bad argument',
-          6: 'the flash did not take it', 7: 'no room: run "compact" (or "wipe")', 8: 'no flash', 9: 'the area is damaged, or it holds the FM-1\'s sample slots: "wipe --yes" erases it for good ("get" what you want to keep first)'}
+          6: 'the flash did not take it', 7: 'no room: run "compact" (or "wipe")', 8: 'no flash', 9: 'the area is damaged, or it holds the FM-1\'s sample slots (growing tables stop in front of one): "wipe --yes" erases EVERYTHING in the area, your tables as well ("get" what you want to keep first)'}
 
 
 class Failed(Exception):
@@ -154,7 +154,7 @@ def main(argv):
             room, info = kb.list()
             for i, (name, n, s) in sorted(info.items()): print('ID %2d  table %2d  %-11s %5d bytes' % (i, 32 + i, name, n))
             print('%d tables, room for %d more bytes' % (len(info), room))
-            if kb.slots: print('WARNING: the area holds FM-1 sample slots (%s): the first put is refused; "wipe --yes" erases them for good' % ', '.join(str(k + 1) for k in range(3) if kb.slots >> k & 1))
+            if kb.slots: print('WARNING: the area holds FM-1 sample slots (%s): a put is refused when it would erase one (the first put, or tables growing up to it); "wipe --yes" erases the whole area for good, your tables too; the room above counts the slots as free' % ', '.join(str(k + 1) for k in range(3) if kb.slots >> k & 1))
         elif cmd == 'put' and len(argv) == 4:
             blob = open(argv[3], 'rb').read(); kb.put(int(argv[2]), blob); print('table %d sent (%d bytes)' % (32 + int(argv[2]), len(blob)))
         elif cmd == 'get' and len(argv) == 4:

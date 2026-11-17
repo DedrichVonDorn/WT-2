@@ -5,7 +5,7 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 ## To add to the manual
 
 ### Every knob in the Oscillator page's style (rc24g, WT-2 only, Manish 2026-11-16)
-- **Branch** `claude/wt2j-rc24` (2026-11-16 CT), on top of rc24f. BUILD_FACTS_RC24G **No independent QA has run on this yet; it is queued.** Nothing has run on an FM-1.
+- **Branch** `claude/wt2j-rc24` (2026-11-16 CT), on top of rc24f. Built as `out/wt2j-rc24g.fwsc` (609680 bytes, identity FM-1_922), SHA-256 `cdb09ca548aa591a6beb6d6b2409df55d0523d87a869064ba1ce2df483eb8bb0`, from commit `5f89076`: app image 520,432 B (rc24f: 521,056: the old arc code is no longer used there), RAM .data+.bss 91,672 of 98,304, pool 335,576 of 344,064. WT-1 and SMK-37 byte-identical to rc20b's (`d7f896a5...`, `2b6e784b...`). **No independent QA has run on this yet; it is queued.** Nothing has run on an FM-1.
 - **Manish's word:** "There are still plenty of knobs in the UI that aren't stylized like the ones on the Oscillator page ... Perform screen, for example. For ones positioned vertically like the Perform page, it's fine to keep them vertical, just stylize the knobs like the Oscillator page."
 - **One drawing for every knob** (`knob_art` in `firmware/src/app/wt_ui.c`): the groove with its two end dots, the position arc, the modulation ring, the cap. The Oscillator-style dials of rc24 are drawn by it unchanged (pixel for pixel). Where the knob was still drawn the old way:
   - **PERFORM (the four macros):** kept vertical in their column; each knob is the full one (cap, lighter top, rim, white pointer, orange arc). The value is no longer inside the ring: it is on the name's line at the right edge, in orange.

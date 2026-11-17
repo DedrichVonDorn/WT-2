@@ -134,6 +134,16 @@ static int utab_mark(const wt_utab_io_t *io, uint32_t off, uint8_t v)
     return io->prog(off + 2, &v, 1) ? WTU_E_FLASH : WTU_OK;
 }
 
+int wt_utab_slots(const uint8_t *area, uint32_t size)
+{
+    int m = 0, k;
+    for (k = 0; k < 3; k++) {
+        uint32_t o = (uint32_t)k * WTU_SLOT;
+        if (area && o + 4u <= size && area[o] == 'F' && area[o + 1] == 'S' && area[o + 2] == 'M' && area[o + 3] == 'P') m |= 1 << k;
+    }
+    return m;
+}
+
 int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, uint32_t size, int id, uint32_t len, uint32_t sum)
 {
     wt_utab_t u;
@@ -145,8 +155,7 @@ int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, u
     if (!u.present) {                                           /* nothing here yet: start the area (one sector, the rest as it is used) */
         /* QA of rc25: these 240 KiB are also where the FM-1's three user sample slots live (80 KiB each, "FSMP" header). WT-2 does not play
          * them, but they may hold someone's samples: never erase them on a first upload; the host has to wipe (TWIPE, asked for in words) */
-        for (s0 = 0; s0 < 3u * WTU_SLOT; s0 += WTU_SLOT)
-            if (s0 + 4u <= size && area[s0] == 'F' && area[s0 + 1] == 'S' && area[s0 + 2] == 'M' && area[s0 + 3] == 'P') return WTU_E_DAMAGED;
+        if (wt_utab_slots(area, size)) return WTU_E_DAMAGED;
         uint8_t M[4] = {'W', 'T', 'U', '1'};            /* a local, not a constant: the flash driver reads its source from RAM */
         if (io->erase(0) || io->prog(0, M, 4)) return WTU_E_FLASH;
         wt_utab_scan(area, size, &u);
@@ -160,6 +169,7 @@ int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, u
         uint32_t lo = s0 > at ? s0 : at, hi = s0 + WTU_SECTOR < lim ? s0 + WTU_SECTOR : lim;
         if (utab_blank(area + lo, hi - lo)) continue;
         if (s0 < at) return WTU_E_DAMAGED;                      /* junk after the last entry in its own sector: only a wipe clears it */
+        if (s0 % WTU_SLOT == 0 && wt_utab_slots(area, size) & (1 << (s0 / WTU_SLOT))) return WTU_E_DAMAGED;     /* QA of rc25b: growing into a sample slot that was written later: not without a wipe */
         if (io->erase(s0)) return WTU_E_FLASH;
         if (io->idle) io->idle();
     }

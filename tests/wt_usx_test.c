@@ -30,6 +30,8 @@ static uint8_t *area;
 static uint32_t asize;
 static int noflash;
 static long ops_left = -1, nops;           /* operations until the power goes (< 0: never); operations done */
+static uint32_t cut_n;                              /* the size of the program that was cut */
+static int cut_r = -1;                              /* >= 0: a cut program leaves exactly this many bytes done */
 static int cutmode, dead, cut_kind;                 /* cut_kind: what was being done when the power went (1 erase, 2 program) */
 static int alloffs;
 static int ev_last, ev_id, ev_n, ev_pieces;
@@ -55,7 +57,7 @@ static int m_prog(uint32_t off, const uint8_t *src, uint32_t n)
     if (dead) return -1;
     if (off + n > asize || n == 0) { ok(0, "program outside the area", off); return -2; }
     if (ops_left == 0) {
-        dead = 1; cut_kind = 2; r = n > 1 ? rnd() % n : 0;
+        dead = 1; cut_kind = 2; cut_n = n; r = n > 1 ? rnd() % n : 0; if (cut_r >= 0) r = (uint32_t)cut_r < n ? (uint32_t)cut_r : n - 1;
         if (cutmode == 3) { for (i = 0; i < n; i++) { uint32_t d = rnd() % 3u; if (d == 0) area[off + i] &= src[i]; else if (d == 1) area[off + i] &= (uint8_t)(src[i] | rnd()); } }      /* any subset of the bytes, some half done */
         else if (cutmode >= 1) { for (i = 0; i < r; i++) area[off + i] &= src[i]; area[off + r] &= (uint8_t)(src[r] | (cutmode == 2 ? rnd() : 0)); }
         return -1;
@@ -291,6 +293,29 @@ int main(int argc, char **argv)
         { uint32_t at2[8]; int multi = wt_utab_entries(area, asize, 1, at2, 8);
           ok(multi >= 2, "could not make an id with several valid entries", multi);
           ok(upload(1, fac[7], (uint32_t)flen[7]) == 0 && wt_utab_entries(area, asize, 1, at2, 8) == 1 && holds(1, 7), "a finished replace left more than one valid entry", multi); }
+        /* QA of rc25b: a delete cut off after its first mark of a duplicated id leaves the NEWER table, never the older one */
+        { int tries, got = 0;
+          for (tries = 0; tries < 3 && !got; tries++) {
+              long k;
+              fresh(0x20000); upload(1, fac[14], (uint32_t)flen[14]);
+              for (k = 1; k < 100; k++) {
+                  static uint8_t sv[0x20000]; uint32_t at2[8];
+                  memcpy(sv, area, asize); ops_left = k; cutmode = 0; dead = 0;
+                  send_from(1, fac[7], (uint32_t)flen[7], wt_utab_sum(fac[7], flen[7]), 0);
+                  ops_left = -1; dead = 0; usx_w.active = 0;
+                  if (wt_utab_entries(area, asize, 1, at2, 8) >= 2) { got = 1; break; }
+                  memcpy(area, sv, asize);
+              }
+          }
+          ok(got, "could not make two valid entries of one id for the delete test", got);
+          if (got) { ops_left = 1; cutmode = 0; dead = 0; c1(0x17, 1); ops_left = -1; dead = 0; usx_w.active = 0;
+                     ok(holds(1, 7), "a delete cut off after its first mark brought the older table back", 0); } }
+        /* sample slots: TLIST says so; growth into a later slot is refused; a slot header at the start of a blank area refuses */
+        fresh(0x3C000); memcpy(area + 2 * WTU_SLOT, "FSMP", 4);
+        { uint8_t q0[1] = {0x10}; ok(rq(q0, 1) == 0 && rlen == 12 && resp[11] == 4, "TLIST does not report the sample slot", rlen); }
+        fresh(0x3C000); upload(0, fac[1], (uint32_t)flen[1]); memcpy(area + WTU_SLOT, "FSMP", 4); area[WTU_SLOT + 10] = 0x33;
+        for (j = 1; j < 30; j++) { st = upload(j % 32, fac[1], (uint32_t)flen[1]); if (st) break; }
+        ok(st == 9 && area[WTU_SLOT] == 'F' && area[WTU_SLOT + 10] == 0x33, "growth erased or went over a sample slot written after the tables", st);
         /* a sample slot is not erased by the first upload (the area is the FM-1's sample slots too) */
         fresh(0x3C000); memcpy(area, "FSMP", 4); area[100] = 0x12;
         ok(upload(2, fac[2], (uint32_t)flen[2]) == 9 && area[0] == 'F' && area[100] == 0x12, "a first upload erased a sample slot, or did not say so", 0);
@@ -319,16 +344,21 @@ int main(int argc, char **argv)
             total = nops;
             ok(total >= 1, "an operation made too few flash operations to test", (double)total);
             for (mode = 0; mode < 4; mode++)
-                for (k = 0; k < total * (mode == 3 ? 12 : 1); k++) {
+                for (k = 0; k < total * (mode == 3 ? 12 : mode == 1 ? 9 : 1); k++) {
                     int st, a, b;
+                    cut_r = mode == 1 ? (int)(k / total) : -1;       /* mode 1: every prefix length of a program, 0 to 8 bytes (QA: a cut with only the state byte done) */
                     memcpy(area, base, asize); dead = 0; usx_w.active = 0;
                     cutmode = mode; ops_left = k % total;
                     if (phase == 0 || phase == 1) st = upload(1, fac[7], (uint32_t)flen[7]);
                     else if (phase == 2) st = c1(0x17, 1);
                     else st = wipe();
                     ok(st != 0, "a cut-off operation reported success", (double)(phase * 1000 + mode * 100 + k));
-                    ops_left = -1; dead = 0; usx_w.active = 0;            /* the power is back */
+                    ops_left = -1; dead = 0; usx_w.active = 0; cut_r = -1;       /* the power is back */
                     wt_utab_scan(area, asize, &u);
+                    if (phase <= 1 && cut_kind == 2 && cut_n == 7) {        /* QA of rc25b: a cut inside the header's 7-byte program passes over 8 bytes, not a length that was never written */
+                        wt_utab_t ub; wt_utab_scan(base, asize, &ub);
+                        { uint32_t e0 = ub.present ? ub.end : WTU_HDR; ok(u.end <= e0 + WTU_ENT, "a cut inside the entry header lost more than the header's 8 bytes", (double)(u.end - e0)); }
+                    }
                     for (i = 0; i < 32; i++) if (u.blob[i]) ok(wt_pack_check(u.blob[i], u.len[i]) == u.len[i], "a table that fails its check is listed", i);
                     if (phase == 3) {
                         a = u.count == 0 || (u.count == 4 && holds(0, 13) && holds(1, 14) && holds(2, 10) && holds(3, 1));

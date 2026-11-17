@@ -13,7 +13,7 @@
  * Messages: F0 7D 'W' 'T' cmd args F7, 7-bit bytes, one request and one answer each. They are new numbers; 01 to 07 (patches) are
  * untouched. A number (3 septets) is little-endian, 7 bits each. "data" is bytes packed 7 to 8 septets: one septet of the
  * bytes' top bits (bit i for byte i), then their low 7 bits.
- *   10 TLIST                         -> 10 st room(3) count bitmap(5 septets: id 0..31, 7 ids each, lowest first)
+ *   10 TLIST                         -> 10 st room(3) count bitmap(5 septets: id 0..31, 7 ids each, lowest first) slots (bit k: FM-1 sample slot k is in the area)
  *   11 TINFO id                      -> 11 st id len(3) sum(3) name(11, 0 = pad)
  *   12 TBEGIN id len(3) sum(3)       -> 12 st chunk          (silences the voices, makes room, writes the entry's header; sum = the table's
  *                                                              bytes added up, 16 bits; chunk = the most data bytes a TDATA may carry)
@@ -85,6 +85,7 @@ static uint32_t usx_reply(const uint8_t *q, uint32_t n, uint8_t *o, uint32_t m)
         for (i = 0; i < WTU_IDS; i++) if (u.blob[i]) bm[i / 7] |= 1u << (i % 7);
         o[m++] = 0; m += usx_wr3(o + m, room); o[m++] = (uint8_t)u.count;
         for (i = 0; i < 5; i++) o[m++] = (uint8_t)bm[i];
+        o[m++] = (uint8_t)wt_utab_slots(area, size);               /* bit k: sample slot k is in the area (the first upload will refuse until a wipe) */
         break; }
     case 0x11: {
         char nm[12];

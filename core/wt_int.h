@@ -81,6 +81,7 @@ typedef struct {
     uint32_t size, at, len, sum, got;
     int id, active;
 } wt_utab_w_t;
+int wt_utab_slots(const uint8_t *area, uint32_t size);                  /* bit k set: sample slot k ("FSMP" header) starts here */
 int wt_utab_begin(wt_utab_w_t *w, const wt_utab_io_t *io, const uint8_t *area, uint32_t size, int id, uint32_t len, uint32_t sum);
 int wt_utab_put(wt_utab_w_t *w, const uint8_t *p, uint32_t n);
 int wt_utab_end(wt_utab_w_t *w);

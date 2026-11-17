@@ -80,7 +80,7 @@ class Midi:
 
 
 class Keyboard:
-    def __init__(self, tr): self.tr = tr; self.tries = 1
+    def __init__(self, tr): self.tr = tr; self.tries = 1; self.slots = 0
 
     def call(self, cmd, args=b'', timeout=5):
         msg = bytes([0xF0, 0x7D, 0x57, 0x54, cmd]) + args + b'\xF7'
@@ -99,6 +99,7 @@ class Keyboard:
     def list(self):
         r = self.ok(self.call(0x10)); room, count, bm = r3(r[0:3]), r[3], r[4:9]
         ids = [i for i in range(32) if bm[i // 7] >> (i % 7) & 1]
+        self.slots = r[9] if len(r) > 9 else 0
         info = {}
         for i in ids:
             t = self.ok(self.call(0x11, bytes([i])))
@@ -153,6 +154,7 @@ def main(argv):
             room, info = kb.list()
             for i, (name, n, s) in sorted(info.items()): print('ID %2d  table %2d  %-11s %5d bytes' % (i, 32 + i, name, n))
             print('%d tables, room for %d more bytes' % (len(info), room))
+            if kb.slots: print('WARNING: the area holds FM-1 sample slots (%s): the first put is refused; "wipe --yes" erases them for good' % ', '.join(str(k + 1) for k in range(3) if kb.slots >> k & 1))
         elif cmd == 'put' and len(argv) == 4:
             blob = open(argv[3], 'rb').read(); kb.put(int(argv[2]), blob); print('table %d sent (%d bytes)' % (32 + int(argv[2]), len(blob)))
         elif cmd == 'get' and len(argv) == 4:
@@ -166,14 +168,16 @@ def main(argv):
         elif cmd == 'compact':
             import os, tempfile, shutil
             room, info = kb.list(); keep = {i: kb.get(i, n) for i, (name, n, s) in info.items()}
+            if not keep or kb.slots:                                # QA of rc25b: nothing of ours to keep, or sample slots here: compact would erase what is not ours
+                if '--yes' not in argv: raise Failed('the area holds %s: compact would erase it. Use "wipe --yes" if that is what you want' % ('FM-1 sample slots' if kb.slots else 'no tables'))
             for i, b in keep.items():
                 if tsum(b) != info[i][2]: raise Failed('table ID %d read back wrong; nothing was erased' % i)
             mine = backup is None
             backup = backup or tempfile.mkdtemp(prefix='wt_tables_')      # a copy on disk BEFORE the erase, always (QA of rc25)
             os.makedirs(backup, exist_ok=True)
             for i, b in keep.items(): open(os.path.join(backup, 'table_%02d.wtb' % i), 'wb').write(b)
-            kb.wipe()
             try:
+                kb.wipe()
                 for i, b in sorted(keep.items()):
                     for attempt in range(3):
                         try: kb.put(i, b, progress=lambda s: None); break
@@ -181,7 +185,7 @@ def main(argv):
                             if attempt == 2: raise
                             time.sleep(1)
             except Failed as e:
-                raise Failed('%s while sending table ID %d back. Your tables are safe in %s: send them again with "put ID FILE" for each table_NN.wtb' % (e, i, backup))
+                raise Failed('%s. Your tables are safe in %s: send them again with "put ID FILE" for each table_NN.wtb' % (e, backup))
             room2, _ = kb.list(); print('%d tables kept; room was %d bytes, now %d' % (len(keep), room, room2))
             if mine: shutil.rmtree(backup)
             else: print('copies kept in', backup)

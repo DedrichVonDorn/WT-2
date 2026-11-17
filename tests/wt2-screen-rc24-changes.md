@@ -13,3 +13,6 @@ Added (6), group rc24c: `267` to `272_rc24c_landing_NNNN`, the landing screen's 
 ## rc24e (card #1518)
 Changed from rc24d: every screen with a page header (210, the landing screens 017 and 272 only in the version line): the patch name is on its own second line in orange, the CPU readout is in the top-right corner of the title row, the page counter and the scale are at the right of the second row. Pages with their own header (STEPS, BATTERY) and the screens that are pop-ups over the page are as before where the header is dimmed or hidden. The version string is `rc24f`.
 Added: none. Removed: none.
+
+## rc24g
+Changed from rc24f: the screens with a knob that was not the Oscillator page's: PERFORM, METRONOME, SAVE (and its states), STEPS (and its states), the metronome and transpose pop-ups; and the version screens. The list is in a test run's `build/changed_rc24g.txt`.

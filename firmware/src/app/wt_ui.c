@@ -3646,6 +3646,34 @@ static void wui_knob_strip(void)
     cv_rect(0, 149, 240, 1, RGB(70, 70, 70));
     dial_strip = 1;
 }
+/* rc25 (Manish: "stylize the knobs like the Oscillator page" everywhere): the knob drawing every dial of the UI shares. A groove with its two end dots, the position arc
+ * from f0 to f (per mille; arc_col), the modulation ring (lo, hi, now: per mille, -1 for none) and the cap. compact: the cap alone, dark, for a value written on it;
+ * otherwise a cap with a lighter top, a rim and a white pointer. Proportions are SHRUB's (card #1493): every size is given for a ring radius of 21.5 px. */
+static void knob_art(int32_t cx, int32_t cy, int32_t r, int f, int f0, int lo, int hi, int now, int compact, uint16_t arc_col)
+{
+    int32_t R = r * 16 + 8, cx16 = cx * 16 + 8, cy16 = cy * 16 + 8, ang = frac_deg(f);
+#define KS(v) ((v) * R / 344)
+    int32_t idx = ((ang * 1024) / 360) & 1023, sx = wt_sin1024[idx], sc = wt_sin1024[(idx + 256) & 1023], da = ((144 * 1024) / 360) & 1023;
+    aa_ring(cx16, cy16, R, KS(26), -135, 135, dial_strip ? RGB(14, 14, 14) : C_KTRACK);
+    aa_disc(cx16 + R * wt_sin1024[da] / 32768, cy16 - R * wt_sin1024[(da + 256) & 1023] / 32768, KS(20), RGB(96, 96, 96));      /* the groove's end dots */
+    aa_disc(cx16 - R * wt_sin1024[da] / 32768, cy16 - R * wt_sin1024[(da + 256) & 1023] / 32768, KS(20), RGB(96, 96, 96));
+    if (f >= f0) { if (f > f0) aa_ring(cx16, cy16, R, KS(18), frac_deg(f0), ang, arc_col); }
+    else aa_ring(cx16, cy16, R, KS(18), ang, frac_deg(f0), arc_col);
+    if (lo >= 0 || hi >= 0) {
+        int32_t MR = R + KS(80);
+        aa_ring(cx16, cy16, MR, KS(38), frac_deg(lo), frac_deg(hi), RGB(0, 70, 24));
+        aa_amax = 14; aa_ring(cx16, cy16, MR, KS(11), frac_deg(lo), frac_deg(hi), C_KRANGE); aa_amax = 16;
+        if (now >= 0) { int32_t ni = ((frac_deg(now) * 1024) / 360) & 1023, mx = cx16 + MR * wt_sin1024[ni] / 32768, my = cy16 - MR * wt_sin1024[(ni + 256) & 1023] / 32768;
+            aa_disc(mx, my, KS(52), C_KRANGE); aa_disc(mx, my, KS(30), C_WHITE); }
+    }
+    aa_amax = 8; aa_disc(cx16, cy16 + KS(28), KS(300), C_BLACK); aa_amax = 16;                         /* a shadow under the cap */
+    aa_discg(cx16, cy16, KS(284), RGB(42, 42, 42), RGB(5, 5, 5));                                      /* the cap ... */
+    if (compact) return;
+    aa_discg(cx16, cy16, KS(220), RGB(96, 96, 96), RGB(44, 44, 44));                                   /* ... its top ... */
+    aa_amax = 8; aa_ring(cx16, cy16, KS(214), KS(8), 0, 360, RGB(140, 140, 140)); aa_amax = 16;       /* ... and its rim */
+    aa_stroke(cx16 + KS(88) * sx / 32768, cy16 - KS(88) * sc / 32768, cx16 + KS(190) * sx / 32768, cy16 - KS(190) * sc / 32768, KS(22), RGB(247, 247, 247));
+#undef KS
+}
 #endif
 #if WT_W2
 /* ---- rc24 (cards #1494, #1493): the FILTER page's response curve, in the room the one-row dials leave (SHRUB's filter page has one). A drawing of
@@ -3770,21 +3798,7 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
 #if WT_W2
     {   /* rc24 (cards #1489, #1493): SHRUB's knob, every size in its proportions (they are given for R = 21.5 px = 344 sixteenths), in Orange and
          * Bright Terminal Green: a groove, the position arc, a cap with a pointer, the modulation range outside, then the name and the value. */
-        int32_t R = r * 16 + 8, cx16 = cx * 16 + 8, cy16 = cy * 16 + 8, ang = frac_deg(f);
-#define KS(v) ((v) * R / 344)
-        int32_t idx = ((ang * 1024) / 360) & 1023, sx = wt_sin1024[idx], sc = wt_sin1024[(idx + 256) & 1023], da = ((144 * 1024) / 360) & 1023;
-        aa_ring(cx16, cy16, R, KS(26), -135, 135, dial_strip ? RGB(14, 14, 14) : C_KTRACK);
-        aa_disc(cx16 + R * wt_sin1024[da] / 32768, cy16 - R * wt_sin1024[(da + 256) & 1023] / 32768, KS(20), RGB(96, 96, 96));      /* the groove's end dots */
-        aa_disc(cx16 - R * wt_sin1024[da] / 32768, cy16 - R * wt_sin1024[(da + 256) & 1023] / 32768, KS(20), RGB(96, 96, 96));
-        if (f >= f0) { if (f > f0) aa_ring(cx16, cy16, R, KS(18), frac_deg(f0), ang, C_KORANGE); }
-        else aa_ring(cx16, cy16, R, KS(18), ang, frac_deg(f0), C_KORANGE);
-        if (lo >= 0 || hi >= 0) {
-            int32_t MR = R + KS(80);
-            aa_ring(cx16, cy16, MR, KS(38), frac_deg(lo), frac_deg(hi), RGB(0, 70, 24));
-            aa_amax = 14; aa_ring(cx16, cy16, MR, KS(11), frac_deg(lo), frac_deg(hi), C_KRANGE); aa_amax = 16;
-            if (now >= 0) { int32_t ni = ((frac_deg(now) * 1024) / 360) & 1023, mx = cx16 + MR * wt_sin1024[ni] / 32768, my = cy16 - MR * wt_sin1024[(ni + 256) & 1023] / 32768;
-                aa_disc(mx, my, KS(52), C_KRANGE); aa_disc(mx, my, KS(30), C_WHITE); }
-        }
+        knob_art(cx, cy, r, f, f0, lo, hi, now, dial_compact, C_KORANGE);
         if (dial_compact) {
             if (!(modmode && dest)) wui_value(b, id, shown);
             {   int32_t mw = r * 3 / 2;
@@ -3799,12 +3813,6 @@ static void wui_dial(int id, const char *label, int32_t cx, int32_t cy, int32_t 
             }
             return;
         }
-        aa_amax = 8; aa_disc(cx16, cy16 + KS(28), KS(300), C_BLACK); aa_amax = 16;                         /* a shadow under the cap */
-        aa_discg(cx16, cy16, KS(284), RGB(42, 42, 42), RGB(5, 5, 5));                                      /* the cap ... */
-        aa_discg(cx16, cy16, KS(220), RGB(96, 96, 96), RGB(44, 44, 44));                                   /* ... its top ... */
-        aa_amax = 8; aa_ring(cx16, cy16, KS(214), KS(8), 0, 360, RGB(140, 140, 140)); aa_amax = 16;       /* ... and its rim */
-        aa_stroke(cx16 + KS(88) * sx / 32768, cy16 - KS(88) * sc / 32768, cx16 + KS(190) * sx / 32768, cy16 - KS(190) * sc / 32768, KS(22), RGB(247, 247, 247));
-#undef KS
         if (!(modmode && dest)) wui_value(b, id, shown);
         if (dial_xs) { cv_text(cx - text_w(&FONT_XS, label) / 2, cy + 19, &FONT_XS, label, C_WHITE); return; }
         {   char lab[16];
@@ -4051,8 +4059,12 @@ static void seq_rtext(int32_t rx, int32_t y, const felucca_font_t *f, const char
 #define SQ_KY 164
 static void seq_dial(int32_t cx, const char *label, const char *val, int f)      /* a small knob: 4 px arc over 270 degrees, value inside, label below */
 {
+#if WT_W2
+    knob_art(cx, SQ_KY, 18, f, 0, -1, -1, -1, 1, C_KORANGE);        /* rc25: the Oscillator page's knob, the value on its cap (the hint rows below leave no room under the name) */
+#else
     arc(cx, SQ_KY, 18, -135, 135, 4, C_KTRACK);
     if (f > 0) arc(cx, SQ_KY, 18, -135, frac_deg(f), 4, C_KARC);
+#endif
     seq_ctext(cx, SQ_KY - FONT_XS.h / 2, &FONT_XS, val, C_WHITE);
     seq_ctext(cx, SQ_KY + 19, &FONT_XS, label, C_WHITE);           /* label top y 183 */
 }
@@ -4325,19 +4337,32 @@ static void wui_matrix(void)
 static void raw_dial(int32_t cx, int32_t cy, const char *label, const char *val, int f)
 {
     const felucca_font_t *ft = text_w(&FONT_B, val) <= 51 ? &FONT_B : text_w(&FONT_S, val) <= 51 ? &FONT_S : &FONT_XS;
+#if WT_W2
+    (void)ft;
+    knob_art(cx, cy, 26, f, 0, -1, -1, -1, 0, C_KORANGE);           /* rc25: the Oscillator page's knob; the name and the value under it */
+    cv_text(cx - text_w(&FONT_S, label) / 2, cy + 30, &FONT_S, label, RGB(205, 205, 205));
+    cv_text(cx - text_w(&FONT_XS, val) / 2, cy + 46, &FONT_XS, val, C_HI);
+#else
     arc(cx, cy, 34, -135, 135, 4, C_KTRACK);
     arc(cx, cy, 34, -135, frac_deg(f), 4, C_AMB);
     arc_dot(cx, cy, 34, frac_deg(f), 7, C_HI);
     cv_text(cx - text_w(ft, val) / 2, cy - ft->h / 2 + 1, ft, val, C_HI);
     cv_text(cx - text_w(&FONT_S, label) / 2, cy + 40, &FONT_S, label, C_GRAY);
+#endif
 }
 static void wui_metro(void)
 {
     char b[8];
     const wpage_t *pg = &PAGES[wui.page];
+#if WT_W2
+    raw_dial(60, 78, pg->l[0], wui.metro_on ? "ON" : "OFF", wui.metro_on ? 1000 : 0);
+    fmt_int(b, wui.metro_volume); raw_dial(180, 78, pg->l[1], b, wui.metro_volume * 10);
+    raw_dial(60, 168, pg->l[2], wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin ? 1000 : 0);
+#else
     raw_dial(60, 84, pg->l[0], wui.metro_on ? "ON" : "OFF", wui.metro_on ? 1000 : 0);
     fmt_int(b, wui.metro_volume); raw_dial(180, 84, pg->l[1], b, wui.metro_volume * 10);
     raw_dial(60, 184, pg->l[2], wui.metro_countin ? "1 BAR" : "OFF", wui.metro_countin ? 1000 : 0);
+#endif
     cv_text(124, 152, &FONT_XS, "CLICKS WHILE", C_WHITE);
     cv_text(124, 168, &FONT_XS, "PLAY RUNS: 4/4,", C_WHITE);
     cv_text(124, 184, &FONT_XS, "ACCENT ON 1.", C_WHITE);
@@ -4353,9 +4378,14 @@ static void wui_macros(void)
         int32_t cy = 62 + m * 42, x = 58;
         if (id < 0) continue;
         wui_value(b, id, ui_p[id]);
+#if WT_W2
+        knob_art(28, cy, 18, (ui_p[id] - pmin(id)) * 1000 / (pmax(id) - pmin(id)), 0, -1, -1, -1, 0, C_KORANGE);       /* rc25: the Oscillator page's knob, kept in its column */
+        cv_text(232 - text_w(&FONT_S, b), cy - 17, &FONT_S, b, C_KORANGE);                                          /* the value beside the name, no longer inside the ring */
+#else
         arc(28, cy, 18, -135, 135, 4, C_KTRACK);
         if (ui_p[id] > pmin(id)) arc(28, cy, 18, -135, frac_deg((ui_p[id] - pmin(id)) * 1000 / (pmax(id) - pmin(id))), 4, C_KARC);
         seq_ctext(28, cy - FONT_XS.h / 2, &FONT_XS, b, C_WHITE);
+#endif
         cv_text(58, cy - 17, &FONT_S, PAGES[wui.page].l[m], C_WHITE);
         for (i = 0; i < 8; i++)
             if (mx_used(i) && ui_p[P_MX(i, 0)] == S_MAC1 + m) {
@@ -4554,7 +4584,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc24f"
+#define WT2_VERSION "rc24g"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -5041,8 +5071,12 @@ static void modal_text(int y, const felucca_font_t *font, const char *t, uint16_
 { cv_text(120 - text_w(font, t) / 2, y, font, t, ink); }
 static void modal_knob(int x, int y, const char *label, const char *value, int v, int max, uint16_t ink)
 {
+#if WT_W2
+    knob_art(x, y, 23, max ? v * 1000 / max : 0, 0, -1, -1, -1, 1, ink);          /* rc25: the Oscillator page's knob, in the pop-up's ink, the value on its cap */
+#else
     arc(x, y, 23, 225, 495, 2, C_KTRACK);
     arc(x, y, 23, 225, 225 + (max ? v * 270 / max : 0), 3, ink);
+#endif
     cv_text(x - text_w(&FONT_XS, value) / 2, y - 6, &FONT_XS, value, ink);
     cv_text(x - text_w(&FONT_XS, label) / 2, y + 28, &FONT_XS, label, ink);
 }

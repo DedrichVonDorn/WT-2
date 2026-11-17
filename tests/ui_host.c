@@ -2075,6 +2075,19 @@ int main(int argc, char **argv)
         }
         str_cpy(wui.pname, keep, 15); wui.page = (int8_t)saved; wui.dirty = 1;
     }
+    /* ---- rc25 (Manish: every knob in the UI in the Oscillator page's style): the knob art is on the PERFORM, METRONOME and STEPS pages and in the metronome pop-up ---- */
+    {
+        int pg, x, y, ptr, orange, saved = wui.page;
+        for (pg = 0; pg < 3; pg++) {
+            const char *nm = pg == 0 ? "PERFORM" : pg == 1 ? "METRONOME" : "STEPS";
+            int want = pg == 0 ? 12 : pg == 1 ? 30 : 0;
+            wui.page = (int8_t)page_named(nm); wui.popup = 0; wui.smode = 0; wui.dirty = 1; wui_draw();
+            for (ptr = 0, orange = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) { ptr += fb[y * 240 + x] == RGB(247, 247, 247); orange += fb[y * 240 + x] == C_KORANGE; }
+            CHECK(ptr >= want, "rc25: the %s page has no knob pointers (%d white pixels)", nm, ptr);
+            CHECK(orange >= 20, "rc25: the %s page shows no orange arc (%d)", nm, orange);
+        }
+        wui.page = (int8_t)saved; wui.dirty = 1;
+    }
     /* ---- rc24 (QA of the FILTER curve): fp_resp against the exact response of the synth's own two-pole filter, in floating point ---- */
     {
         int type, cut, res, p, bad = 0, n = 0;

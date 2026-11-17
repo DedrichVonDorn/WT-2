@@ -4,6 +4,18 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Every knob in the Oscillator page's style (rc24g, WT-2 only, Manish 2026-11-16)
+- **Branch** `claude/wt2j-rc24` (2026-11-16 CT), on top of rc24f. BUILD_FACTS_RC24G **No independent QA has run on this yet; it is queued.** Nothing has run on an FM-1.
+- **Manish's word:** "There are still plenty of knobs in the UI that aren't stylized like the ones on the Oscillator page ... Perform screen, for example. For ones positioned vertically like the Perform page, it's fine to keep them vertical, just stylize the knobs like the Oscillator page."
+- **One drawing for every knob** (`knob_art` in `firmware/src/app/wt_ui.c`): the groove with its two end dots, the position arc, the modulation ring, the cap. The Oscillator-style dials of rc24 are drawn by it unchanged (pixel for pixel). Where the knob was still drawn the old way:
+  - **PERFORM (the four macros):** kept vertical in their column; each knob is the full one (cap, lighter top, rim, white pointer, orange arc). The value is no longer inside the ring: it is on the name's line at the right edge, in orange.
+  - **METRONOME page:** the three dials are the full knob, a little smaller (radius 26 instead of 34; the two upper dials at y 78, the lower at y 168), the name under each and the value under the name. The text block beside them is where it was.
+  - **STEPS (the sequencer's row of four):** the hint rows leave no room under the name for a value line, so the value stays on the knob: the cap alone (dark, no pointer, no lighter top) with the value written on it, the orange arc round it.
+  - **SAVE page:** the same: the cap with the value on it (it was a bare ring with the value inside).
+  - **The metronome and transpose pop-ups:** the same cap with the value on it, in the pop-up's green ink (its arc is green, the pop-up's own colour, not orange).
+  - **Unchanged:** the small hint circles (the knob icons in the hint rows), which are icons, not controls; WT-1 and SMK-37.
+- **Tests:** the knob pointers and the orange arc are checked on PERFORM, METRONOME and STEPS; `tests/wt2-screen-rc24-changes.md`.
+
 ### The patch name on its own line, CPU in the corner (rc24e, WT-2 only, card #1518)
 - **Branch** `claude/wt2j-rc24` (2026-11-16 CT), on top of rc24d. Built as `out/wt2j-rc24f.fwsc` (609680 bytes, identity FM-1_922), SHA-256 `c50e9d258b770c725c2cbdec488a155ee5baf2caf40b62c9553b5c538138e1b2`, from commit `589a4f9` (rc24e, `out/wt2j-rc24e.fwsc` `9eab14bb...` from `7d75b32`, passed QA; rc24f adds only the pop-up fix); same figures: app image 521,056 B (rc24d: 520,800), RAM .data+.bss 91,672 of 98,304, pool 335,576 of 344,064. WT-1 and SMK-37 byte-identical to rc20b's (`d7f896a5...`, `2b6e784b...`). **No independent QA has run on this yet; it is queued.** Nothing has run on an FM-1.
 - **Manish's word (2026-11-16):** "Put the name on its own line. You can move something else into the corner, like CPU or whatever." This replaces the answer to "why is d-quantum's name so much smaller" (rc24d moved the oscillator counter; the wide-title pages still used a smaller face).

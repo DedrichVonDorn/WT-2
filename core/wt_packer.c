@@ -77,6 +77,7 @@ static void put(uint8_t *p, uint32_t *pos, uint32_t v, int n)
     for (i = n - 1; i >= 0; i--, (*pos)++) if ((v >> i) & 1) p[*pos >> 3] |= (uint8_t)(0x80 >> (*pos & 7));
 }
 
+/* (x <= -180 or x < -180 gives the same fabs() for the one value, -180, where they differ: the phase code (-180 + 360) / step is 180 / step too) */
 static double wrapd(double x) { while (x > 180) x -= 360; while (x <= -180) x += 360; return x; }
 
 int wt_packer_frame(const int16_t *x, uint8_t *fp, int mbits, int pbits_max)
@@ -91,7 +92,7 @@ int wt_packer_frame(const int16_t *x, uint8_t *fp, int mbits, int pbits_max)
         amp[k] = pk_hypot(sc, ss); ph[k] = pk_atan2(sc, ss) * 180 / M_PI;
         if (amp[k] > big) big = amp[k];
     }
-    M = (uint32_t)lround(big); if (M > 65535) M = 65535; if (M < 1) M = 1;
+    M = (uint32_t)lround(big); if (M > 65535) M = 65535; if (M < 1) M = 1;       /* (the clamp is never reached: an int16 frame's loudest harmonic is at most 4/pi of full scale, about 41,700) */
     for (k = 1; k <= 127; k++) {
         double steps = amp[k] > 0 ? -pk_log2(amp[k] / M) * 16 : 1e9;      /* sixteenths of an octave under M */
         int q = (int)lround(steps / (1 << (8 - mbits)));

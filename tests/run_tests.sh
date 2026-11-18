@@ -120,6 +120,9 @@ elif command -v emcc >/dev/null 2>&1; then
   # rc29 (card #1528): the editor's table messages (web/usx.js) against the keyboard's own handler (tests/wt_usx_link.c): send, read back, replace, delete, lost answers, cancel
   node web/test_usx.mjs
   node web/test_usend_wav.mjs
+  # rc30 (cards #1529, #1531, #1536, #1532): the keyboard's own tables in the editor and their management, against the same handler; then the real page in a muted headless Chrome (skipped when Chrome is not installed)
+  node web/test_ktab.mjs
+  node web/test_ktpage.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

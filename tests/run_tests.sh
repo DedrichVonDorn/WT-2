@@ -112,6 +112,8 @@ elif command -v emcc >/dev/null 2>&1; then
   node web/test_wasm2.mjs
   # rc28 (card #1543): the Serum 1 .fxp converter (the real-file checks need FXP_DIR / FXP_REF_DIR, see web/test_fxp.mjs)
   node web/test_fxp.mjs
+  # rc29 (card #1530): a WAV packed in the browser path against the Mac packer (wt_pack_tool --one), byte for byte
+  node web/test_tpack.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

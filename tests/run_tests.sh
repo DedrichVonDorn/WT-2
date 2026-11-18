@@ -114,6 +114,8 @@ elif command -v emcc >/dev/null 2>&1; then
   node web/test_fxp.mjs
   # rc29 (card #1530): a WAV packed in the browser path against the Mac packer (wt_pack_tool --one), byte for byte
   node web/test_tpack.mjs
+  # rc29 (card #1528): the editor's table messages (web/usx.js) against the keyboard's own handler (tests/wt_usx_link.c): send, read back, replace, delete, lost answers, cancel
+  node web/test_usx.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

@@ -15,6 +15,9 @@
 #include "wt_packer.h"
 
 #pragma STDC FP_CONTRACT OFF
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize ("fp-contract=off")
+#endif
 
 #if WT_PACKER_LIBM
 #define pk_sincos(w, s, c) do { *(s) = sin(w); *(c) = cos(w); } while (0)

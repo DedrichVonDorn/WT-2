@@ -1,11 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * The wavetable PACKER (rc29, card #1530): frames in, the keyboard's packed table out. Host only (it needs libm): the Mac tool
  * tools/wavetables/wt_pack_tool.c and the editor's wasm (web/wt_web.c) both compile this one file, so they pack to the same bytes.
- * The format and the unpacker (integer only, the keyboard has it too) are core/wt_pack.c. */
+ * The format and the unpacker (integer only, the keyboard has it too) are core/wt_pack.c.
+ * BUILD IT WITH -ffp-contract=off (the Mac tool, the wasm and the tests do). -ffp-contract=fast (gcc's default outside -std=c99) lets the compiler fuse
+ * a multiply and an add, which rounds once instead of twice and can change a result in its last bit, which decides a tie. wt_packer.c tells clang
+ * and gcc not to fuse in this file whatever the command line says, and tests/wt_packer_test.c would catch a build that did anyway. */
 #ifndef WT_PACKER_H
 #define WT_PACKER_H
 #include "wt_core.h"
 #include "wt_int.h"
+/* The packed-table constants (core/wt_int.h has them under WT_NODRUMS; the packer itself builds without it, so it declares what it needs) */
+#ifndef WTP_MAGIC
+#define WTP_MAGIC 0xA7
+#define WTP_HDR 16
+#define WTP_MAXFRAMES 16
+#define WTP_MAXH 127
+#endif
 
 /* one frame (WT_N int16 samples) into fp (4 + up to 254 bytes): harmonics 1..127 by DFT, strength codes of mbits (0..8), the fewest
  * phase bits (up to pbits_max) that put every audible harmonic within 0.2 degrees. Returns the bytes written. */

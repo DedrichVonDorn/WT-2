@@ -44,6 +44,9 @@ cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-re
 # rc25: user tables over USB (core/wt_utab.c writer, firmware/src/app/wt_usx.c messages), power cut at every flash operation
 cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_usx_test tests/wt_usx_test.c core/wt_utab.c core/wt_pack.c core/wt_tables.c core/wt_build.c -lm
 ./build/wt_usx_test
+# rc29 (card #1530, QA round 1): the packer's own math, its choices on boundary frames, and its error figure against an independent sum
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_packer_test tests/wt_packer_test.c core/wt_pack.c core/wt_tables.c core/wt_build.c -lm 2>/dev/null
+./build/wt_packer_test
 # rc23: WT-2's tables in RAM (firmware/src/app/wt_tabs.c): room, eviction, moves, building a frame at a time, 6000 random patch changes
 cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_tabs_test tests/wt_tabs_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c -lm 2>/dev/null
 ./build/wt_tabs_test
@@ -116,6 +119,7 @@ elif command -v emcc >/dev/null 2>&1; then
   node web/test_tpack.mjs
   # rc29 (card #1528): the editor's table messages (web/usx.js) against the keyboard's own handler (tests/wt_usx_link.c): send, read back, replace, delete, lost answers, cancel
   node web/test_usx.mjs
+  node web/test_usend_wav.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

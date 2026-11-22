@@ -93,8 +93,21 @@ enum { D_NONE, D_WTPOS, D_WTPOS_B, D_WARP, D_WARP_B, D_DETUNE, D_DETUNE_B, D_LEV
        D_PITCH, D_PITCH_B, D_FM, D_FM_B, D_MORPH, D_MORPH_B, D_CUTOFF, D_RESO, D_DRIVE, D_SUBPW,
 #if WT_NODRUMS
        D_SUBLVL, D_NOILVL, D_AMPATK, D_AMPDEC, D_AMPREL, D_LFO1R, D_LFO2R, D_CHMIX, D_DLSEND, D_RVSEND, D_MASTER,
+       /* WT-2 (cards #1649 / #1650, 2026-11-21): every effects knob is a matrix destination. Appended after MASTER, so every id
+        * above keeps its number and every stored route its meaning. The effects are one chain for all voices: see wt2_fxm_targets. */
+       D_SYN_DRIVE, D_FX_DRIVE, D_FX_COMP, D_FX_VOL, D_SYN_LEVEL, D_DIST_THR,
+       D_CH_RATE, D_CH_DEPTH,
+       D_DL_FDBK, D_DL_TONE, D_DL_LEVEL, D_DL_HPF, D_DL_WEAR,
+       D_RV_DECAY, D_RV_TONE, D_RV_HPF, D_RV_LEVEL, D_RV_HICUT, D_RV_PREDLY, D_RV_LCUT,
+       D_EQ_LOW, D_EQ_MID, D_EQ_HIGH, D_EQ_LOWF, D_EQ_MIDF, D_EQ_HIGHF, D_EQ_Q,
+       D_CLIP_DRIVE, D_CLIP_THR, D_CLIP_MIX, D_CLIP_OUT,
 #endif
        D_COUNT };
+#if WT_NODRUMS
+#define D_FXM0 D_SYN_DRIVE                     /* the first effects destination */
+#define D_NFXM (D_COUNT - D_FXM0)
+int wt_dst_span(int d);                        /* an effects destination: the knob range a matrix sum of 1000 moves it by; 0 for the others */
+#endif
                                                /* osc dest = base + osc (0 = A, 1 = B) */
 extern const char *const wt_src_names[S_COUNT], *const wt_dst_names[D_COUNT];
 
@@ -503,6 +516,9 @@ typedef struct {
 #if WT_NODRUMS
     int32_t vc_g, lim_g;                   /* Q15: smoothed 1/sqrt(voices), and the output rider (32768 = unity) */
     int16_t hold_gd[6];                    /* global mods from the newest sounding voice */
+    float fxm_tgt[D_NFXM], fxm_cur[D_NFXM];   /* cards #1649 / #1650: the effects destinations' modulation in knob units, aimed at and glided */
+    float fxm_app[D_NFXM];                 /* what was last pushed into a stateful stage (-1 = nothing: the stage holds the knob's own value) */
+    uint8_t fxm_live, fxm_idle;            /* the effects destinations: work to do (a route, or a glide / restore not finished); the matrix had no route this chunk */
     int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
 #endif
 } wt_synth_t;

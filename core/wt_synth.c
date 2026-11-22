@@ -20,9 +20,44 @@ const char *const wt_dst_names[D_COUNT] = {"NONE", "A_WTPOS", "B_WTPOS", "A_WARP
                                            "A_MORPH", "B_MORPH", "CUTOFF", "RESO", "DRIVE", "SUB_PW"
 #if WT_NODRUMS
                                            , "SUB_LVL", "NOI_LVL", "AMP_ATK", "AMP_DEC", "AMP_REL", "LFO1_RATE", "LFO2_RATE",
-                                           "CH_MIX", "DL_SEND", "RV_SEND", "MASTER"
+                                           "CH_MIX", "DL_SEND", "RV_SEND", "MASTER",
+                                           /* cards #1649 / #1650: named as the parameters they move, so a knob finds its destination by name */
+                                           "SYN_DRIVE", "FX_DRIVE", "FX_COMP", "FX_VOL", "SYN_LEVEL", "DIST_THR",
+                                           "CH_RATE", "CH_DEPTH",
+                                           "DL_FDBK", "DL_TONE", "DL_LEVEL", "DL_HPF", "DL_WEAR",
+                                           "RV_DECAY", "RV_TONE", "RV_HPF", "RV_LEVEL", "RV_HICUT", "RV_PREDLY", "RV_LCUT",
+                                           "EQ_LOW", "EQ_MID", "EQ_HIGH", "EQ_LOWF", "EQ_MIDF", "EQ_HIGHF", "EQ_Q",
+                                           "CLIP_DRIVE", "CLIP_THR", "CLIP_MIX", "CLIP_OUT"
 #endif
                                            };
+#if WT_NODRUMS
+/* the knob range of each effects destination (param units), which a matrix sum of +-1000 moves it by */
+static const int16_t fxm_span[D_NFXM] = {
+    127, 127, 127, 127, 1000, 48,                       /* SYN_DRIVE, FX_DRIVE, FX_COMP, FX_VOL, SYN_LEVEL, DIST_THR (0.5 dB steps) */
+    1000, 1000,                                         /* CH_RATE, CH_DEPTH */
+    127, 127, 127, 127, 127,                            /* DL_FDBK, DL_TONE, DL_LEVEL, DL_HPF, DL_WEAR */
+    127, 127, 127, 127, WT_RV_HC_MAX, WT_RV_PRE_MAX, WT_RV_LCUT_SPAN,   /* RV_DECAY, _TONE, _HPF, _LEVEL, HI CUT, PRE-DELAY ms, LOW CUT */
+    240, 240, 240, 400 - 40, 8000 - 200, 12000 - 2000, 40 - 3,          /* EQ gains (0.1 dB), frequencies (Hz, the knob ranges), Q */
+    48, 48, 100, 60                                     /* CLIP_DRIVE, CLIP_THR (0.5 dB), CLIP_MIX (%), CLIP_OUT (0.5 dB) */
+};
+/* the X0X effects pot a destination moves (FX_*), -1 = handled where the stage runs */
+static const int8_t fxm_fx[D_NFXM] = {
+    -1, FX_DRIVE, FX_COMP, FX_VOLUME, -1, -1,
+    -1, -1,
+    FX_DL_FDBK, FX_DL_TONE, FX_DL_LEVEL, FX_DL_HPF, FX_DL_WEAR,
+    FX_RV_DECAY, FX_RV_TONE, FX_RV_HPF, FX_RV_LEVEL, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1
+};
+#define FXM(s, d) ((s)->fxm_cur[(d) - D_FXM0])
+#endif
+#if WT_NODRUMS
+int wt_dst_span(int d)
+{
+    if (d >= D_FXM0 && d < D_COUNT) return fxm_span[d - D_FXM0];
+    return 0;
+}
+#endif
 
 wt_param_desc_t wt_param_desc[P_COUNT];
 static char pname[P_COUNT][20];
@@ -504,6 +539,16 @@ int (*wt_par_wait)(void);
 
 static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell the effects */
 {
+#if WT_NODRUMS
+    {   /* cards #1649 / #1650: a modulated stage was just set to the knob: push the modulation again on the next block */
+        int k;
+        for (k = 0; k < D_NFXM; k++)
+            if (s->fxm_app[k] >= 0.0f && ((fxm_fx[k] >= 0 && id == P_FX0 + fxm_fx[k]) ||
+                                          (id == P_RV_PRE && (k == D_RV_HICUT - D_FXM0 || k == D_RV_PREDLY - D_FXM0)) ||
+                                          (id == P_RV_LCUT && k == D_RV_LCUT - D_FXM0)))
+                s->fxm_app[k] = 1.0e9f;
+    }
+#endif
     if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, s->p[id]);
     else if (id == P_BPM) fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
 #if WT_NODRUMS
@@ -524,6 +569,7 @@ static void fx_reset(wt_synth_t *s)
     fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
     fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE]));
     fxbus_set_hicut(&s->fx, wt_rv_hc(s->p[P_RV_PRE]));
+    for (i = 0; i < D_NFXM; i++) s->fxm_app[i] = -1.0f;   /* the stages hold the knobs' values */
 #endif
 }
 
@@ -583,6 +629,9 @@ static void byp_mix(int32_t *acc, const int32_t *dry, const float *gb)
     for (i = 0; i < WT_CTL; i++) acc[i] = dry[i] + (int32_t)((float)(acc[i] - dry[i]) * gb[i]);
 }
 static inline int iabs16(int v) { return v < 0 ? -v : v; }
+#if WT_NODRUMS
+static inline int fxm_round(float x) { return (int)(x < 0.0f ? x - 0.5f : x + 0.5f); }
+#endif
 
 /* smono: the synth alone, mono, in the effects' units, when the drums are in the mix too (the synth's sends must not carry the drums); null = the mix itself */
 static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *drev, const float *ddly, const float *smono)
@@ -626,6 +675,54 @@ static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *d
 /* ---------------------------------------------------------------- EQ */
 /* Low shelf, peak, high shelf: RBJ's cookbook biquads (shelf slope 1), float, transposed direct form II, stereo. Bypassed (no work)
  * while every gain is 0 dB. Coefficients are remade when a parameter changes. */
+#if WT_NODRUMS
+#define EQ_COEFS(e, key) eq_coefs(e, key)
+/* k: LOW, LOWF, MID, MIDF, Q, HIGH, HIGHF (eq_block's key) */
+static void eq_coefs(wt_eq_t *e, const int16_t *k)
+{
+    static const int8_t KIND[3] = {0, 1, 2};      /* low shelf, peak, high shelf */
+    int b;
+    for (b = 0; b < 3; b++) {
+        float db;
+        float f, q = 0.7071f;
+        int gi = b == 0 ? 0 : b == 1 ? 2 : 5, fi = b == 0 ? 1 : b == 1 ? 3 : 6;
+        float A, w0, cs, sn, al, sa, a0;
+        eq_coef_t *c = &e->c[b];
+        db = (float)k[gi] * 0.1f;
+        f = (float)iabs16(k[fi]);                                  /* negative: the band bypassed, its frequency kept */
+        if (f > 20000.0f) f = 20000.0f;
+        if (b == 1) q = (float)k[4] * 0.1f;
+        A = fm_db2lin(db * 0.5f);
+        w0 = 6.2831853f * f * (1.0f / 44100.0f);
+        cs = fm_cosf(w0); sn = fm_sinf(w0);
+        if (KIND[b] == 1) {
+            al = sn / (2.0f * q);
+            c->b0 = 1.0f + al * A; c->b1 = -2.0f * cs; c->b2 = 1.0f - al * A;
+            a0 = 1.0f + al / A; c->a1 = -2.0f * cs; c->a2 = 1.0f - al / A;
+        } else {
+            sa = 2.0f * fm_sqrtf(A) * (sn * 0.70710678f);                 /* 2 sqrt(A) alpha, slope 1: alpha = sin(w0) / sqrt(2) */
+            if (KIND[b] == 0) {
+                c->b0 = A * ((A + 1.0f) - (A - 1.0f) * cs + sa);
+                c->b1 = 2.0f * A * ((A - 1.0f) - (A + 1.0f) * cs);
+                c->b2 = A * ((A + 1.0f) - (A - 1.0f) * cs - sa);
+                a0 = (A + 1.0f) + (A - 1.0f) * cs + sa;
+                c->a1 = -2.0f * ((A - 1.0f) + (A + 1.0f) * cs);
+                c->a2 = (A + 1.0f) + (A - 1.0f) * cs - sa;
+            } else {
+                c->b0 = A * ((A + 1.0f) + (A - 1.0f) * cs + sa);
+                c->b1 = -2.0f * A * ((A - 1.0f) + (A + 1.0f) * cs);
+                c->b2 = A * ((A + 1.0f) + (A - 1.0f) * cs - sa);
+                a0 = (A + 1.0f) - (A - 1.0f) * cs + sa;
+                c->a1 = 2.0f * ((A - 1.0f) - (A + 1.0f) * cs);
+                c->a2 = (A + 1.0f) - (A - 1.0f) * cs - sa;
+            }
+        }
+        a0 = 1.0f / a0;
+        c->b0 *= a0; c->b1 *= a0; c->b2 *= a0; c->a1 *= a0; c->a2 *= a0;
+    }
+}
+#else
+#define EQ_COEFS(e, key) eq_coefs(e, P)
 static void eq_coefs(wt_eq_t *e, const int16_t *P)
 {
     static const int8_t KIND[3] = {0, 1, 2};      /* low shelf, peak, high shelf */
@@ -669,6 +766,7 @@ static void eq_coefs(wt_eq_t *e, const int16_t *P)
         c->b0 *= a0; c->b1 *= a0; c->b2 *= a0; c->a1 *= a0; c->a2 *= a0;
     }
 }
+#endif
 
 static void eq_block(wt_synth_t *s, int32_t *accL, int32_t *accR)
 {
@@ -676,7 +774,24 @@ static void eq_block(wt_synth_t *s, int32_t *accL, int32_t *accR)
     wt_eq_t *e = &s->eq;
     int16_t key[8] = {P[P_EQ_LOW], P[P_EQ_LOWF], P[P_EQ_MID], P[P_EQ_MIDF], P[P_EQ_Q], P[P_EQ_HIGH], P[P_EQ_HIGHF], 0};
     float gm[WT_CTL], gbd[3][WT_CTL];
+#if WT_NODRUMS
+    int i, b, ch, flat;
+    {   /* cards #1649 / #1650: modulated gains, frequencies and Q (a bypassed band stays bypassed: the sign is kept). Unmodulated: the knobs */
+        static const int8_t D[7] = {D_EQ_LOW, D_EQ_LOWF, D_EQ_MID, D_EQ_MIDF, D_EQ_Q, D_EQ_HIGH, D_EQ_HIGHF};
+        static const int16_t LO[7] = {-120, 40, -120, 200, 3, -120, 2000}, HI[7] = {120, 400, 120, 8000, 40, 120, 12000};
+        for (i = 0; i < 7; i++) {
+            float off = FXM(s, D[i]);
+            if (off != 0.0f) {
+                int neg = key[i] < 0 && (i == 1 || i == 3 || i == 6), v = (neg ? -key[i] : key[i]) + fxm_round(off);
+                v = clampi(v, LO[i], HI[i]);
+                key[i] = (int16_t)(neg ? -v : v);
+            }
+        }
+    }
+    flat = !P[P_EQ_ON] || (!key[0] && !key[2] && !key[5]);
+#else
     int i, b, ch, flat = !P[P_EQ_ON] || (!P[P_EQ_LOW] && !P[P_EQ_MID] && !P[P_EQ_HIGH]);
+#endif
     int mr = byp_ramp(&s->byp[BY_EQ], !flat, gm), br[3], all = 1;
     /* WT-2 bypass: EQ_ON fades the whole EQ over 10 ms; a negative band frequency fades that band out (the others keep
      * playing). Every band on and EQ_ON steady: the old cascade exactly. */
@@ -684,7 +799,7 @@ static void eq_block(wt_synth_t *s, int32_t *accL, int32_t *accR)
     if (!mr) { e->on = 0; return; }
     if (mr == 2) all = 0;
     for (i = 0; i < 7; i++)
-        if (key[i] != e->key[i] || !e->on) { eq_coefs(e, P); for (b = 0; b < 8; b++) e->key[b] = key[b]; break; }
+        if (key[i] != e->key[i] || !e->on) { EQ_COEFS(e, key); for (b = 0; b < 8; b++) e->key[b] = key[b]; break; }
     if (!e->on) { for (ch = 0; ch < 2; ch++) for (b = 0; b < 3; b++) e->z[ch][b][0] = e->z[ch][b][1] = 0.0f; e->on = 1; }
     for (ch = 0; ch < 2; ch++) {
         int32_t *acc = ch ? accR : accL;
@@ -1153,6 +1268,101 @@ static void wt2_grab_gd(wt_synth_t *s)
     if (best < 0) return;
     for (k = 0; k < 6; k++) s->hold_gd[k] = s->v[best].gd[k];
 }
+/* Cards #1649 / #1650 (2026-11-21): the effects destinations. The effects are one chain for all voices, so their modulation is the
+ * matrix worked out once a chunk with the newest sounding voice's own sources (ENV2, ENV3, velocity, note, random, accent) and the
+ * global ones (LFOs, macros, mod wheel). With no voice sounding the voice sources are 0, so the macros, the LFOs and the mod wheel
+ * still move an effect while its tail rings. Units: a sum of 1000 moves the knob by its whole range (fxm_span). No route to an
+ * effects destination: every target is 0 and nothing below runs, so the old path is kept to the bit. */
+static void wt2_fxm_targets(wt_synth_t *s)
+{
+    const int16_t *P = s->p;
+    int32_t src[S_COUNT], mod[D_NFXM];
+    int i, k, best = -1, any = 0;
+    uint32_t ag = 0;
+    for (i = 0; i < 8; i++) {
+        int ds = P[P_MX(i, 1)];
+        if (P[P_MX(i, 0)] > 0 && P[P_MX(i, 0)] < S_COUNT && ds >= D_FXM0 && ds < D_COUNT && P[P_MX(i, 2)]) any = 1;
+    }
+    s->fxm_idle = !any;
+    if (!any) { for (k = 0; k < D_NFXM; k++) s->fxm_tgt[k] = 0.0f; return; }
+    s->fxm_live = 1;
+    for (i = 0; i < WT_NVOICES; i++)
+        if (s->v[i].active && (best < 0 || s->v[i].age >= ag)) { ag = s->v[i].age; best = i; }
+    for (i = 0; i < S_COUNT; i++) src[i] = 0;
+    src[S_LFO1] = s->lfo_val[0]; src[S_LFO2] = s->lfo_val[1];
+    for (i = 0; i < 4; i++) src[S_MAC1 + i] = P[P_MAC0 + i] * 32767 / 1000;
+    src[S_MOD] = s->modwheel * 32767 / 127;
+    if (best >= 0) {                                  /* as voice_block */
+        const wt_voice_t *v = &s->v[best];
+        src[S_ENV2] = v->env[1].lvl >> 15; src[S_ENV3] = v->env[2].lvl >> 15;
+        src[S_VEL] = v->vel; src[S_NOTE] = clampi((v->note - 60) * 32767 / 60, -32767, 32767);
+        src[S_RAND] = v->rnd; src[S_ACCENT] = v->accent ? 32767 : 0;
+    }
+    for (k = 0; k < D_NFXM; k++) mod[k] = 0;
+    for (i = 0; i < 8; i++) {
+        int sr = P[P_MX(i, 0)], ds = P[P_MX(i, 1)];
+        if (sr > 0 && sr < S_COUNT && ds >= D_FXM0 && ds < D_COUNT) mod[ds - D_FXM0] += (src[sr] * P[P_MX(i, 2)]) >> 15;
+    }
+    for (k = 0; k < D_NFXM; k++) s->fxm_tgt[k] = (float)clampi(mod[k], -2000, 2000) * (float)fxm_span[k] * 0.001f;
+}
+/* Once a control block (16 samples): each effects modulation glides to its target (a one-pole, about 4 ms), so a target that moves
+ * once a chunk and a stepped source (S&H, a macro jump) neither zip nor click; the stateful stages get their modulated value. */
+#define FXM_GLIDE 0.08f
+static void wt2_fxm_tick(wt_synth_t *s)
+{
+    const int16_t *P = s->p;
+    int k, busy = 0;
+    if (!s->fxm_live) return;                         /* no route to an effects destination and nothing left to glide or restore: no work */
+    for (k = 0; k < D_NFXM; k++) {
+        float c = s->fxm_cur[k], t = s->fxm_tgt[k];
+        if (c == t) continue;
+        c += (t - c) * FXM_GLIDE;
+        if (fm_fabsf(t - c) < (float)fxm_span[k] * 1.0e-4f) c = t;    /* lands exactly (0 = the knob alone) */
+        s->fxm_cur[k] = c;
+    }
+    for (k = 0; k < D_NFXM; k++) {                    /* the X0X pots: a fractional pot, the knob's value restored when it ends */
+        int fi = fxm_fx[k];
+        float off = s->fxm_cur[k];
+        if (fi < 0) continue;
+        if (off != 0.0f) {
+            float pot = (float)fxbus_get(&s->fx, fi) + off;
+            pot = pot < 0.0f ? 0.0f : pot > 127.0f ? 127.0f : pot;
+            if (pot != s->fxm_app[k]) { fxbus_mod(&s->fx, fi, pot); s->fxm_app[k] = pot; }
+        } else if (s->fxm_app[k] >= 0.0f) { fxbus_set(&s->fx, fi, P[P_FX0 + fi]); s->fxm_app[k] = -1.0f; }
+    }
+    {   /* the reverb's HI CUT, PRE-DELAY and LOW CUT (their stages glide on their own: 15 ms, 28 ms; the low cut moves in 1/128 steps) */
+        static const int8_t D[3] = {D_RV_HICUT, D_RV_PREDLY, D_RV_LCUT};
+        int j;
+        for (j = 0; j < 3; j++) {
+            int kk = D[j] - D_FXM0, base, v, lo, hi;
+            float off = s->fxm_cur[kk];
+            if (off == 0.0f && s->fxm_app[kk] < 0.0f) continue;
+            base = j == 0 ? wt_rv_hc(P[P_RV_PRE]) : j == 1 ? wt_rv_pre_ms(P[P_RV_PRE]) : P[P_RV_LCUT];
+            lo = j == 2 ? WT_RV_LCUT_OFF : 0;
+            hi = j == 0 ? WT_RV_HC_MAX : j == 1 ? WT_RV_PRE_MAX : WT_RV_LCUT_OFF + WT_RV_LCUT_SPAN;
+            v = off != 0.0f ? clampi(base + fxm_round(off), lo, hi) : base;
+            if (off == 0.0f || (float)v != s->fxm_app[kk]) {
+                if (j == 0) fxbus_set_hicut(&s->fx, v);
+                else if (j == 1) fxbus_set_predelay(&s->fx, v);
+                else fxbus_set_lcut(&s->fx, v);
+                s->fxm_app[kk] = off != 0.0f ? (float)v : -1.0f;
+            }
+        }
+    }
+    for (k = 0; k < D_NFXM; k++) if (s->fxm_cur[k] != 0.0f || s->fxm_app[k] >= 0.0f) busy = 1;
+    if (!busy && s->fxm_idle) s->fxm_live = 0;       /* every glide has landed on 0 and every stage holds its knob: asleep until a route appears */
+}
+/* x0x_pot_exp's drive curve at a fractional pot (0..127) */
+static float fxm_drive(float pot)
+{
+    int k;
+    float fr;
+    if (!(pot > 0.0f)) pot = 0.0f;
+    if (pot > 127.0f) pot = 127.0f;
+    k = (int)pot; fr = pot - (float)k;
+    if (k >= 127) { k = 126; fr = 1.0f; }
+    return x0x_pot_exp[WT_EXP_DRIVE][k] + (x0x_pot_exp[WT_EXP_DRIVE][k + 1] - x0x_pot_exp[WT_EXP_DRIVE][k]) * fr;
+}
 /* The 1/sqrt(voices) gain, ramped over the block from g0 to g1, then the 6 dB of headroom (>> 1).
  * rc18 (card #1415): a chord that is not changing has g0 = g1, and one voice has unity: no ramp to work out (it was a 64-bit divide
  * per sample, moving or not), and at unity no multiply either. A moving gain differs by less than 2^16, so its ramp is 32-bit. */
@@ -1199,6 +1409,33 @@ static int clip_cfg(const int16_t *p, clip_cfg_t *c)
     if (c->thr < 1) c->thr = 1;
     /* at the defaults Soft is the identity up to full scale, so with the final clamp it is the old output exactly */
     c->on = !(c->type <= 1 && d == 0 && th == 0 && m == 100 && o == 0);
+    return c->on;
+}
+/* clip_db between its steps: x in 0.5 dB steps, -48..48 */
+static float clip_dbf(float x)
+{
+    int k;
+    float fr;
+    x += 48.0f;
+    if (!(x > 0.0f)) x = 0.0f;
+    if (x > 96.0f) x = 96.0f;
+    k = (int)x; fr = x - (float)k;
+    if (k >= 96) { k = 95; fr = 1.0f; }
+    return (float)clip_db[k] + (float)(clip_db[k + 1] - clip_db[k]) * fr;
+}
+/* cards #1649 / #1650: the Clipper's settings with modulated DRIVE / THRESHOLD / MIX / OUTPUT (o: their offsets in 0.5 dB, %, 0.5 dB) */
+static int clip_cfg_mod(const int16_t *p, const float *o4, clip_cfg_t *c)
+{
+    int t = iabs16(p[P_CLIP_TYPE]) - WT_CLIP_TYPE0;
+    float d = (float)(p[P_CLIP_DRIVE] - WT_CLIP_DRIVE0) + o4[0], th = (float)(p[P_CLIP_THR] - WT_CLIP_THR0) + o4[1];
+    float m = (float)(p[P_CLIP_MIX] - WT_CLIP_MIX0) + o4[2], o = (float)(p[P_CLIP_OUT] - WT_CLIP_OUT0) + o4[3];
+    c->type = t < 0 || t >= WT_CLIP_NTYPES ? 0 : t;
+    d = d < 0.0f ? 0.0f : d > 48.0f ? 48.0f : d; th = th < -48.0f ? -48.0f : th > 0.0f ? 0.0f : th;
+    m = m < 0.0f ? 0.0f : m > 100.0f ? 100.0f : m; o = o < -48.0f ? -48.0f : o > 12.0f ? 12.0f : o;
+    c->gd = (int32_t)clip_dbf(d); c->thr = (int32_t)(32768.0f * clip_dbf(th) * (1.0f / 65536.0f)); c->go = (int32_t)clip_dbf(o);
+    c->mixq = m >= 100.0f ? 65536 : (int32_t)(m * 655.36f);
+    if (c->thr < 1) c->thr = 1;
+    c->on = !(c->type <= 1 && d == 0.0f && th == 0.0f && m >= 100.0f && o == 0.0f);
     return c->on;
 }
 static int32_t clip_knee(int32_t a, int32_t k, int32_t r)    /* a over the knee k bends toward k + r: k + r - r^2 / (r + a - k) */
@@ -2078,12 +2315,18 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
     if (D) wt_drums_chunk_finish(s, started);
     t1 = TICK(); s->prof[1] += t1 - t0;
 #endif
+#if WT_NODRUMS
+    wt2_fxm_targets(s);                                          /* cards #1649 / #1650: the effects destinations, from this chunk's voices */
+#endif
     if (s->p[P_CLK_SRC] && s->clk.seen && s->clk.bpm > 20.0f && s->clk.bpm < 300.0f) fxbus_set_bpm(&s->fx, s->clk.bpm);        /* the delay time follows the external tempo */
     for (b = 0; b + WT_CTL <= n; b += WT_CTL) {
         int32_t *accL = s->chunkL + b, *accR = s->chunkR + b;
 #if !WT_NODRUMS
         float dr[WT_CTL], dd[WT_CTL], sm[WT_CTL];
         int dact = D && D->active;
+#endif
+#if WT_NODRUMS
+        wt2_fxm_tick(s);
 #endif
         {   float tg = wt_syn_audible(s) ? 1.0f : 0.0f;           /* mute / solo: the synth, with a short ramp */
             if (tg != s->mix_syn_g || tg != 1.0f) {
@@ -2127,18 +2370,27 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #if WT_LFOSHAPES
         {   /* the chorus: a delay of about 6 ms swept by a triangle, the right side a quarter cycle behind, mixed in */
             int32_t mix, dep = s->p[P_CH_DEPTH], dryL[WT_CTL], dryR[WT_CTL];
+#if WT_NODRUMS
+            int32_t chrate = s->p[P_CH_RATE];
+#endif
             int ch_wrote = 0;
             float gch[WT_CTL];
             int chr = byp_ramp(&s->byp[BY_CH], s->p[P_CH_MIX] >= 0, gch);     /* negative CH_MIX: bypassed */
 #if WT_NODRUMS
             mix = clampi((int32_t)iabs16(s->p[P_CH_MIX]) + s->hold_gd[2], 0, 1000);
+            if (FXM(s, D_CH_RATE) != 0.0f) chrate = clampi(chrate + fxm_round(FXM(s, D_CH_RATE)), 0, 1000);     /* cards #1649 / #1650 */
+            if (FXM(s, D_CH_DEPTH) != 0.0f) dep = clampi(dep + fxm_round(FXM(s, D_CH_DEPTH)), 0, 1000);
 #else
             mix = iabs16(s->p[P_CH_MIX]);
 #endif
             if (!chr) mix = 0;
             if (mix && chr == 2) { memcpy(dryL, accL, sizeof dryL); memcpy(dryR, accR, sizeof dryR); }
             if (mix) {
+#if WT_NODRUMS
+                uint32_t inc = 9739u + (uint32_t)chrate * 380u;                  /* 0.1 .. 4 Hz */
+#else
                 uint32_t inc = 9739u + (uint32_t)s->p[P_CH_RATE] * 380u;          /* 0.1 .. 4 Hz */
+#endif
                 /* rc18 (card #1415): the sweep and the mix were two 64-bit divides per channel and sample (four a sample: library calls on
                  * the device). tri x dep x 56320 / 32768000 is tri x dep x 11 / 6400 (the same fraction), under 2^31 for a DEPTH of 0..1000;
                  * the wet sample is an int16 x 2 and the mix at most 1000. A DEPTH outside its range keeps the old line. */
@@ -2197,10 +2449,18 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         }
 #endif
+#if WT_NODRUMS
+        {   int32_t lv = s->p[P_SYN_LEVEL];
+            if (FXM(s, D_SYN_LEVEL) != 0.0f) lv = clampi(lv + fxm_round(FXM(s, D_SYN_LEVEL)), 0, 1000);   /* cards #1649 / #1650 */
+            if (lv != 1000)                                      /* the mixer: the synth's level (the drums' levels are their own pots) */
+            for (i = 0; i < WT_CTL; i++) { accL[i] = lvl1000(accL[i], lv); accR[i] = lvl1000(accR[i], lv); }
+        }
+#else
         if (s->p[P_SYN_LEVEL] != 1000) {                         /* the mixer: the synth's level (the drums' levels are their own pots) */
             int32_t lv = s->p[P_SYN_LEVEL];
             for (i = 0; i < WT_CTL; i++) { accL[i] = lvl1000(accL[i], lv); accR[i] = lvl1000(accR[i], lv); }
         }
+#endif
         if (s->p[P_SYN_DIST] > 0 || (s->p[P_SYN_DIST] < 0 && s->sdist[0].fade > 0.0f)) {   /* the synth's own distortion, before the drums join; negative = bypassed, fading out */
             wt_sdist_t *sd = &s->sdist[0];
             const int sbyp = s->p[P_SYN_DIST] < 0;
@@ -2211,12 +2471,30 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 if (nv > 1) drv = (int)(((int64_t)drv * wt2_vc_q15(nv)) >> 15);   /* less drive as the chord gets bigger */
             }
 #endif
+#if WT_NODRUMS
+            if (FXM(s, D_SYN_DRIVE) != 0.0f) {
+                /* cards #1649 / #1650: the drive modulated. A fractional pot on the knob's own curve, the same chord scaling, the shaper
+                 * remade each block from the glided value (so no step in the curve). The shapes are normalised (Diode by 1 / tanh(k), the
+                 * others by their own gain), so more drive is more harmonics, not more level: as gain-safe as the knob itself. */
+                float pot = (float)s->p[P_SYN_DRIVE] + FXM(s, D_SYN_DRIVE);
+                int nv = blk_nact[(b / WT_CTL) & 15];
+                pot = pot < 0.0f ? 0.0f : pot > 127.0f ? 127.0f : pot;
+                if (nv > 1) pot = pot * (float)wt2_vc_q15(nv) * (1.0f / 32768.0f);
+                d9_shape_prep(&sd->sh, fxm_drive(pot), iabs16(s->p[P_SYN_DIST]) - 1);
+                sd->key = -1;                                    /* the knob's next sdist_prep remakes it */
+            } else
+#endif
             sdist_prep(sd, iabs16(s->p[P_SYN_DIST]), drv);
 #if WT_NODRUMS
             {   /* Clip's threshold: the curve scaled down by it (in / t, then x t), so it starts clipping t lower and tops out t lower.
                  * 0 dB skips this: the old path exactly. The gain is the Clipper's own 0.5 dB table, so float or not it is the same number. */
                 int th = s->p[P_DIST_THR];
                 th = th < -48 ? -48 : th > 0 ? 0 : th;
+                if (FXM(s, D_DIST_THR) != 0.0f) {                /* cards #1649 / #1650: between the 0.5 dB steps */
+                    float t = (float)th + FXM(s, D_DIST_THR);
+                    t = t < -48.0f ? -48.0f : t > 0.0f ? 0.0f : t;
+                    if (iabs16(s->p[P_SYN_DIST]) == WT_DIST_CLIP && t < 0.0f) { float gq = clip_dbf(t); tk = gq * (1.0f / 65536.0f); ti = 65536.0f / gq; }
+                } else
                 if (iabs16(s->p[P_SYN_DIST]) == WT_DIST_CLIP && th < 0) { tk = (float)clip_db[48 + th] * (1.0f / 65536.0f); ti = 65536.0f / (float)clip_db[48 + th]; }
             }
 #endif
@@ -2270,7 +2548,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         eq_block(s, accL, accR);
 #if WT_NODRUMS
-        {   int32_t mg = g; clip_cfg_t cc; int con = clip_cfg(s->p, &cc); float gcl[WT_CTL];
+        {   int32_t mg = g; clip_cfg_t cc; float gcl[WT_CTL];
+            const float *co = &s->fxm_cur[D_CLIP_DRIVE - D_FXM0];
+            int con = co[0] != 0.0f || co[1] != 0.0f || co[2] != 0.0f || co[3] != 0.0f ? clip_cfg_mod(s->p, co, &cc) : clip_cfg(s->p, &cc);
             int cr = byp_ramp(&s->byp[BY_CLIP], s->p[P_CLIP_TYPE] >= 0, gcl);
             if (!cr) con = 0;
             if (s->hold_gd[5]) {

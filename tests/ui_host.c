@@ -633,7 +633,7 @@ int main(int argc, char **argv)
         CHECK(page_named("COMPRESS") >= 0 && page_named("UNISON") >= 0, "compress and unison pages");
         CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6 && wt_param_desc[P_OSC(1, O_WARPMODE)].max == 6, "warp mode range %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
         CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST && wt_param_find("DR_KIT") < 0, "UNI_TOP / HYPER names");
-        CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_COUNT && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
+        CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_SYN_DRIVE && D_COUNT == D_CLIP_OUT + 1 && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
         {   int ci = page_named("CHORUS"), ui = page_named("UNISON"), co = page_named("COMPRESS");
             CHECK(ci >= 0 && pid[ci][3] == P_DR_DIST, "chorus HYPER knob");
             CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");

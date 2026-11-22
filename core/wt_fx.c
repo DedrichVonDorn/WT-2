@@ -205,6 +205,26 @@ void fxbus_set(fxbus_t *f, int i, int value)
     fx_apply(f, i, v);
 }
 
+#if WT_NODRUMS
+void fxbus_mod(fxbus_t *f, int i, float pot)
+{
+    if (i < 0 || i >= FX_NPARAMS) return;
+    const fx_pspec_t *s = &fx_p[i];
+    if (s->curve == CV_SW) return;
+    if (!(pot > 0.0f)) pot = 0.0f;                     /* also a NaN */
+    if (pot > (float)s->ui.max) pot = (float)s->ui.max;
+    float v;
+    if (s->curve == CV_EXP) {
+        int k = (int)pot;
+        float fr = pot - (float)k;
+        if (k >= 127) { k = 126; fr = 1.0f; }
+        v = x0x_pot_exp[s->exp][k] + (x0x_pot_exp[s->exp][k + 1] - x0x_pot_exp[s->exp][k]) * fr;
+    } else
+        v = s->lo + (s->hi - s->lo) * (pot / 127.0f);
+    fx_apply(f, i, v);
+}
+#endif
+
 void fxbus_set_bpm(fxbus_t *f, float bpm)
 {
     if (bpm > 20.0f && bpm != f->bpm) {

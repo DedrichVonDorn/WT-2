@@ -153,5 +153,11 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
 int fxbus_nparams(void);
 const wt_fxp_t *fxbus_param(int i);
 void fxbus_set(fxbus_t *f, int i, int value);
+/* WT-2 modulation (cards #1649 / #1650): a continuous pot at a fractional position (0..127) through the pot's own curve, the
+ * exponential ones read between their table steps. pots[] keeps the knob's value; fxbus_set(i, knob) puts the stage back exactly.
+ * Switches (DIST, DL_TIME, DL_TYPE, DL_PING) are not moved. */
+#if WT_NODRUMS
+void fxbus_mod(fxbus_t *f, int i, float pot);
+#endif
 int fxbus_get(const fxbus_t *f, int i);
 int fxbus_busy(const fxbus_t *f);   /* a bypassed stage still fading out */

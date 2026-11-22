@@ -129,6 +129,8 @@ elif command -v emcc >/dev/null 2>&1; then
   # rc30 (cards #1529, #1531, #1536, #1532): the keyboard's own tables in the editor and their management, against the same handler; then the real page in a muted headless Chrome (skipped when Chrome is not installed)
   node web/test_ktab.mjs
   node web/test_ktpage.mjs
+  # rc31 (cards #1649, #1650, #1652): the route picker lists the 62 destinations grouped, every effects knob rings, in the same muted headless Chrome
+  node web/test_fxpage.mjs
 fi
 if [ -n "$WT_MATRIX" ]; then
   echo; echo "== configuration matrix (aliased energy vs total, worst case C3..C8; lower is better) =="

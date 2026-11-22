@@ -281,6 +281,14 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
     {"LFO1_RATE", D_LFO1R, 1, 1}, {"LFO2_RATE", D_LFO2R, 1, 1},
     {"CH_MIX", D_CHMIX, 1, 1}, {"DL_SEND", D_DLSEND, 127, 1000}, {"RV_SEND", D_RVSEND, 127, 1000},
     {"MASTER", D_MASTER, 1, 1},
+    /* rc31 (cards #1649, #1650, #1652): the effects destinations. num 0: the matrix unit is the knob's whole range / 1000 (wt_dst_span), set up below */
+    {"SYN_DRIVE", D_SYN_DRIVE, 0, 0}, {"FX_DRIVE", D_FX_DRIVE, 0, 0}, {"FX_COMP", D_FX_COMP, 0, 0}, {"FX_VOL", D_FX_VOL, 0, 0},
+    {"SYN_LEVEL", D_SYN_LEVEL, 0, 0}, {"DIST_THR", D_DIST_THR, 0, 0}, {"CH_RATE", D_CH_RATE, 0, 0}, {"CH_DEPTH", D_CH_DEPTH, 0, 0},
+    {"DL_FDBK", D_DL_FDBK, 0, 0}, {"DL_TONE", D_DL_TONE, 0, 0}, {"DL_LEVEL", D_DL_LEVEL, 0, 0}, {"DL_HPF", D_DL_HPF, 0, 0}, {"DL_WEAR", D_DL_WEAR, 0, 0},
+    {"RV_DECAY", D_RV_DECAY, 0, 0}, {"RV_TONE", D_RV_TONE, 0, 0}, {"RV_HPF", D_RV_HPF, 0, 0}, {"RV_LEVEL", D_RV_LEVEL, 0, 0},
+    {"EQ_LOW", D_EQ_LOW, 0, 0}, {"EQ_MID", D_EQ_MID, 0, 0}, {"EQ_HIGH", D_EQ_HIGH, 0, 0}, {"EQ_LOWF", D_EQ_LOWF, 0, 0}, {"EQ_MIDF", D_EQ_MIDF, 0, 0},
+    {"EQ_HIGHF", D_EQ_HIGHF, 0, 0}, {"EQ_Q", D_EQ_Q, 0, 0},
+    {"CLIP_DRIVE", D_CLIP_DRIVE, 0, 0}, {"CLIP_THR", D_CLIP_THR, 0, 0}, {"CLIP_MIX", D_CLIP_MIX, 0, 0}, {"CLIP_OUT", D_CLIP_OUT, 0, 0},
 #endif
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
@@ -1577,6 +1585,9 @@ static void wui_init(void)
     for (i = 0; i < NMODMAP; i++) {
         int id = wt_param_find(MODMAP[i].name);
         if (id >= 0) { dest_of[id] = (int8_t)MODMAP[i].dest; dnum[id] = MODMAP[i].num; dden[id] = MODMAP[i].den; }
+#if WT_NODRUMS
+        if (id >= 0 && !MODMAP[i].num) { dnum[id] = (int16_t)wt_dst_span(MODMAP[i].dest); dden[id] = 1000; }
+#endif
     }
     {   int w = 0, bl = 0;                      /* the 27 keys F3..G5: 16 white ones (the steps), 11 black ones (the patterns) */
         for (i = 0; i < NKEYS; i++) {

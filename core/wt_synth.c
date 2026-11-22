@@ -1332,6 +1332,7 @@ static void wt2_fxm_tick(wt_synth_t *s)
         if (fm_fabsf(t - c) < (float)fxm_span[k] * 1.0e-4f) c = t;    /* lands exactly (0 = the knob alone) */
         s->fxm_cur[k] = c;
     }
+    for (k = 0; k < D_NFXM; k++) s->mod_view[D_FXM0 + k] = (int32_t)(s->fxm_cur[k] * 1000.0f / (float)fxm_span[k]);   /* for the screen's rings: units of the matrix */
     for (k = 0; k < D_NFXM; k++) {                    /* the X0X pots: a fractional pot, the knob's value restored when it ends */
         int fi = fxm_fx[k];
         float off = s->fxm_cur[k];

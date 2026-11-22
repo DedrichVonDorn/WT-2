@@ -813,6 +813,12 @@ void fxbus_process(fxbus_t *f, const float *dry, const float *rev, const float *
 
     if (f->dist_mode >= 1) {
         const float k = f->drive;
+#if WT_NODRUMS
+        if (f->dist_dry > 0.0f) {          /* card #1689: wet/dry */
+            const float m = 1.0f - f->dist_dry;
+            for (int i = 0; i < n; ++i) { const float x = out[i]; out[i] = x + (d9_shape(&f->shape, x * k, f->crush_st) * 0.7f - x) * m; }
+        } else
+#endif
         for (int i = 0; i < n; ++i)
             out[i] = d9_shape(&f->shape, out[i] * k, f->crush_st) * 0.7f;
     }
@@ -834,7 +840,11 @@ void fxbus_process(fxbus_t *f, const float *dry, const float *rev, const float *
                 gr = -(t * t) * (1.0f / 12.0f) * slope;
             }
             env = gr + (env - gr) * (gr < env ? atk : rel);
+#if WT_NODRUMS
+            out[i] = f->comp_dry > 0.0f ? in * (1.0f + (fm_db2lin(env + makeup) - 1.0f) * (1.0f - f->comp_dry)) : in * fm_db2lin(env + makeup);   /* card #1689 */
+#else
             out[i] = in * fm_db2lin(env + makeup);
+#endif
         }
         f->comp_det = det;
         f->comp_env_db = env;
@@ -874,21 +884,33 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
         else if (f->dq < 2205) f->dq += n;
         tgt = !f->byd && f->dq < 2205;
         if (g < 0.0f) g = tgt ? 1.0f : 0.0f;
+#if WT_NODRUMS
+        if (g == 1.0f && tgt && f->dist_dry <= 0.0f) {
+#else
         if (g == 1.0f && tgt) {
+#endif
             for (int i = 0; i < n; ++i) {
                 out_l[i] = d9_shape(&f->shape, out_l[i] * k, f->crush_st) * 0.7f;
                 out_r[i] = d9_shape(&f->shape, out_r[i] * k, f->crush_str) * 0.7f;
             }
         } else if (g > 0.0f || tgt) {
             const float st = f->byd ? 1.0f / 441.0f : 1.0f / 882.0f;
+#if WT_NODRUMS
+            const float wm = 1.0f - f->dist_dry;                  /* card #1689: wet share (1: as before) */
+#endif
             for (int i = 0; i < n; ++i) {
                 const float xl = out_l[i], xr = out_r[i];
                 const float yl = d9_shape(&f->shape, xl * k, f->crush_st) * 0.7f;
                 const float yr = d9_shape(&f->shape, xr * k, f->crush_str) * 0.7f;
                 g += tgt ? st : -st;
                 g = g > 1.0f ? 1.0f : g < 0.0f ? 0.0f : g;
+#if WT_NODRUMS
+                out_l[i] = xl + (yl - xl) * (wm < 1.0f ? g * wm : g);
+                out_r[i] = xr + (yr - xr) * (wm < 1.0f ? g * wm : g);
+#else
                 out_l[i] = xl + (yl - xl) * g;
                 out_r[i] = xr + (yr - xr) * g;
+#endif
             }
         }
         f->gd = g;
@@ -921,6 +943,9 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
                 gc = gc > 1.0f ? 1.0f : gc < 0.0f ? 0.0f : gc;
                 g = 1.0f + (g - 1.0f) * gc;
             }
+#if WT_NODRUMS
+            if (f->comp_dry > 0.0f) g = 1.0f + (g - 1.0f) * (1.0f - f->comp_dry);   /* card #1689: parallel (wet/dry) */
+#endif
             out_l[i] *= g;
             out_r[i] *= g;
         }

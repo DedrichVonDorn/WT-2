@@ -872,6 +872,18 @@ void wt_synth_init(wt_synth_t *s)
     s->metro.volume = 60;
 }
 
+#if WT_NODRUMS
+void wt_synth_set_xmix(wt_synth_t *s, int which, int mix)
+{
+    if (which < 0 || which >= WT_XMIX_COUNT) return;
+    mix = mix < 0 ? 0 : mix > 1000 ? 1000 : mix;
+    s->xdry[which] = (int16_t)(1000 - mix);
+    if (which == WT_XMIX_FX_DIST) s->fx.dist_dry = (float)(1000 - mix) * (1.0f / 1000.0f);
+    if (which == WT_XMIX_FX_COMP) s->fx.comp_dry = (float)(1000 - mix) * (1.0f / 1000.0f);
+}
+int wt_synth_get_xmix(const wt_synth_t *s, int which) { return (which < 0 || which >= WT_XMIX_COUNT) ? 1000 : 1000 - s->xdry[which]; }
+#endif
+
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t)
 {
     if (slot >= 0 && slot < WT_TABLE_IDS) s->table[slot] = t;
@@ -2515,6 +2527,9 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 else if (sd->quiet >= SDIST_HOLD) { if (f > 0.0f) { f -= 1.0f / SDIST_FADE; sd->fade = f = f < 0.0f ? 0.0f : f; } }
                 else if (f < 1.0f) { f += 1.0f / SDIST_FADE; sd->fade = f = f > 1.0f ? 1.0f : f; }
                 if (f < 1.0f) { l = xl + (l - xl) * f; r = xr + (r - xr) * f; }
+#if WT_NODRUMS
+                if (s->xdry[WT_XMIX_SYN_DIST]) { const float m = 1.0f - (float)s->xdry[WT_XMIX_SYN_DIST] * (1.0f / 1000.0f); l = xl + (l - xl) * m; r = xr + (r - xr) * m; }   /* card #1689 */
+#endif
                 l *= 8192.0f; r *= 8192.0f;
                 accL[i] = (int32_t)(l > 1.0e8f ? 1.0e8f : l < -1.0e8f ? -1.0e8f : l);
                 accR[i] = (int32_t)(r > 1.0e8f ? 1.0e8f : r < -1.0e8f ? -1.0e8f : r);

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * WT-2 only (cards #1649, #1650, #1652, #1689): the effects destinations of the mod matrix (ids 32..62, appended after MASTER).
+ * WT-2 only (cards #1649, #1650, #1652, #1689): the effects destinations of the mod matrix (ids 32..62, appended after MASTER), and the wet/dry Mix
+ * of the synth's distortion, the master distortion and the master compressor (wt_synth_set_xmix: not a patch value).
  *
  *   fxmod_test --golden tests/fxmod_golden.txt    the checks; old patches must render the samples the rc25c core gave (the golden file was
  *                                                 written by that core: every factory patch, a held chord, macros moving, and 300 random
@@ -343,6 +344,99 @@ static void test_glide(void)
     CHECK(big < 0.5f, "a destination jumps %.2f of its range in one chunk", (double)big);
 }
 
+/* ---- card #1689: a wet/dry Mix for the synth's distortion, the master distortion and the master compressor ---- */
+#define XN 160
+static int16_t xbuf[XN * 128];
+static void render_buf(void)
+{
+    int b;
+    wt_synth_note_on(&S, 52, 100); wt_synth_note_on(&S, 59, 100); wt_synth_note_on(&S, 64, 100);
+    for (b = 0; b < XN; b++) wt_synth_render(&S, xbuf + b * 128, 64);
+}
+static uint32_t buf_hash(void) { return fnv(2166136261u, xbuf, XN * 128); }
+static int buf_maxdiff(const int16_t *a, const int16_t *b)
+{
+    int i, m = 0;
+    for (i = 0; i < XN * 128; i++) { int d = abs(a[i] - b[i]); if (d > m) m = d; }
+    return m;
+}
+static int buf_peak(const int16_t *a) { int i, m = 0; for (i = 0; i < XN * 128; i++) if (abs(a[i]) > m) m = abs(a[i]); return m; }
+static int16_t xwet[XN * 128], xdry[XN * 128], xhalf[XN * 128];
+
+static void xbase(const int16_t *p)
+{
+    synth_new(p);
+    setp("SYN_LEVEL", 1000); setp("MASTER", 700); setp("FX_VOL", 127); setp("CH_MIX", 0); setp("RV_SEND", 0); setp("DL_SEND", 0);
+    setp("EQ_ON", 0); setp("CLIP_TYPE", 1);
+}
+static void xsetup(int which, int on)
+{
+    if (which == WT_XMIX_SYN_DIST) { setp("SYN_DIST", on ? 2 : 0); setp("SYN_DRIVE", 90); }
+    if (which == WT_XMIX_FX_DIST) { setp("FX_DIST", on ? 3 : 0); setp("FX_DRIVE", 90); }
+    if (which == WT_XMIX_FX_COMP) { setp("FX_COMP", on ? 100 : -100); }
+}
+static void test_xmix(void)
+{
+    static const char *const NAME[3] = {"synth distortion", "master distortion", "master compressor"};
+    int w, i;
+    int16_t p[P_COUNT];
+    wt_patch_values("init", p);
+    p[P_OSC(0, O_TABLE)] = 0; p[P_OSC(0, O_WTPOS)] = 200; p[P_OSC(0, O_UNI)] = 1;
+    synth_new(p);
+    for (w = 0; w < WT_XMIX_COUNT; w++) CHECK(wt_synth_get_xmix(&S, w) == 1000, "%s: the default mix is 100 %% wet", NAME[w]);
+    CHECK(wt_synth_get_xmix(&S, -1) == 1000 && wt_synth_get_xmix(&S, 3) == 1000, "a mix that does not exist reads 1000");
+    wt_synth_set_xmix(&S, 0, 400); CHECK(wt_synth_get_xmix(&S, 0) == 400 && wt_synth_get_xmix(&S, 1) == 1000, "set and get");
+    wt_synth_set_xmix(&S, 0, -50); CHECK(wt_synth_get_xmix(&S, 0) == 0, "clamps low");
+    wt_synth_set_xmix(&S, 0, 5000); CHECK(wt_synth_get_xmix(&S, 0) == 1000, "clamps high");
+    wt_synth_set_xmix(&S, 7, 10); CHECK(wt_synth_get_xmix(&S, 0) == 1000, "a mix that does not exist is ignored");
+    for (w = 0; w < WT_XMIX_COUNT; w++) {
+        uint32_t h_plain, h_full;
+        int mid, dmid;
+        xbase(p); xsetup(w, 1); render_buf(); h_plain = buf_hash(); memcpy(xwet, xbuf, sizeof xwet);
+        xbase(p); xsetup(w, 1); wt_synth_set_xmix(&S, w, 1000); render_buf(); h_full = buf_hash();
+        CHECK(h_plain == h_full, "%s: mix 100 %% is not the old sound", NAME[w]);
+        xbase(p); xsetup(w, 0); render_buf(); memcpy(xdry, xbuf, sizeof xdry);            /* the effect off */
+        CHECK(buf_maxdiff(xwet, xdry) > 500, "%s: the effect changes nothing in this scene (%d)", NAME[w], buf_maxdiff(xwet, xdry));
+        xbase(p); xsetup(w, 1); wt_synth_set_xmix(&S, w, 0); render_buf();
+        CHECK(buf_maxdiff(xbuf, xdry) <= 1, "%s: mix 0 is not the dry sound (largest difference %d)", NAME[w], buf_maxdiff(xbuf, xdry));
+        xbase(p); xsetup(w, 1); wt_synth_set_xmix(&S, w, 500); render_buf(); memcpy(xhalf, xbuf, sizeof xhalf);
+        mid = 0; dmid = 0;
+        for (i = 0; i < XN * 128; i++) { int m = (xwet[i] + xdry[i]) / 2, d = abs(xhalf[i] - m); if (d > dmid) dmid = d; if (xhalf[i] != xwet[i] && xhalf[i] != xdry[i]) mid++; }
+        printf("  %s: mix 50 %%: largest distance from the average of wet and dry %d (peak %d, wet %d, dry %d)\n", NAME[w], dmid, buf_peak(xhalf), buf_peak(xwet), buf_peak(xdry));
+        CHECK(mid > XN * 100 && dmid <= buf_peak(xwet) / 25 + 2, "%s: mix 50 %% is not between wet and dry (%d samples between, %d from the average)", NAME[w], mid, dmid);
+        {   /* 25 % and 75 % fall in order: the distance from the dry sound grows with the wet share */
+            int d25, d75;
+            xbase(p); xsetup(w, 1); wt_synth_set_xmix(&S, w, 250); render_buf(); d25 = buf_maxdiff(xbuf, xdry);
+            xbase(p); xsetup(w, 1); wt_synth_set_xmix(&S, w, 750); render_buf(); d75 = buf_maxdiff(xbuf, xdry);
+            CHECK(d25 < buf_maxdiff(xhalf, xdry) && buf_maxdiff(xhalf, xdry) < d75 && d75 < buf_maxdiff(xwet, xdry), "%s: the mix does not grow steadily (%d %d %d %d)", NAME[w], d25, buf_maxdiff(xhalf, xdry), d75, buf_maxdiff(xwet, xdry));
+        }
+    }
+    {   /* the mixes are not patch values: loading every parameter again keeps them; wt_synth_init puts them back to 100 % */
+        int k;
+        wt_patch_values("pad", p);
+        synth_new(p); wt_synth_set_xmix(&S, WT_XMIX_FX_DIST, 300); wt_synth_set_xmix(&S, WT_XMIX_FX_COMP, 200);
+        for (k = 0; k < P_COUNT; k++) wt_synth_set_param(&S, k, p[k]);
+        CHECK(wt_synth_get_xmix(&S, WT_XMIX_FX_DIST) == 300 && wt_synth_get_xmix(&S, WT_XMIX_FX_COMP) == 200, "a patch load leaves the mixes");
+        wt_synth_init(&S);
+        CHECK(wt_synth_get_xmix(&S, WT_XMIX_FX_DIST) == 1000 && wt_synth_get_xmix(&S, WT_XMIX_FX_COMP) == 1000 && S.fx.dist_dry == 0.0f && S.fx.comp_dry == 0.0f, "wt_synth_init: 100 %% wet");
+    }
+    {   /* a mix that is moved while a note sounds does not click more than the knob it sits next to */
+        wave_t m;
+        int16_t buf[128];
+        int b, pk = 0, last = 0, step = 0;
+        xbase(p); xsetup(WT_XMIX_FX_DIST, 1); wt_synth_note_on(&S, 40, 100);
+        for (b = 0; b < 80; b++) {
+            int i;
+            if (b == 40) wt_synth_set_xmix(&S, WT_XMIX_FX_DIST, 500);
+            wt_synth_render(&S, buf, 64);
+            for (i = 0; i < 64; i++) { int a = abs(buf[2 * i]), st = abs(buf[2 * i] - last); if (a > pk) pk = a; if (b > 3 && st > step) step = st; last = buf[2 * i]; }
+        }
+        m.peak = pk; m.maxstep = step;
+        printf("  master distortion mix 100 -> 50 %% while a note sounds: biggest step %d, peak %d (a mix is not smoothed: it is a knob)\n", m.maxstep, m.peak);
+        CHECK(m.peak < 32000, "a mix change overloads");
+    }
+}
+
 static int golden_check(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -387,6 +481,7 @@ int main(int argc, char **argv)
     test_sleep();
     test_drive_click();
     test_glide();
+    test_xmix();
 #endif
     printf("fxmod_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

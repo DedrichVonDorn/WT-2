@@ -520,9 +520,20 @@ typedef struct {
     float fxm_app[D_NFXM];                 /* what was last pushed into a stateful stage (-1 = nothing: the stage holds the knob's own value) */
     uint8_t fxm_live, fxm_idle;            /* the effects destinations: work to do (a route, or a glide / restore not finished); the matrix had no route this chunk */
     int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
+    int16_t xdry[3];                       /* card #1689: the dry share of WT_XMIX_* as 1000 - mix (0 = fully wet: the old path exactly) */
 #endif
 } wt_synth_t;
 
+#if WT_NODRUMS
+/* WT-2 (card #1689): a wet/dry Mix, 0..1000 (1000 = fully wet = the sound as it was, the default), for the effects that had none: the synth's
+ * distortion and the master distortion and compressor (reverb, delay, chorus and the Clipper already have one). It is NOT one of the 206 patch
+ * values: the 206 words, the patch format and SysEx are unchanged and no spare word is left to hold it (docs/manual-notes.md, rc31), so it is
+ * a synth setting a host sets and keeps itself (the plugin and the Apple app save it beside the patch). wt_synth_init sets all three to 1000
+ * and loading a patch leaves them alone. */
+enum { WT_XMIX_SYN_DIST = 0, WT_XMIX_FX_DIST = 1, WT_XMIX_FX_COMP = 2, WT_XMIX_COUNT = 3 };
+void wt_synth_set_xmix(wt_synth_t *s, int which, int mix);
+int wt_synth_get_xmix(const wt_synth_t *s, int which);
+#endif
 void wt_synth_init(wt_synth_t *s);
 void wt_synth_load(wt_synth_t *s, uint32_t pct);   /* the audio side tells the synth how busy the last block left the CPU: it sheds unison lanes when over, wins them back when idle */             /* default patch; no tables: call wt_synth_set_table */
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t);

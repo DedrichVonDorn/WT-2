@@ -112,6 +112,11 @@ struct fxbus {
      * gd / gc fade the stage in and out (-1 = not yet known: snaps); dq counts silence for the distortion's onset fade */
     float gd, gc;
     int32_t byd, byc, dq;
+#if WT_NODRUMS
+    /* WT-2 (card #1689): the distortion's and the compressor's dry share, 0..1 (0 = fully wet, the old path exactly; set by
+     * wt_synth_set_xmix, not a pot, not in the patch's 206 values) */
+    float dist_dry, comp_dry;
+#endif
 };
 typedef struct fxbus fxbus_t;
 

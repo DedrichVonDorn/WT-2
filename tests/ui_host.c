@@ -99,7 +99,11 @@ static void host_tables(void)
 }
 static void drain(void);
 static void fm1_wdt_feed(void) { fm1_ms++; drain(); }      /* the device's audio interrupt takes commands while the main loop waits */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT
+#if WT_NODRUMS
+       , WC_XMIX
+#endif
+};
 static int16_t wpatch[P_COUNT];
 static volatile uint8_t wpatch_pending;
 static struct { uint8_t t, a; int16_t b; } cq[4096];
@@ -113,6 +117,9 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_ON: wt_synth_key_on(&synth, cq[i].a, cq[i].b); break;
         case WC_OFF: wt_synth_key_off(&synth, cq[i].a); break;
         case WC_PARAM: wt_set_param_live(&synth, cq[i].a, cq[i].b); break;
+#if WT_NODRUMS
+        case WC_XMIX: wt_set_xmix_live(&synth, cq[i].a, cq[i].b); break;
+#endif
         case WC_ALLOFF: wt_synth_all_off(&synth); break;
         case WC_PLAY: wt_seq_play(&synth, cq[i].a);
 #if !WT_NODRUMS
@@ -645,6 +652,35 @@ int main(int argc, char **argv)
             }
             CHECK(n == 28, "28 effects knobs ring (the reverb hi cut, pre-delay and low cut ride the packed words: matrix only) (%d)", n);
         }
+        {   /* rc32 (card #1689): the Mix of the synth's distortion and of the compressor is a dial on their pages; it lives in the high bits of SYN_DRIVE / FX_COMP, ui_p keeps the knobs */
+            int sx = page_named("SYNTH FX 2"), sf = page_named("SYNTH FX"), cp = page_named("COMPRESS"), id, k;
+            char b[16];
+            CHECK(sx >= 0 && pid[sx][0] == P_DIST_THR && pid[sx][1] == VP_SYN_MIX && cp >= 0 && pid[cp][0] == P_FX0 + FX_COMP && pid[cp][1] == VP_COMP_MIX, "the Mix dials are on SYNTH FX 2 and COMPRESS (K2)");
+            CHECK(dest_of[VP_SYN_MIX] == 0 && dest_of[VP_COMP_MIX] == 0, "the Mix is not a modulation destination: no ring");
+            CHECK(pmax(P_SYN_DRIVE) == 127 && pmax(P_FX0 + FX_DRIVE) == 127 && pmax(P_FX0 + FX_COMP) == 127 && pmin(P_FX0 + FX_COMP) == 0 && pmax(VP_SYN_MIX) == 100 && pmin(VP_SYN_MIX) == 0, "the dials' ranges are the knobs' (127), the Mix's 0..100");
+            wt_synth_set_param(&synth, P_SYN_DRIVE, wt_xm_pack(60, 30)); wt_synth_set_param(&synth, P_FX0 + FX_COMP, wt_xm_pack(-40, 20)); wui_sync();
+            CHECK(ui_p[P_SYN_DRIVE] == 60 && ui_p[P_FX0 + FX_COMP] == -40 && ui_p[VP_SYN_MIX] == 70 && ui_p[VP_COMP_MIX] == 80, "wui_sync: the knobs %d %d, the Mixes %d %d", ui_p[P_SYN_DRIVE], ui_p[P_FX0 + FX_COMP], ui_p[VP_SYN_MIX], ui_p[VP_COMP_MIX]);
+            wui_value(b, P_SYN_DRIVE, ui_p[P_SYN_DRIVE]); CHECK(!strcmp(b, "47%"), "the drive reads %s", b);
+            wui_value(b, P_FX0 + FX_COMP, 100); CHECK(!strcmp(b, "78%"), "the compressor reads %s", b);
+            wui_value(b, VP_SYN_MIX, 70); CHECK(!strcmp(b, "70%"), "the Mix reads %s", b);
+            wui.page = (int8_t)sf; frame(); turn(EN_K2, 1); drain();
+            CHECK(ui_p[P_SYN_DRIVE] > 60 && wt_xm_knob(synth.p[P_SYN_DRIVE]) == ui_p[P_SYN_DRIVE] && wt_xm_dry(synth.p[P_SYN_DRIVE]) == 30, "turning the drive keeps the Mix (word %d, knob %d)", synth.p[P_SYN_DRIVE], ui_p[P_SYN_DRIVE]);
+            wui.page = (int8_t)sx; frame(); turn(EN_K2, -1); drain();
+            CHECK(wt_xm_dry(synth.p[P_SYN_DRIVE]) == 31 && wt_xm_knob(synth.p[P_SYN_DRIVE]) == ui_p[P_SYN_DRIVE] && ui_p[VP_SYN_MIX] == 69, "turning the Mix keeps the drive (word %d, mix dial %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
+            wui.page = (int8_t)cp; frame(); turn(EN_K2, 1); drain();
+            CHECK(wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19 && wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == -40, "the compressor's Mix, still bypassed with its amount kept (word %d)", synth.p[P_FX0 + FX_COMP]);
+            turn(EN_K1, 1); drain();
+            CHECK(wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == -41 && wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19, "turning the compressor's amount changes it, keeps it bypassed and keeps its Mix (word %d)", synth.p[P_FX0 + FX_COMP]);
+            {   int16_t want = synth.p[P_FX0 + FX_COMP];                      /* a patch change brings the words of the patch, the dials follow */
+                for (k = 0; k < P_COUNT; k++) wpatch[k] = synth.p[k];
+                wpatch[P_SYN_DRIVE] = (int16_t)wt_xm_pack(33, 90); wpatch[P_FX0 + FX_DRIVE] = (int16_t)wt_xm_pack(44, 55);
+                wq_put(WC_PATCH, 0, 0); drain(); wui_sync();
+                CHECK(synth.p[P_SYN_DRIVE] == wt_xm_pack(33, 90) && synth.p[P_FX0 + FX_COMP] == want && ui_p[P_SYN_DRIVE] == 33 && ui_p[VP_SYN_MIX] == 10 && wt_synth_get_xmix(&synth, WT_XMIX_FX_DIST) == 450, "a patch load carries the Mixes (%d %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
+            }
+            fx_reset_init(); drain(); wui_sync();
+            for (id = 0; id < WT_XMIX_COUNT; id++) CHECK(wt_synth_get_xmix(&synth, id) == 1000, "FX RESET: Mix %d back to 100 %%", id);
+            CHECK(ui_p[VP_SYN_MIX] == 100 && ui_p[VP_COMP_MIX] == 100, "FX RESET: the dials say 100%%");
+        }
         {   int ci = page_named("CHORUS"), ui = page_named("UNISON"), co = page_named("COMPRESS");
             CHECK(ci >= 0 && pid[ci][3] == P_DR_DIST, "chorus HYPER knob");
             CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");
@@ -686,7 +722,7 @@ int main(int argc, char **argv)
             wt_patch_values("init", params);
             for (int i = 0; i < P_COUNT; i++) ui_p[i] = params[i];
             wui_vsync();
-            CHECK(P_COUNT == 206 && NID < 256, "patch/virtual parameter bounds");
+            CHECK(P_COUNT == 206 && NID <= 256, "patch/virtual parameter bounds");   /* rc32: ids 0..255 still fit a byte (the two Mix dials are the last two) */
             CHECK(f2 >= 0 && setup >= 0 && route >= 0 && pid[f2][0] == VP_F2_TYPE && pid[setup][3] == VP_F2_F1OUT, "F2 pages and controls");
             CHECK(ui_p[VP_F2_TYPE] == 0 && ui_p[VP_F2_CUTOFF] == 1000 && ui_p[VP_F2_F1OUT] == 0, "old patches default to F2 bypass/F1 out");
             wui.page = (int8_t)f2; wui.popup = 0; wui.sel_down = 0;

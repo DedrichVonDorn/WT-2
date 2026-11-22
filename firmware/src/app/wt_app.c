@@ -38,7 +38,11 @@ static const uint8_t WT_KEEP[] = {P_SYN_MUTE, P_DR_MUTE, P_MIDI_CH, P_MIDI_DRCH,
 #define WT_NKEEP ((uint32_t)sizeof WT_KEEP)
 
 /* ---- commands: main loop and USB MIDI -> audio ISR ---- */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT, WC_TABLE };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT, WC_TABLE
+#if WT_NODRUMS
+       , WC_XMIX                 /* rc32: a = WT_XMIX_*, b = the dry share 0..100 (the Mix in the high bits of SYN_DRIVE / FX_DRIVE / FX_COMP) */
+#endif
+};
 #define WCQ 64u
 static volatile uint8_t wq_t[WCQ], wq_a[WCQ];
 static volatile int16_t wq_b[WCQ];
@@ -124,6 +128,9 @@ static void wt_apply(uint8_t t, uint8_t a, int16_t b)
     case WC_ON: wt_synth_key_on(&synth, a, b); break;
     case WC_OFF: wt_synth_key_off(&synth, a); break;
     case WC_PARAM: wt_set_param_live(&synth, a, b); break;          /* rc12: a lock on it holds until its step ends */
+#if WT_NODRUMS
+    case WC_XMIX: wt_set_xmix_live(&synth, a, b); break;
+#endif
     case WC_BEND: wt_synth_bend(&synth, b); break;
     case WC_MOD: wt_synth_modwheel(&synth, b); break;
     case WC_ALLOFF: wt_synth_all_off(&synth); break;

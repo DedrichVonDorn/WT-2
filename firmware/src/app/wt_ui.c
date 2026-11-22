@@ -159,7 +159,7 @@ static const wpage_t PAGES[] = {
 #endif
     {"SYNTH FX", B_FX, K_DIALS, {"SYN_DIST", "SYN_DRIVE", "DL_SEND", "RV_SEND"}, {"DISTORT", "DRIVE", "DELAY SEND", "REVERB SEND"}},
 #if WT_NODRUMS
-    {"SYNTH FX 2", B_FX, K_DIALS, {"DIST_THR", 0, 0, 0}, {"CLIP THRESH", 0, 0, 0}},
+    {"SYNTH FX 2", B_FX, K_DIALS, {"DIST_THR", "VP_SYN_MIX", 0, 0}, {"CLIP THRESH", "MIX", 0, 0}},        /* rc32: the Mix of the synth's distortion (in the SYN_DRIVE word) */
 #endif
 #if !WT_NODRUMS
     {"SIDECHAIN", B_FX, K_DIALS, {"SC_AMT", "SC_REL", 0, 0}, {"DUCK", "RECOVER", 0, 0}},
@@ -170,7 +170,7 @@ static const wpage_t PAGES[] = {
 #if WT_LFOSHAPES
 #if WT_NODRUMS
     {"CHORUS", B_FX, K_DIALS, {"CH_MIX", "CH_RATE", "CH_DEPTH", "HYPER"}, {"MIX", "RATE", "DEPTH", "HYPER"}},
-    {"COMPRESS", B_FX, K_DIALS, {"FX_COMP", 0, 0, 0}, {"AMOUNT", 0, 0, 0}},
+    {"COMPRESS", B_FX, K_DIALS, {"FX_COMP", "VP_COMP_MIX", 0, 0}, {"AMOUNT", "MIX", 0, 0}},          /* rc32: the Mix of the compressor (in the FX_COMP word) */
 #else
     {"CHORUS", B_FX, K_DIALS, {"CH_MIX", "CH_RATE", "CH_DEPTH", 0}, {"MIX", "RATE", "DEPTH", 0}},
 #endif
@@ -309,26 +309,32 @@ enum { W_PATCH, W_PATS, W_SETUP, W_ALL, W_ERASE, W_N };
 enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, VP_SLOT, VP_WHAT, VP_DPAT, VP_DLEN, VP_DRATE, VP_DSWING, VP_DCLEAR, VP_MD0, VP_MD1, VP_MD2, VP_MD3, VP_MA0, VP_MA1, VP_MA2, VP_MA3, VP_GDENS, VP_GRANGE, VP_GSPICE, VP_GROLL, VP_DGSTYLE, VP_DGDENS, VP_DGROLL, VP_LDBL, VP_LHALF, VP_LLOOP, VP_RFROM, VP_RCNT, VP_RGO, VP_NPOS, VP_NCH, VP_FXRST, VP_F2_TYPE, VP_F2_CUTOFF, VP_F2_RESO, VP_F2_DRIVE, VP_F2_KEYTRK, VP_F2_MIX, VP_F2_ENV, VP_F2_F1OUT,
 #if WT_W2
        VP_RV_PREDLY, VP_RV_HICUT,            /* rc16: REVERB 2 K1 / K4, the two halves of the RV_PRE word */
+       VP_SYN_MIX, VP_COMP_MIX,              /* rc32 (card #1689): SYNTH FX 2 K2 and COMPRESS K2: the Mix (% wet, 100 = the old sound) in the high bits of SYN_DRIVE / FX_COMP */
 #endif
        VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
 static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST", "VP_F2_TYPE", "VP_F2_CUTOFF", "VP_F2_RESO", "VP_F2_DRIVE", "VP_F2_KEYTRK", "VP_F2_MIX", "VP_F2_ENV", "VP_F2_F1OUT",
 #if WT_W2
-    "VP_RV_PREDLY", "VP_RV_HICUT",
+    "VP_RV_PREDLY", "VP_RV_HICUT", "VP_SYN_MIX", "VP_COMP_MIX",
 #endif
 };
 static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1000, 0,
 #if WT_W2
-    0, 0,
+    0, 0, 0, 0,
 #endif
 }, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, NUSER, W_N - 1, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3,
 #if WT_W2
     WT_RV_PRE_MAX, WT_RV_HC_MAX,              /* HI CUT on the knob: 127 = OPEN (stored 0) .. 0 = 1 kHz (stored 127) */
+    100, 100,                                 /* the Mix, % wet */
 #endif
 };
 static int pmin(int id) { return id < P_COUNT ? wt_param_kmin(id) : VP_MIN[id - P_COUNT]; }   /* bypassable: the knob's range, not the stored negative one */
+#if WT_NODRUMS
+static int pmax(int id) { return id < P_COUNT ? wt_param_kmax(id) : VP_MAX[id - P_COUNT]; }   /* rc32: SYN_DRIVE, FX_DRIVE and FX_COMP hold their Mix above the knob: the knob's range, 127 */
+#else
 static int pmax(int id) { return id < P_COUNT ? wt_param_desc[id].max : VP_MAX[id - P_COUNT]; }
+#endif
 static const char *pname(int id) { return id < P_COUNT ? wt_param_desc[id].name : VP_NAME[id - P_COUNT] + 3; }
 static int ui_find(const char *n)
 {
@@ -666,6 +672,9 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     }
 #endif
     if (id == P_EQ_Q) { fmt_int(b, v / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + v % 10); b[n] = 0; } return; }
+#if WT_W2
+    if (id == VP_SYN_MIX || id == VP_COMP_MIX) { fmt_pct(b, v); return; }                 /* rc32: the Mix, % wet */
+#endif
     if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING || id == VP_GDENS || id == VP_GSPICE || id == VP_DGDENS) { fmt_pct(b, v); return; }
     if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }
 #if WT_NODRUMS
@@ -680,11 +689,19 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
 #endif
     if (id == VP_SLOT) { b[0] = 'U'; fmt_int(b + 1, v); return; }
     if (id == P_BPM || id >= P_COUNT) { if (id == VP_SWING) fmt_pct(b, v); else fmt_int(b, v); return; }
+#if WT_NODRUMS
+    if (id >= P_FX0 && id <= P_FX_DLSEND && pmax(id) == 127) {      /* the effects' pots: percent (rc32: by the knob's range: FX_DRIVE and FX_COMP hold a Mix above it) */
+#else
     if (id >= P_FX0 && id <= P_FX_DLSEND && wt_param_desc[id].max == 127) {      /* the effects' pots: percent */
+#endif
         fmt_pct(b, v * 100 / 127);
         return;
     }
+#if WT_NODRUMS
+    if (pmax(id) >= 1000 && pmin(id) >= -1000) {      /* per mille: percent */
+#else
     if (wt_param_desc[id].max >= 1000 && wt_param_desc[id].min >= -1000) {      /* per mille: percent */
+#endif
         fmt_pct(b, v / 10);
         return;
     }
@@ -781,12 +798,23 @@ static void wui_vsync(void)
 #if WT_W2
     v[VP_RV_PREDLY - P_COUNT] = (int16_t)wt_rv_pre_ms(ui_p[P_RV_PRE]);
     v[VP_RV_HICUT - P_COUNT] = (int16_t)(WT_RV_HC_MAX - wt_rv_hc(ui_p[P_RV_PRE]));
+    v[VP_SYN_MIX - P_COUNT] = (int16_t)(100 - wt_xm_dry(synth.p[P_SYN_DRIVE]));          /* rc32: the Mix in the synth's own words (ui_p keeps the knobs) */
+    v[VP_COMP_MIX - P_COUNT] = (int16_t)(100 - wt_xm_dry(synth.p[P_FX0 + FX_COMP]));
 #endif
     for (i = 0; i < NVP; i++)
         if (fm1_ms - vp_t[i] > 250u && ui_p[P_COUNT + i] != v[i]) { ui_p[P_COUNT + i] = v[i]; wui.dirty = 1; }
 }
 
-static void wui_sync(void) { uint32_t i; for (i = 0; i < P_COUNT; i++) ui_p[i] = synth.p[i]; for (i = 0; i < NVP; i++) vp_t[i] = 0; wui_vsync(); wui.dirty = 1; }
+static void wui_sync(void)
+{
+    uint32_t i;
+    for (i = 0; i < P_COUNT; i++) ui_p[i] = synth.p[i];
+#if WT_NODRUMS
+    for (i = 0; i < WT_XMIX_COUNT; i++) ui_p[wt_xmix_pid((int)i)] = (int16_t)wt_xm_knob(synth.p[wt_xmix_pid((int)i)]);     /* rc32: ui_p keeps the knobs of SYN_DRIVE, FX_DRIVE and FX_COMP; the Mix is read from the synth */
+#endif
+    for (i = 0; i < NVP; i++) vp_t[i] = 0;
+    wui_vsync(); wui.dirty = 1;
+}
 
 /* ---- the flash store: NUSER user patches (UPER = 9 in each of two objects, so 18), the 16 patterns (6 + 6 + 4 in three objects) ---- */
 #define NPLIST (WT_NPATCHES + NUSER)
@@ -1687,6 +1715,7 @@ static void fx_reset_init(void)
         ui_p[id] = init[id];
         wq_put(WC_PARAM, (uint8_t)id, init[id]);
     }
+    for (id = 0; id < WT_XMIX_COUNT; id++) wq_put(WC_XMIX, (uint8_t)id, 0);      /* rc32: the Mixes go back to 100 % wet with the rest of the effects */
 }
 #endif
 
@@ -1703,6 +1732,10 @@ static void wui_vset(int id, int v)
         for (i = 1; i < 7; i++) if (before[i] != ui_p[P_F2_CFG + i])
             wq_put(WC_PARAM, (uint8_t)(P_F2_CFG + i), ui_p[P_F2_CFG + i]);
         if (before[0] != ui_p[P_F2_CFG]) wq_put(WC_PARAM, P_F2_CFG, ui_p[P_F2_CFG]);
+        return;
+    }
+    if (id == VP_SYN_MIX || id == VP_COMP_MIX) {     /* rc32: the Mix is the high bits of the amount's word: the audio side keeps the knob (and a lock's) and sets the dry share */
+        wq_put(WC_XMIX, (uint8_t)(id == VP_SYN_MIX ? WT_XMIX_SYN_DIST : WT_XMIX_FX_COMP), (int16_t)(100 - v));
         return;
     }
     if (id == VP_RV_PREDLY || id == VP_RV_HICUT) {   /* rc16: one word, PRE-DELAY low, HI CUT high; the other half is kept */
@@ -4600,7 +4633,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc31"
+#define WT2_VERSION "rc32"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

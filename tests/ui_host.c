@@ -652,6 +652,62 @@ int main(int argc, char **argv)
             }
             CHECK(n == 28, "28 effects knobs ring (the reverb hi cut, pre-delay and low cut ride the packed words: matrix only) (%d)", n);
         }
+        {   /* rc32 (#1652 QA round 1): the REAL gesture on the WT-2 keyboard for a modulator on an effects knob. SEL is only a shift here (no SEL + turn), so a route is made on a MOD page:
+             * SOURCE (K1), DEST (K2, walks 0..62), AMOUNT (K3). The dials that exist on a page show the green ring for it. Which destinations have a dial is counted and pinned. */
+            int mp = page_named("MOD 1"), k, n_dial = 0, n_ring = 0, n_nodial = 0, nd_dial[D_COUNT];
+            static char nodial_names[256];
+            char *nn = nodial_names;
+            CHECK(mp >= 0 && pid[mp][0] == P_MX(0, 0) && pid[mp][1] == P_MX(0, 1) && pid[mp][2] == P_MX(0, 2), "MOD 1 is SOURCE, DEST, AMOUNT");
+            for (k = 0; k < D_COUNT; k++) nd_dial[k] = -1;
+            for (k = D_FXM0; k < D_COUNT; k++) {
+                int pg, ki, want_id = -1, found_pg = -1, found_k = -1, j;
+                /* the knob a destination moves: the parameter of the same name (the three reverb ones ride packed words and have virtual dials) */
+                for (j = 0; j < NMODMAP; j++) if (MODMAP[j].dest == k) want_id = wt_param_find(MODMAP[j].name);
+                if (want_id < 0 && k == D_RV_PREDLY) want_id = VP_RV_PREDLY;
+                if (want_id < 0 && k == D_RV_HICUT) want_id = VP_RV_HICUT;
+                for (pg = 0; pg < NPAGE && want_id >= 0; pg++) for (ki = 0; ki < 4; ki++) if (pid[pg][ki] == want_id && found_pg < 0) { found_pg = pg; found_k = ki; }
+                nd_dial[k] = found_pg;
+                if (found_pg >= 0) { n_dial++; if (dest_of[want_id] == k) n_ring++; }
+                else { n_nodial++; nn += snprintf(nn, 24, "%s ", wt_dst_names[k]); }
+                /* the gesture: MOD 1 page, K1 up to MAC1, K2 up to the destination (it must stop on it), K3 the amount */
+                wui.page = (int8_t)mp; frame();
+                wq_put(WC_PARAM, (uint8_t)P_MX(0, 0), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 1), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync(); frame();
+                { int t; for (t = 0; t < S_MAC1; t++) turn(EN_K1, 1); for (t = 0; t < k; t++) turn(EN_K2, 1); for (t = 0; t < 5; t++) turn(EN_K3, 1); }      /* a detent at a time, as a hand turns it (a fast turn counts double) */
+                drain();
+                CHECK(synth.p[P_MX(0, 0)] == S_MAC1 && synth.p[P_MX(0, 1)] == k && synth.p[P_MX(0, 2)] > 0, "%s: the MOD 1 dials made source %d dest %d amount %d", wt_dst_names[k], synth.p[P_MX(0, 0)], synth.p[P_MX(0, 1)], synth.p[P_MX(0, 2)]);
+                {   char b[16]; wui_value(b, P_MX(0, 1), ui_p[P_MX(0, 1)]); CHECK(!strcmp(b, wt_dst_names[k]), "the DEST dial reads %s for %s", b, wt_dst_names[k]); }
+                {   int j2, moved = 0;                                     /* and the engine follows it: the macro up, a few blocks, the destination is aimed away from 0 */
+                    wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 800); wq_put(WC_PARAM, (uint8_t)P_MAC0, 1000); drain();
+                    for (j2 = 0; j2 < 8; j2++) { int16_t bb[128]; wt_synth_render(&synth, bb, 64); }
+                    moved = synth.fxm_tgt[k - D_FXM0] != 0.0f;
+                    CHECK(moved, "%s: a route made on the MOD page does not reach the engine", wt_dst_names[k]);
+                    wq_put(WC_PARAM, (uint8_t)P_MAC0, 0); drain();
+                }
+                if (found_pg >= 0 && want_id < P_COUNT && dest_of[want_id] == k) {    /* the dial's ring appears: the page drawn with the route and with amount 0 differ */
+                    uint32_t h1 = 2166136261u, h0 = 2166136261u;
+                    int i2;
+                    wui.page = (int8_t)found_pg; ui_p[want_id] = (int16_t)((pmin(want_id) + pmax(want_id)) / 2); frame(); frame();
+                    for (i2 = 0; i2 < 240 * 240; i2++) h1 = (h1 ^ fb[i2]) * 16777619u;
+                    wui.page = (int8_t)mp; wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync(); frame();
+                    wui.page = (int8_t)found_pg; ui_p[want_id] = (int16_t)((pmin(want_id) + pmax(want_id)) / 2); frame(); frame();
+                    for (i2 = 0; i2 < 240 * 240; i2++) h0 = (h0 ^ fb[i2]) * 16777619u;
+                    CHECK(h1 != h0, "%s: the dial on page %s shows no ring for the route", wt_dst_names[k], PAGES[found_pg].title);
+                }
+            }
+            wq_put(WC_PARAM, (uint8_t)P_MX(0, 0), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 1), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync();
+            printf("  keyboard: of the 31 effects destinations %d have a dial on a WT-2 page (%d with a ring), %d have none: %s\n", n_dial, n_ring, n_nodial, nodial_names);
+            CHECK(n_dial == 23 && n_ring == 21 && n_nodial == 8, "dials: %d, rings: %d, without a dial: %d", n_dial, n_ring, n_nodial);
+            CHECK(!strcmp(nodial_names, "FX_DRIVE FX_VOL SYN_LEVEL RV_LCUT CLIP_DRIVE CLIP_THR CLIP_MIX CLIP_OUT "), "the destinations without a dial: %s", nodial_names);
+            /* SEL held and a dial turned makes no route on WT-2 (the claim of rc31 was wrong) */
+            {   int pg = page_named("COMPRESS"), nr0 = 0, nr = 0, i2;
+                int16_t before[24];
+                for (i2 = 0; i2 < 24; i2++) before[i2] = synth.p[P_MX0 + i2];
+                for (i2 = 0; i2 < 8; i2++) if (synth.p[P_MX(i2, 1)]) nr0++;
+                wui.page = (int8_t)pg; wui.sel_down = 1; turn(EN_K1, 3); wui.sel_down = 0; drain();
+                for (i2 = 0; i2 < 8; i2++) if (synth.p[P_MX(i2, 1)]) nr++;
+                CHECK(nr == nr0 && !memcmp(before, &synth.p[P_MX0], sizeof before), "SEL + turn changed the matrix (%d routes before, %d after)", nr0, nr);
+            }
+        }
         {   /* rc32 (card #1689): the Mix of the synth's distortion and of the compressor is a dial on their pages; it lives in the high bits of SYN_DRIVE / FX_COMP, ui_p keeps the knobs */
             int sx = page_named("SYNTH FX 2"), sf = page_named("SYNTH FX"), cp = page_named("COMPRESS"), id, k;
             char b[16];

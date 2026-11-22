@@ -650,7 +650,7 @@ int main(int argc, char **argv)
                 if (id >= 0) CHECK(dnum[id] == wt_dst_span(MODMAP[k].dest) && dden[id] == 1000, "%s: ring scale %d/%d", MODMAP[k].name, dnum[id], dden[id]);
                 n++;
             }
-            CHECK(n == 28, "28 effects knobs ring (the reverb hi cut, pre-delay and low cut ride the packed words: matrix only) (%d)", n);
+            CHECK(n == 29, "29 effects knobs ring (the reverb hi cut, pre-delay and low cut ride the packed words: matrix only) (%d)", n);
         }
         {   /* rc32 (#1652 QA round 1): the REAL gesture on the WT-2 keyboard for a modulator on an effects knob. SEL is only a shift here (no SEL + turn), so a route is made on a MOD page:
              * SOURCE (K1), DEST (K2, walks 0..62), AMOUNT (K3). The dials that exist on a page show the green ring for it. Which destinations have a dial is counted and pinned. */
@@ -696,8 +696,8 @@ int main(int argc, char **argv)
             }
             wq_put(WC_PARAM, (uint8_t)P_MX(0, 0), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 1), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync();
             printf("  keyboard: of the 31 effects destinations %d have a dial on a WT-2 page (%d with a ring), %d have none: %s\n", n_dial, n_ring, n_nodial, nodial_names);
-            CHECK(n_dial == 23 && n_ring == 21 && n_nodial == 8, "dials: %d, rings: %d, without a dial: %d", n_dial, n_ring, n_nodial);
-            CHECK(!strcmp(nodial_names, "FX_DRIVE FX_VOL SYN_LEVEL RV_LCUT CLIP_DRIVE CLIP_THR CLIP_MIX CLIP_OUT "), "the destinations without a dial: %s", nodial_names);
+            CHECK(n_dial == 30 && n_ring == 28 && n_nodial == 1, "dials: %d, rings: %d, without a dial: %d", n_dial, n_ring, n_nodial);   /* rc33: 30 of 31 have a dial (only FX_DRIVE has none: no master distortion page); 28 ring (the reverb HI CUT and PRE-DELAY dials are virtual) */
+            CHECK(!strcmp(nodial_names, "FX_DRIVE "), "the destinations without a dial: %s (FX_DRIVE, the master distortion's drive, has no page on the keyboard: no master distortion page)", nodial_names);
             /* SEL held and a dial turned makes no route on WT-2 (the claim of rc31 was wrong) */
             {   int pg = page_named("COMPRESS"), nr0 = 0, nr = 0, i2;
                 int16_t before[24];
@@ -707,6 +707,52 @@ int main(int argc, char **argv)
                 for (i2 = 0; i2 < 8; i2++) if (synth.p[P_MX(i2, 1)]) nr++;
                 CHECK(nr == nr0 && !memcmp(before, &synth.p[P_MX0], sizeof before), "SEL + turn changed the matrix (%d routes before, %d after)", nr0, nr);
             }
+        }
+        {   /* rc33 (Manish: "Yes, build the Clipper and FX_VOL pages"): CLIPPER, FX LEVELS and REVERB 3 give the dial-less effects destinations a dial. Appended after ABOUT, so no existing page changes its number
+             * (only the total in "n/NPAGE" does); in the FX button's jump list after FX RESET, so no existing key changes. */
+            int cp = page_named("CLIPPER"), fl = page_named("FX LEVELS"), r3 = page_named("REVERB 3"), ab = page_named("ABOUT"), k, ni = nav_index(B_FX), n;
+            static const int ROLE[4] = {EN_K1, EN_K2, EN_K3, EN_K4};
+            char b[16];
+            CHECK(cp >= 0 && fl >= 0 && r3 >= 0 && ab >= 0 && cp == ab + 1 && fl == ab + 2 && r3 == ab + 3 && r3 == NPAGE - 1, "the new pages are the last three, after ABOUT (%d %d %d, about %d, %d pages)", cp, fl, r3, ab, NPAGE);
+            CHECK(PAGES[cp].btn == B_FX && PAGES[fl].btn == B_FX && PAGES[r3].btn == B_FX && PAGES[cp].kind == K_DIALS, "they belong to the FX button");
+            CHECK(pid[cp][0] == P_CLIP_DRIVE && pid[cp][1] == P_CLIP_THR && pid[cp][2] == P_CLIP_MIX && pid[cp][3] == P_CLIP_OUT, "CLIPPER: DRIVE, THRESHOLD, MIX, OUTPUT");
+            CHECK(pid[fl][0] == P_SYN_LEVEL && pid[fl][1] == P_FX0 + FX_VOLUME && pid[fl][2] < 0 && pid[fl][3] < 0, "FX LEVELS: SYNTH LEVEL, FX OUTPUT");
+            CHECK(pid[r3][0] == P_RV_LCUT && pid[r3][1] < 0, "REVERB 3: RETURN LO CUT");
+            CHECK(!strcmp(PAGES[cp].l[0], "DRIVE") && !strcmp(PAGES[cp].l[1], "THRESHOLD") && !strcmp(PAGES[cp].l[2], "MIX") && !strcmp(PAGES[cp].l[3], "OUTPUT") && !strcmp(PAGES[fl].l[0], "SYNTH LEVEL") && !strcmp(PAGES[fl].l[1], "FX OUTPUT") && !strcmp(PAGES[r3].l[0], "RETURN LO CUT"), "the dial labels");
+            n = nav_count(ni);
+            CHECK(n == 10 && !strcmp(NAV[ni].t[6], "FX RESET") && !strcmp(NAV[ni].t[7], "CLIPPER") && !strcmp(NAV[ni].t[8], "FX LEVELS") && !strcmp(NAV[ni].t[9], "REVERB 3"), "the FX jump list keeps its rows and ends with the three new pages (%d rows)", n);
+            CHECK(ab == 70 && NPAGE == 74, "no existing page moved: ABOUT is still page 71 (index %d), the total is 74 (%d)", ab, NPAGE);
+            /* each dial: one detent up, one down; the value and its text */
+            {   static const struct { int pg, k, id; int from; int step; const char *t0, *t1; } D[] = {
+                    {0, 0, P_CLIP_DRIVE, 40 + 12, 1, "+6.0 DB", "+6.5 DB"}, {0, 1, P_CLIP_THR, 127 - 12, 1, "-6.0 DB", "-5.5 DB"}, {0, 2, P_CLIP_MIX, 155 + 50, 1, "50%", "51%"},
+                    {0, 3, P_CLIP_OUT, 25 + 6, 1, "+3.0 DB", "+3.5 DB"}, {1, 0, P_SYN_LEVEL, 500, 10, "50%", "51%"}, {1, 1, P_FX0 + FX_VOLUME, 64, 1, "50%", "51%"}, {2, 0, P_RV_LCUT, WT_RV_LCUT_OFF + 40, 1, "158Hz", "163Hz"}};
+                int j, pgs[3] = {cp, fl, r3};
+                for (j = 0; j < 7; j++) {
+                    int id = D[j].id, pg = pgs[D[j].pg];
+                    wq_put(WC_PARAM, (uint8_t)id, (int16_t)D[j].from); drain(); wui_sync(); wui.page = (int8_t)pg; frame();
+                    wui_value(b, id, ui_p[id]);
+                    CHECK(ui_p[id] == D[j].from && !strcmp(b, D[j].t0), "%s reads '%s' at %d (want '%s')", pname(id), b, ui_p[id], D[j].t0);
+                    turn(ROLE[D[j].k], 1); drain();
+                    wui_value(b, id, ui_p[id]);
+                    CHECK(synth.p[id] == D[j].from + D[j].step && ui_p[id] == D[j].from + D[j].step && !strcmp(b, D[j].t1), "%s: a detent up gives %d '%s' (want %d '%s')", pname(id), synth.p[id], b, D[j].from + D[j].step, D[j].t1);
+                    turn(ROLE[D[j].k], -1); drain();
+                    CHECK(synth.p[id] == D[j].from, "%s: a detent down comes back to %d", pname(id), synth.p[id]);
+                }
+            }
+            /* CLIPPER's header pill is the clipper's switch (CLIP_TYPE, negative = bypassed): clockwise ON, counter-clockwise OFF, the type kept */
+            wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 3); drain(); wui_sync(); wui.page = (int8_t)cp; frame();
+            CHECK(fx_flag_id(cp) == P_CLIP_TYPE && fx_flag_on(P_CLIP_TYPE), "CLIPPER's pill is the clipper (ON at type 3)");
+            turn(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF keeps the type (%d)", synth.p[P_CLIP_TYPE]);
+            turn(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF twice is still OFF (%d)", synth.p[P_CLIP_TYPE]);
+            turn(EN_ALGO, 1); drain(); CHECK(synth.p[P_CLIP_TYPE] == 3, "ON again, the type is back (%d)", synth.p[P_CLIP_TYPE]);
+            wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 1); drain(); wui_sync();
+            CHECK(fx_flag_id(r3) == P_FX_RVSEND && fx_flag_id(fl) < 0, "REVERB 3's pill is the reverb (as REVERB and REVERB 2); FX LEVELS has none");
+            /* a route on every one of the new dials gets the ring; the Mix dials stay without one */
+            for (k = 0; k < 7; k++) {
+                static const int DST[7] = {D_CLIP_DRIVE, D_CLIP_THR, D_CLIP_MIX, D_CLIP_OUT, D_SYN_LEVEL, D_FX_VOL, D_RV_LCUT};
+                CHECK(dest_of[ui_find(k == 0 ? "CLIP_DRIVE" : k == 1 ? "CLIP_THR" : k == 2 ? "CLIP_MIX" : k == 3 ? "CLIP_OUT" : k == 4 ? "SYN_LEVEL" : k == 5 ? "FX_VOL" : "RV_LCUT")] == DST[k], "dial %d: no modulation destination", k);
+            }
+            CHECK(dest_of[VP_SYN_MIX] == 0 && dest_of[VP_COMP_MIX] == 0, "the Mix dials stay non-modulatable");
         }
         {   /* rc32 (card #1689): the Mix of the synth's distortion and of the compressor is a dial on their pages; it lives in the high bits of SYN_DRIVE / FX_COMP, ui_p keeps the knobs */
             int sx = page_named("SYNTH FX 2"), sf = page_named("SYNTH FX"), cp = page_named("COMPRESS"), id, k;

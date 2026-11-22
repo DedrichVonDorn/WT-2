@@ -348,6 +348,46 @@ static void test_glide(void)
     CHECK(big < 0.5f, "a destination jumps %.2f of its range in one chunk", (double)big);
 }
 
+/* The effects destinations are updated once a chunk (the block the host renders: up to 256 frames) from the newest voice and the globals, and the effects stages run
+ * over the whole chunk with the values they ended it with, so the output for ids 32..62 depends on the host's block size, as it does for the global destinations that
+ * are older (CH_MIX, DL_SEND, RV_SEND, MASTER) and for every LFO-driven one. Pinned: it is a difference in how fast a route is followed, not in what it does (the same
+ * scene rendered in chunks of 16 and of 256 frames has the same level and spectrum to within a few percent). docs/manual-notes.md, rc32. */
+static void scene_buf(int chunk, int total, int16_t *out)
+{
+    int16_t buf[512];
+    int done = 0, i;
+    int16_t p[P_COUNT];
+    wt_patch_values("pad", p);
+    synth_new(p); all_effects_on();
+    route(0, "ENV2", D_FX_DRIVE, 700); route(1, "LFO1", D_EQ_HIGH, 600); route(2, "MAC1", D_DL_FDBK, 500); route(3, "VEL", D_CH_DEPTH, 400); route(4, "ENV3", D_CLIP_DRIVE, 500);
+    route(5, "NOTE", D_RV_LEVEL, 600); route(6, "MOD", D_SYN_DRIVE, 500);
+    setp("ENV2_ATK", 300); setp("ENV3_DEC", 300); setp("MACRO1", 800); setp("LFO1_RATE", 700);
+    wt_synth_modwheel(&S, 90);
+    wt_synth_note_on(&S, 52, 100); wt_synth_note_on(&S, 59, 80); wt_synth_note_on(&S, 66, 120);
+    while (done < total) {
+        wt_synth_render(&S, buf, chunk);
+        for (i = 0; i < chunk * 2; i++) out[done * 2 + i] = buf[i];
+        done += chunk;
+    }
+}
+static void test_blocksize(void)
+{
+    static int16_t a[16384 * 2], b[16384 * 2];
+    static const int C[4] = {32, 64, 128, 256};
+    double ea = 0.0;
+    int k, i, pa = 0;
+    scene_buf(16, 16384, a);
+    for (i = 0; i < 16384 * 2; i++) { ea += (double)a[i] * a[i]; if (abs(a[i]) > pa) pa = abs(a[i]); }
+    for (k = 0; k < 4; k++) {
+        double eb = 0.0;
+        int pb = 0;
+        scene_buf(C[k], 16384, b);
+        for (i = 0; i < 16384 * 2; i++) { eb += (double)b[i] * b[i]; if (abs(b[i]) > pb) pb = abs(b[i]); }
+        printf("  chunks of %d frames against 16: level (rms) %.2f%%, peak %.2f%%\n", C[k], 100.0 * (sqrt(eb / ea) - 1.0), 100.0 * ((double)pb / pa - 1.0));
+        CHECK(fabs(sqrt(eb / ea) - 1.0) < 0.01 && fabs((double)pb / pa - 1.0) < 0.02, "chunks of %d frames change the level of the effects destinations by more than a few percent", C[k]);
+    }
+}
+
 /* ---- card #1689: a wet/dry Mix for the synth's distortion, the master distortion and the master compressor ---- */
 #define XN 160
 static int16_t xbuf[XN * 128];
@@ -425,21 +465,31 @@ static void test_xmix(void)
         wt_synth_init(&S);
         CHECK(wt_synth_get_xmix(&S, WT_XMIX_FX_DIST) == 1000 && wt_synth_get_xmix(&S, WT_XMIX_FX_COMP) == 1000 && S.fx.dist_dry == 0.0f && S.fx.comp_dry == 0.0f, "wt_synth_init: 100 %% wet");
     }
-    {   /* a mix that is moved while a note sounds does not click more than the knob it sits next to */
-        wave_t m;
-        int16_t buf[128];
-        int b, pk = 0, last = 0, step = 0;
-        xbase(p); xsetup(WT_XMIX_FX_DIST, 1); wt_synth_note_on(&S, 40, 100);
-        for (b = 0; b < 80; b++) {
-            int i;
-            if (b == 40) wt_synth_set_xmix(&S, WT_XMIX_FX_DIST, 500);
-            wt_synth_render(&S, buf, 64);
-            for (i = 0; i < 64; i++) { int a = abs(buf[2 * i]), st = abs(buf[2 * i] - last); if (a > pk) pk = a; if (b > 3 && st > step) step = st; last = buf[2 * i]; }
+    {   /* a Mix moved while a note sounds does not step (rc32: it glides about 4 ms, like the effects destinations): 100 % -> 50 % on a sine, against the same sound at 50 % throughout */
+        static const int8_t W[3] = {WT_XMIX_SYN_DIST, WT_XMIX_FX_DIST, WT_XMIX_FX_COMP};
+        int ww;
+        int16_t ps[P_COUNT];
+        wt_patch_values("init", ps);
+        ps[P_OSC(0, O_TABLE)] = 1; ps[P_OSC(0, O_WTPOS)] = 0; ps[P_OSC(0, O_UNI)] = 1; ps[P_OSC(0, O_DETUNE)] = 0;
+        for (ww = 0; ww < 3; ww++) {
+            int pass, step[2] = {0, 0}, pk[2] = {0, 0};
+            for (pass = 0; pass < 2; pass++) {                                  /* 0: 50 % from the start; 1: 100 % then 50 % at block 40 */
+                int16_t buf[128];
+                int b2_, last = 0;
+                xbase(ps); xsetup(W[ww], 1); wt_synth_set_xmix(&S, W[ww], pass ? 1000 : 500);
+                wt_synth_note_on(&S, 40, 100);
+                for (b2_ = 0; b2_ < 100; b2_++) {
+                    int i;
+                    if (pass && b2_ == 50) wt_synth_set_xmix(&S, W[ww], 500);
+                    wt_synth_render(&S, buf, 64);
+                    for (i = 0; i < 64; i++) { int a = abs(buf[2 * i]), st = abs(buf[2 * i] - last); if (a > pk[pass]) pk[pass] = a; if (b2_ > 4 && st > step[pass]) step[pass] = st; last = buf[2 * i]; }
+                }
+            }
+            printf("  %s mix 100 -> 50 %% while a note sounds: biggest step %d (at 50 %% throughout: %d), peak %d\n", NAME[ww], step[1], step[0], pk[1]);
+            CHECK(step[1] <= step[0] * 2 + 150, "%s: a Mix change steps (%d against %d)", NAME[ww], step[1], step[0]);
         }
-        m.peak = pk; m.maxstep = step;
-        printf("  master distortion mix 100 -> 50 %% while a note sounds: biggest step %d, peak %d (a mix is not smoothed: it is a knob)\n", m.maxstep, m.peak);
-        CHECK(m.peak < 32000, "a mix change overloads");
     }
+
 }
 
 /* ---- rc32 (card #1689, Manish: "Pack into drive words"): the three Mix values live in the high bits of SYN_DRIVE, FX_DRIVE and FX_COMP ----
@@ -658,6 +708,7 @@ int main(int argc, char **argv)
     test_sleep();
     test_drive_click();
     test_glide();
+    test_blocksize();
     test_xmix();
     test_packed_helpers(); test_packed_set(); test_packed_writers(); test_packed_locks(); test_packed_routes(); test_packed_sound(); test_packed_old_firmware();
 #endif

@@ -65,6 +65,9 @@ cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-re
 ./build/fxmod_test --golden tests/fxmod_golden.txt
 cc -g -O1 -std=gnu99 -Wall -Wextra -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ifirmware/src/app -Ibuild/gen_wt2 -o build/fxmod_test_dev tests/fxmod_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
 ./build/fxmod_test_dev
+# rc32: the QA agent's checks of rc31 (stage restore after a route, a knob turned during one, the drive's chord scaling, the 2-span clamp, glide rate, saturation, a bypassed EQ band, hostile ids)
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/fxmod_qa_test tests/fxmod_qa_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/fxmod_qa_test
 # rc8: Filter 2 on the actual integer device code path; includes pre-F2 WT-2 golden hashes.
 cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/filter2_test tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
 ./build/filter2_test

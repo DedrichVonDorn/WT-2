@@ -116,6 +116,7 @@ struct fxbus {
     /* WT-2 (card #1689): the distortion's and the compressor's dry share, 0..1 (0 = fully wet, the old path exactly; set by
      * wt_synth_set_xmix, not a pot, not in the patch's 206 values) */
     float dist_dry, comp_dry;
+    float dist_dry_cur, comp_dry_cur;      /* rc32: what the last chunk ended with: a change of the dry share ramps over one chunk, so a Mix turned while a note sounds does not step */
 #endif
 };
 typedef struct fxbus fxbus_t;

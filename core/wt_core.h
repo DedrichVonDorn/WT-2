@@ -521,6 +521,7 @@ typedef struct {
     uint8_t fxm_live, fxm_idle;            /* the effects destinations: work to do (a route, or a glide / restore not finished); the matrix had no route this chunk */
     int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
     int16_t xdry[3];                       /* card #1689: the dry share of WT_XMIX_* in 0.1 % (what the words say; 0 = fully wet: the old path exactly) */
+    float xm_prv, xm_cur;                  /* rc32: the synth distortion's dry share at the start and the end of the control block (it glides to xdry[0] about 4 ms, so a Mix turned while a note sounds does not step) */
 #endif
 } wt_synth_t;
 

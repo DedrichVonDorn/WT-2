@@ -885,7 +885,7 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
         tgt = !f->byd && f->dq < 2205;
         if (g < 0.0f) g = tgt ? 1.0f : 0.0f;
 #if WT_NODRUMS
-        if (g == 1.0f && tgt && f->dist_dry <= 0.0f) {
+        if (g == 1.0f && tgt && f->dist_dry <= 0.0f && f->dist_dry_cur <= 0.0f) {
 #else
         if (g == 1.0f && tgt) {
 #endif
@@ -896,7 +896,7 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
         } else if (g > 0.0f || tgt) {
             const float st = f->byd ? 1.0f / 441.0f : 1.0f / 882.0f;
 #if WT_NODRUMS
-            const float wm = 1.0f - f->dist_dry;                  /* card #1689: wet share (1: as before) */
+            const float dd0 = f->dist_dry_cur, ddk = (f->dist_dry - dd0) / (float)n;      /* card #1689, rc32: the dry share, ramped over the chunk from where the last one ended (steady: as it was) */
 #endif
             for (int i = 0; i < n; ++i) {
                 const float xl = out_l[i], xr = out_r[i];
@@ -905,8 +905,10 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
                 g += tgt ? st : -st;
                 g = g > 1.0f ? 1.0f : g < 0.0f ? 0.0f : g;
 #if WT_NODRUMS
-                out_l[i] = xl + (yl - xl) * (wm < 1.0f ? g * wm : g);
-                out_r[i] = xr + (yr - xr) * (wm < 1.0f ? g * wm : g);
+                {   const float wm = 1.0f - (dd0 + ddk * (float)(i + 1));
+                    out_l[i] = xl + (yl - xl) * (wm < 1.0f ? g * wm : g);
+                    out_r[i] = xr + (yr - xr) * (wm < 1.0f ? g * wm : g);
+                }
 #else
                 out_l[i] = xl + (yl - xl) * g;
                 out_r[i] = xr + (yr - xr) * g;
@@ -916,9 +918,15 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
         f->gd = g;
     } else
         f->gd = 0.0f, f->dq = 0;          /* switched on later: fades in */
+#if WT_NODRUMS
+    f->dist_dry_cur = f->dist_dry;
+#endif
     if (f->comp > 0.001f && !(f->byc && f->gc == 0.0f)) {
         float gc = f->gc;
         const int ctg = !f->byc;
+#if WT_NODRUMS
+        const float cd0 = f->comp_dry_cur, cdk = (f->comp_dry - cd0) / (float)n;
+#endif
         if (gc < 0.0f) gc = ctg ? 1.0f : 0.0f;
         const float thr = f->c_thr, slope = f->c_slope, makeup = f->c_makeup;
         const float drel = f->c_drel, atk = f->c_atk, rel = f->c_rel;
@@ -944,7 +952,7 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
                 g = 1.0f + (g - 1.0f) * gc;
             }
 #if WT_NODRUMS
-            if (f->comp_dry > 0.0f) g = 1.0f + (g - 1.0f) * (1.0f - f->comp_dry);   /* card #1689: parallel (wet/dry) */
+            if (f->comp_dry > 0.0f || f->comp_dry_cur > 0.0f) g = 1.0f + (g - 1.0f) * (1.0f - (cd0 + cdk * (float)(i + 1)));   /* card #1689, rc32: parallel (wet/dry), ramped over the chunk */
 #endif
             out_l[i] *= g;
             out_r[i] *= g;
@@ -956,6 +964,9 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
         f->gc = -1.0f;                   /* not bypassed: as before */
     else
         f->gc = 0.0f;
+#if WT_NODRUMS
+    f->comp_dry_cur = f->comp_dry;
+#endif
     const float vol = f->volume;
     for (int i = 0; i < n; ++i) {
         out_l[i] *= vol;

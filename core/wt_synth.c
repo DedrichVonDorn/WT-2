@@ -548,13 +548,17 @@ int (*wt_par_wait)(void);
 #if WT_NODRUMS
 /* the effects' view of a carrier word: the stage takes the knob, the mix is its dry share */
 static int fx_knob(const wt_synth_t *s, int i) { return i == FX_DRIVE || i == FX_COMP ? wt_xm_knob(s->p[P_FX0 + i]) : s->p[P_FX0 + i]; }
-static void fx_mix_push(wt_synth_t *s)
+static void fx_mix_push(wt_synth_t *s, int snap)
 {
     s->xdry[WT_XMIX_SYN_DIST] = (int16_t)(10 * wt_xm_dry(s->p[P_SYN_DRIVE]));
     s->xdry[WT_XMIX_FX_DIST] = (int16_t)(10 * wt_xm_dry(s->p[P_FX0 + FX_DRIVE]));
     s->xdry[WT_XMIX_FX_COMP] = (int16_t)(10 * wt_xm_dry(s->p[P_FX0 + FX_COMP]));
     s->fx.dist_dry = (float)s->xdry[WT_XMIX_FX_DIST] * (1.0f / 1000.0f);
     s->fx.comp_dry = (float)s->xdry[WT_XMIX_FX_COMP] * (1.0f / 1000.0f);
+    if (snap || (s->nact == 0 && !fxbus_busy(&s->fx))) {      /* rc32: nothing sounding: no ramp (a change ramps over a chunk while sound goes through, so a Mix turned then does not step) */
+        s->fx.dist_dry_cur = s->fx.dist_dry; s->fx.comp_dry_cur = s->fx.comp_dry;
+        s->xm_prv = s->xm_cur = (float)s->xdry[WT_XMIX_SYN_DIST] * (1.0f / 1000.0f);
+    }
 }
 #endif
 static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell the effects */
@@ -571,7 +575,7 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
 #endif
 #if WT_NODRUMS
     if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, fx_knob(s, id - P_FX0));
-    if (wt_xmix_which(id) >= 0) fx_mix_push(s);
+    if (wt_xmix_which(id) >= 0) fx_mix_push(s, 0);
 #else
     if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, s->p[id]);
 #endif
@@ -594,7 +598,7 @@ static void fx_reset(wt_synth_t *s)
 #endif
     fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
 #if WT_NODRUMS
-    fx_mix_push(s);                                       /* fxbus_init cleared the dry shares */
+    fx_mix_push(s, 1);                                    /* fxbus_init cleared the dry shares */
     fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
     fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
     fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE]));
@@ -1373,6 +1377,16 @@ static void wt2_fxm_targets(wt_synth_t *s)
 /* Once a control block (16 samples): each effects modulation glides to its target (a one-pole, about 4 ms), so a target that moves
  * once a chunk and a stepped source (S&H, a macro jump) neither zip nor click; the stateful stages get their modulated value. */
 #define FXM_GLIDE 0.08f
+#define XM_GLIDE 0.08f
+static void wt2_xm_tick(wt_synth_t *s)                 /* rc32: once a control block: the synth distortion's dry share glides (about 4 ms) to what its word says; with nothing sounding it snaps */
+{
+    const float t = (float)s->xdry[WT_XMIX_SYN_DIST] * (1.0f / 1000.0f);
+    s->xm_prv = s->xm_cur;
+    if (s->xm_cur == t) return;
+    if (s->nact == 0) { s->xm_cur = s->xm_prv = t; return; }
+    s->xm_cur += (t - s->xm_cur) * XM_GLIDE;
+    if (fm_fabsf(t - s->xm_cur) < 1.0e-4f) s->xm_cur = t;
+}
 static void wt2_fxm_tick(wt_synth_t *s)
 {
     const int16_t *P = s->p;
@@ -2392,6 +2406,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         int dact = D && D->active;
 #endif
 #if WT_NODRUMS
+        wt2_xm_tick(s);
         wt2_fxm_tick(s);
 #endif
         {   float tg = wt_syn_audible(s) ? 1.0f : 0.0f;           /* mute / solo: the synth, with a short ramp */
@@ -2586,7 +2601,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 else if (f < 1.0f) { f += 1.0f / SDIST_FADE; sd->fade = f = f > 1.0f ? 1.0f : f; }
                 if (f < 1.0f) { l = xl + (l - xl) * f; r = xr + (r - xr) * f; }
 #if WT_NODRUMS
-                if (s->xdry[WT_XMIX_SYN_DIST]) { const float m = 1.0f - (float)s->xdry[WT_XMIX_SYN_DIST] * (1.0f / 1000.0f); l = xl + (l - xl) * m; r = xr + (r - xr) * m; }   /* card #1689 */
+                if (s->xm_cur > 0.0f || s->xm_prv > 0.0f) { const float m = 1.0f - (s->xm_prv + (s->xm_cur - s->xm_prv) * ((float)(i + 1) * (1.0f / WT_CTL))); l = xl + (l - xl) * m; r = xr + (r - xr) * m; }   /* card #1689, rc32: ramped over the control block */
 #endif
                 l *= 8192.0f; r *= 8192.0f;
                 accL[i] = (int32_t)(l > 1.0e8f ? 1.0e8f : l < -1.0e8f ? -1.0e8f : l);

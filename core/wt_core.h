@@ -520,19 +520,52 @@ typedef struct {
     float fxm_app[D_NFXM];                 /* what was last pushed into a stateful stage (-1 = nothing: the stage holds the knob's own value) */
     uint8_t fxm_live, fxm_idle;            /* the effects destinations: work to do (a route, or a glide / restore not finished); the matrix had no route this chunk */
     int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
-    int16_t xdry[3];                       /* card #1689: the dry share of WT_XMIX_* as 1000 - mix (0 = fully wet: the old path exactly) */
+    int16_t xdry[3];                       /* card #1689: the dry share of WT_XMIX_* in 0.1 % (what the words say; 0 = fully wet: the old path exactly) */
 #endif
 } wt_synth_t;
 
 #if WT_NODRUMS
-/* WT-2 (card #1689): a wet/dry Mix, 0..1000 (1000 = fully wet = the sound as it was, the default), for the effects that had none: the synth's
- * distortion and the master distortion and compressor (reverb, delay, chorus and the Clipper already have one). It is NOT one of the 206 patch
- * values: the 206 words, the patch format and SysEx are unchanged and no spare word is left to hold it (docs/manual-notes.md, rc31), so it is
- * a synth setting a host sets and keeps itself (the plugin and the Apple app save it beside the patch). wt_synth_init sets all three to 1000
- * and loading a patch leaves them alone. */
+/* WT-2 (card #1689, rc32): a wet/dry Mix for the effects that had none: the synth's distortion and the master distortion and compressor (reverb, delay,
+ * chorus and the Clipper already have one). Manish chose to keep it inside the 206 words ("Pack into drive words"): the high bits of the effect's own amount
+ * word, SYN_DRIVE (synth distortion), FX_DRIVE (master distortion) and FX_COMP (master compressor):
+ *     word = knob | dry << 8      knob 0..127 in bits 0..7 (the value the word always had), dry 0..100 (% of the dry sound) in bits 8..14
+ * FX_COMP is negative while bypassed: the sign goes on the whole magnitude, the amount and the mix are kept. Every value written before rc32 is 0..127 (-127..127
+ * for the compressor), so its dry share is 0 = Mix 100 % = the sound as it was: old patches, presets and factory patches play bit for bit as before.
+ * The parameters' ranges (wt_param_desc) are the packed ones, 0..WT_XM_WMAX (FX_COMP -WT_XM_WMAX..WT_XM_WMAX); the knob's range is wt_param_kmax / kmin (0..127).
+ * Whoever writes one of the words as a KNOB (a dial, a slider, a parameter lock) calls wt_synth_set_param_knob, or builds the word with wt_xm_pack from the word it
+ * replaces, so the mix is kept; whoever writes a whole word (a patch load, the Mix itself) uses wt_synth_set_param.
+ * Firmware and editors from before rc32 clamp these words to 0..127: Mix 100 % reads as written, any other Mix reads as 127 (the top drive / compressor amount). */
+#define WT_XM_SHIFT 8
+#define WT_XM_KMAX 127
+#define WT_XM_DMAX 100
+#define WT_XM_WMAX (WT_XM_KMAX | (WT_XM_DMAX << WT_XM_SHIFT))      /* 25727 */
 enum { WT_XMIX_SYN_DIST = 0, WT_XMIX_FX_DIST = 1, WT_XMIX_FX_COMP = 2, WT_XMIX_COUNT = 3 };
-void wt_synth_set_xmix(wt_synth_t *s, int which, int mix);
-int wt_synth_get_xmix(const wt_synth_t *s, int which);
+static inline int wt_xm_knob(int w)            /* the knob's value in a word (the compressor's sign kept) */
+{
+    int m = (w < 0 ? -w : w) & 255;
+    if (m > WT_XM_KMAX) m = WT_XM_KMAX;
+    return w < 0 ? -m : m;
+}
+static inline int wt_xm_dry(int w)             /* the dry share of a word, 0..100 */
+{
+    int m = (w < 0 ? -w : w) >> WT_XM_SHIFT;
+    return m > WT_XM_DMAX ? WT_XM_DMAX : m;
+}
+static inline int wt_xm_pack(int knob, int dry)
+{
+    int m = knob < 0 ? -knob : knob;
+    if (m > WT_XM_KMAX) m = WT_XM_KMAX;
+    if (dry < 0) dry = 0;
+    if (dry > WT_XM_DMAX) dry = WT_XM_DMAX;
+    m |= dry << WT_XM_SHIFT;
+    return knob < 0 ? -m : m;
+}
+int wt_xmix_pid(int which);                    /* the parameter that carries a Mix (SYN_DRIVE, FX_DRIVE, FX_COMP), -1 if no such Mix */
+int wt_xmix_which(int id);                     /* the Mix a parameter carries, -1 if none */
+int wt_param_kmax(int id);                     /* the highest value a knob gives it (127 for the three words, else the descriptor's max) */
+void wt_synth_set_param_knob(wt_synth_t *s, int id, int knob);   /* a knob, slider or lock: the three words keep their mix; any other parameter as wt_synth_set_param */
+void wt_synth_set_xmix(wt_synth_t *s, int which, int mix);       /* Mix 0..1000 in the word (whole percent: 1000 = fully wet), the knob kept */
+int wt_synth_get_xmix(const wt_synth_t *s, int which);           /* 0..1000 */
 #endif
 void wt_synth_init(wt_synth_t *s);
 void wt_synth_load(wt_synth_t *s, uint32_t pct);   /* the audio side tells the synth how busy the last block left the CPU: it sheds unison lanes when over, wins them back when idle */             /* default patch; no tables: call wt_synth_set_table */

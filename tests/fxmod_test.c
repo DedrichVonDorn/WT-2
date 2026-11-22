@@ -108,10 +108,14 @@ static void random_patch(int16_t *p, int seed, int maxdst)
     lcg_s = 12345u + (uint32_t)seed * 7919u;
     for (i = 0; i < P_COUNT; i++) {
         const wt_param_desc_t *d = &wt_param_desc[i];
-        int span = d->max - d->min + 1;
+        int dmin = d->min, dmax = d->max, span;
+        /* the three words that carry a Mix since rc32 are drawn from the range they had: 0..127, the compressor's -127..127 (the golden is the old patches') */
+        if (i == wt_param_find("SYN_DRIVE") || i == wt_param_find("FX_DRIVE")) { dmin = 0; dmax = 127; }
+        if (i == wt_param_find("FX_COMP")) { dmin = -127; dmax = 127; }
+        span = dmax - dmin + 1;
         if (i >= P_FDR0 && i <= P_FDR7) { p[i] = d->def; continue; }                 /* assignments / filter 2 words: keep the defaults */
         if (i == P_CPUMODE || i == P_CLK_SRC || i == P_USB_AUDIO || i == P_CORE2 || i == P_SYN_MUTE || i == P_ARP_ON) { p[i] = d->def; continue; }
-        p[i] = (int16_t)(d->min + (int)(rnd() % (uint32_t)span));
+        p[i] = (int16_t)(dmin + (int)(rnd() % (uint32_t)span));
     }
     for (i = 0; i < 8; i++) {
         p[P_MX(i, 0)] = (int16_t)(rnd() % S_COUNT);
@@ -412,12 +416,12 @@ static void test_xmix(void)
             CHECK(d25 < buf_maxdiff(xhalf, xdry) && buf_maxdiff(xhalf, xdry) < d75 && d75 < buf_maxdiff(xwet, xdry), "%s: the mix does not grow steadily (%d %d %d %d)", NAME[w], d25, buf_maxdiff(xhalf, xdry), d75, buf_maxdiff(xwet, xdry));
         }
     }
-    {   /* the mixes are not patch values: loading every parameter again keeps them; wt_synth_init puts them back to 100 % */
+    {   /* the mixes ride in the patch's own words (rc32): loading every parameter of a patch sets them; a plain (older) patch is 100 % wet; wt_synth_init puts them back to 100 % */
         int k;
         wt_patch_values("pad", p);
         synth_new(p); wt_synth_set_xmix(&S, WT_XMIX_FX_DIST, 300); wt_synth_set_xmix(&S, WT_XMIX_FX_COMP, 200);
         for (k = 0; k < P_COUNT; k++) wt_synth_set_param(&S, k, p[k]);
-        CHECK(wt_synth_get_xmix(&S, WT_XMIX_FX_DIST) == 300 && wt_synth_get_xmix(&S, WT_XMIX_FX_COMP) == 200, "a patch load leaves the mixes");
+        CHECK(wt_synth_get_xmix(&S, WT_XMIX_FX_DIST) == 1000 && wt_synth_get_xmix(&S, WT_XMIX_FX_COMP) == 1000, "a plain patch load is Mix 100 %%");
         wt_synth_init(&S);
         CHECK(wt_synth_get_xmix(&S, WT_XMIX_FX_DIST) == 1000 && wt_synth_get_xmix(&S, WT_XMIX_FX_COMP) == 1000 && S.fx.dist_dry == 0.0f && S.fx.comp_dry == 0.0f, "wt_synth_init: 100 %% wet");
     }
@@ -463,8 +467,8 @@ static void test_packed_helpers(void)
         for (d = 0; d <= 100; d++) {
             int x = wt_xm_pack(k, d);
             CHECK(x == (k | d << 8) && wt_xm_knob(x) == k && wt_xm_dry(x) == d, "pack %d %d -> %d", k, d, x);
-            x = wt_xm_pack(-k, d);
-            CHECK(x == -(k | d << 8) && wt_xm_knob(x) == -k && wt_xm_dry(x) == d, "pack -%d %d -> %d", k, d, x);
+            x = wt_xm_pack(-k, d);        /* (a bypassed compressor at amount 0 has no sign to carry: it is the same word as an amount of 0 that is on, which also does nothing) */
+            CHECK(k == 0 ? (x == (d << 8)) : (x == -(k | d << 8) && wt_xm_knob(x) == -k && wt_xm_dry(x) == d), "pack -%d %d -> %d", k, d, x);
         }
     }
     CHECK(wt_xm_pack(300, 7) == (127 | 7 << 8) && wt_xm_pack(5, 400) == (5 | 100 << 8) && wt_xm_pack(-300, -4) == -127, "pack clamps");
@@ -481,7 +485,7 @@ static void test_packed_set(void)
         for (v = (w == 2 ? -127 : 0); v <= 127; v++) { wt_synth_set_param(&S, id, v); CHECK(S.p[id] == v, "%s: old value %d stored as %d", CNAME[w], v, S.p[id]); }
         wt_synth_set_param(&S, id, 200); CHECK(S.p[id] == 127, "%s: 200 is 127 as before (%d)", CNAME[w], S.p[id]);
         wt_synth_set_param(&S, id, 25727); CHECK(S.p[id] == 25727, "%s: the top word", CNAME[w]);
-        wt_synth_set_param(&S, id, 30000); CHECK(S.p[id] == 127 + 100 * 256, "%s: above the top is canonical (%d)", CNAME[w], S.p[id]);
+        wt_synth_set_param(&S, id, 30000); CHECK(S.p[id] == (30000 & 255) + 100 * 256, "%s: above the top is canonical (%d)", CNAME[w], S.p[id]);
         if (w != 2) { wt_synth_set_param(&S, id, -5); CHECK(S.p[id] == 0, "%s: negative is 0 as before", CNAME[w]); }
         else { wt_synth_set_param(&S, id, -(60 | 30 << 8)); CHECK(S.p[id] == -(60 | 30 << 8), "bypassed comp keeps its amount and its mix"); }
     }
@@ -602,7 +606,7 @@ static void test_packed_old_firmware(void)
             if (w == 2 && old_firmware(w, wt_xm_pack(-k, 0)) != -k) bad++;
             for (d = 1; d <= 100; d++) {                                             /* any other mix: the maximum drive / amount, bypass kept */
                 if (old_firmware(w, wt_xm_pack(k, d)) != 127) bad++;
-                if (w == 2 && old_firmware(w, wt_xm_pack(-k, d)) != -127) bad++;
+                if (w == 2 && k > 0 && old_firmware(w, wt_xm_pack(-k, d)) != -127) bad++;
             }
         }
     }

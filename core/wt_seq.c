@@ -209,7 +209,11 @@ static void locks_apply(wt_synth_t *s, const wt_patx_t *x, int pos, int played)
             if (q->nlk >= WT_SEQ_LKSTEP) continue;
             q->lk_par[k] = l->param; q->lk_base[k] = s->p[l->param]; q->nlk++;
         }
+#if WT_NODRUMS
+        wt_synth_set_param_knob(s, l->param, l->value);                      /* rc32: a lock sets a knob; the mix in SYN_DRIVE / FX_DRIVE / FX_COMP stays (the word it replaced is put back whole) */
+#else
         wt_synth_set_param(s, l->param, l->value);
+#endif
     }
 }
 

@@ -135,6 +135,9 @@ static void params_init(void)
                                                     "DL_WEAR", "DL_PING"};
         for (f = 0; f < FX_NPARAMS; f++) {
             const wt_fxp_t *q = fxbus_param(f);
+#if WT_NODRUMS
+            if (f == FX_DRIVE || f == FX_COMP) { pd(P_FX0 + f, fxn[f], f == FX_COMP ? -WT_XM_WMAX : 0, WT_XM_WMAX, q->def); continue; }   /* rc32: knob | mix << 8 (wt_core.h) */
+#endif
             pd(P_FX0 + f, fxn[f], (f == FX_DIST || f == FX_COMP) ? -(int)q->max : 0, q->max, q->def);   /* negative: bypassed */
         }
         pd(P_FX_RVSEND, "RV_SEND", -127, 127, 0); pd(P_FX_DLSEND, "DL_SEND", -127, 127, 0); pd(P_BPM, "BPM", 40, 240, 120);
@@ -155,7 +158,12 @@ static void params_init(void)
 #else
         pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25);
 #endif
-        pd(P_SYN_DIST, "SYN_DIST", -7, 7, 0); pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
+        pd(P_SYN_DIST, "SYN_DIST", -7, 7, 0);
+#if WT_NODRUMS
+        pd(P_SYN_DRIVE, "SYN_DRIVE", 0, WT_XM_WMAX, 40);          /* rc32: knob | mix << 8 (wt_core.h) */
+#else
+        pd(P_SYN_DRIVE, "SYN_DRIVE", 0, 127, 40);
+#endif
 #if WT_NODRUMS
         pd(P_DR_DIST, "HYPER", -7, 7, 0);
 #else
@@ -537,6 +545,18 @@ static int16_t g_dly[WT_DLY_LEN] WT_POOL;          /* the delay line (one synth 
 int (*wt_par_run)(void (*fn)(uint32_t), uint32_t arg);
 int (*wt_par_wait)(void);
 
+#if WT_NODRUMS
+/* the effects' view of a carrier word: the stage takes the knob, the mix is its dry share */
+static int fx_knob(const wt_synth_t *s, int i) { return i == FX_DRIVE || i == FX_COMP ? wt_xm_knob(s->p[P_FX0 + i]) : s->p[P_FX0 + i]; }
+static void fx_mix_push(wt_synth_t *s)
+{
+    s->xdry[WT_XMIX_SYN_DIST] = (int16_t)(10 * wt_xm_dry(s->p[P_SYN_DRIVE]));
+    s->xdry[WT_XMIX_FX_DIST] = (int16_t)(10 * wt_xm_dry(s->p[P_FX0 + FX_DRIVE]));
+    s->xdry[WT_XMIX_FX_COMP] = (int16_t)(10 * wt_xm_dry(s->p[P_FX0 + FX_COMP]));
+    s->fx.dist_dry = (float)s->xdry[WT_XMIX_FX_DIST] * (1.0f / 1000.0f);
+    s->fx.comp_dry = (float)s->xdry[WT_XMIX_FX_COMP] * (1.0f / 1000.0f);
+}
+#endif
 static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell the effects */
 {
 #if WT_NODRUMS
@@ -549,7 +569,12 @@ static void fx_push(wt_synth_t *s, int id)          /* a parameter changed: tell
                 s->fxm_app[k] = 1.0e9f;
     }
 #endif
+#if WT_NODRUMS
+    if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, fx_knob(s, id - P_FX0));
+    if (wt_xmix_which(id) >= 0) fx_mix_push(s);
+#else
     if (id >= P_FX0 && id < P_FX0 + FX_NPARAMS) fxbus_set(&s->fx, id - P_FX0, s->p[id]);
+#endif
     else if (id == P_BPM) fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
 #if WT_NODRUMS
     else if (id == P_RV_SPACE) fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
@@ -562,9 +587,14 @@ static void fx_reset(wt_synth_t *s)
 {
     int i;
     fxbus_init(&s->fx, g_dly, WT_DLY_LEN);
+#if WT_NODRUMS
+    for (i = 0; i < FX_NPARAMS; i++) fxbus_set(&s->fx, i, fx_knob(s, i));
+#else
     for (i = 0; i < FX_NPARAMS; i++) fxbus_set(&s->fx, i, s->p[P_FX0 + i]);
+#endif
     fxbus_set_bpm(&s->fx, (float)s->p[P_BPM]);
 #if WT_NODRUMS
+    fx_mix_push(s);                                       /* fxbus_init cleared the dry shares */
     fxbus_set_space(&s->fx, s->p[P_RV_SPACE]);
     fxbus_set_lcut(&s->fx, s->p[P_RV_LCUT]);
     fxbus_set_predelay(&s->fx, wt_rv_pre_ms(s->p[P_RV_PRE]));
@@ -647,7 +677,11 @@ static void fx_block(wt_synth_t *s, int32_t *accL, int32_t *accR, const float *d
 #endif
     if (!rr) rsv = 0;                    /* a bypassed send: nothing new goes in, the tail rings out */
     if (!dr2) dsv = 0;
+#if WT_NODRUMS
+    on = P[P_FX0 + FX_DIST] > 0 || wt_xm_knob(P[P_FX0 + FX_COMP]) > 0 || rsv || dsv || drev || fxbus_busy(&s->fx);      /* rc32: the compressor's amount, not its mix bits */
+#else
     on = P[P_FX0 + FX_DIST] > 0 || P[P_FX0 + FX_COMP] > 0 || rsv || dsv || drev || fxbus_busy(&s->fx);
+#endif
 #if WT_NODRUMS
     if (s->fx.pl_on && s->fx.pl_quiet <= 2 * FX_PL_LEN + 8) on = 1;   /* rc15: the pre-delay still holds sound for the reverb */
 #endif
@@ -872,17 +906,6 @@ void wt_synth_init(wt_synth_t *s)
     s->metro.volume = 60;
 }
 
-#if WT_NODRUMS
-void wt_synth_set_xmix(wt_synth_t *s, int which, int mix)
-{
-    if (which < 0 || which >= WT_XMIX_COUNT) return;
-    mix = mix < 0 ? 0 : mix > 1000 ? 1000 : mix;
-    s->xdry[which] = (int16_t)(1000 - mix);
-    if (which == WT_XMIX_FX_DIST) s->fx.dist_dry = (float)(1000 - mix) * (1.0f / 1000.0f);
-    if (which == WT_XMIX_FX_COMP) s->fx.comp_dry = (float)(1000 - mix) * (1.0f / 1000.0f);
-}
-int wt_synth_get_xmix(const wt_synth_t *s, int which) { return (which < 0 || which >= WT_XMIX_COUNT) ? 1000 : 1000 - s->xdry[which]; }
-#endif
 
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t)
 {
@@ -905,10 +928,40 @@ void wt_synth_set_param(wt_synth_t *s, int id, int value)
         value = WT_RV_LCUT_OFF;   /* an old fader assignment outside the knob is still flat */
     if (id == P_RV_PRE)           /* rc15: an old patch's drum channel (0..16) is no pre-delay; rc16: HI CUT in bits 8..14 */
         value = wt_rv_pack(wt_rv_pre_ms(value), wt_rv_hc(value));
+    {   int w = wt_xmix_which(id);   /* rc32: knob | mix << 8: made canonical (an old value is stored as it was; the drives were never negative) */
+        if (w >= 0) value = (w != WT_XMIX_FX_COMP && value < 0) ? 0 : wt_xm_pack(wt_xm_knob(value), wt_xm_dry(value));
+    }
 #endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
     fx_push(s, id);
 }
+
+#if WT_NODRUMS
+int wt_xmix_pid(int which) { return which == WT_XMIX_SYN_DIST ? P_SYN_DRIVE : which == WT_XMIX_FX_DIST ? P_FX0 + FX_DRIVE : which == WT_XMIX_FX_COMP ? P_FX0 + FX_COMP : -1; }
+int wt_xmix_which(int id) { return id == P_SYN_DRIVE ? WT_XMIX_SYN_DIST : id == P_FX0 + FX_DRIVE ? WT_XMIX_FX_DIST : id == P_FX0 + FX_COMP ? WT_XMIX_FX_COMP : -1; }
+int wt_param_kmax(int id)
+{
+    if (id < 0 || id >= P_COUNT) return 0;
+    return wt_xmix_which(id) >= 0 ? WT_XM_KMAX : wt_param_desc[id].max;
+}
+void wt_synth_set_param_knob(wt_synth_t *s, int id, int knob)
+{
+    if (id >= 0 && id < P_COUNT && wt_xmix_which(id) >= 0) knob = wt_xm_pack(knob, wt_xm_dry(s->p[id]));
+    wt_synth_set_param(s, id, knob);
+}
+void wt_synth_set_xmix(wt_synth_t *s, int which, int mix)
+{
+    int id = wt_xmix_pid(which);
+    if (id < 0) return;
+    mix = mix < 0 ? 0 : mix > 1000 ? 1000 : mix;
+    wt_synth_set_param(s, id, wt_xm_pack(wt_xm_knob(s->p[id]), (1000 - mix + 5) / 10));
+}
+int wt_synth_get_xmix(const wt_synth_t *s, int which)
+{
+    int id = wt_xmix_pid(which);
+    return id < 0 ? 1000 : 1000 - 10 * wt_xm_dry(s->p[id]);
+}
+#endif
 
 static void voice_start(wt_synth_t *s, wt_voice_t *v, int note, int vel, int retrig, int glide_from_current, int accent)
 {
@@ -1341,7 +1394,7 @@ static void wt2_fxm_tick(wt_synth_t *s)
             float pot = (float)fxbus_get(&s->fx, fi) + off;
             pot = pot < 0.0f ? 0.0f : pot > 127.0f ? 127.0f : pot;
             if (pot != s->fxm_app[k]) { fxbus_mod(&s->fx, fi, pot); s->fxm_app[k] = pot; }
-        } else if (s->fxm_app[k] >= 0.0f) { fxbus_set(&s->fx, fi, P[P_FX0 + fi]); s->fxm_app[k] = -1.0f; }
+        } else if (s->fxm_app[k] >= 0.0f) { fxbus_set(&s->fx, fi, fx_knob(s, fi)); s->fxm_app[k] = -1.0f; }
     }
     {   /* the reverb's HI CUT, PRE-DELAY and LOW CUT (their stages glide on their own: 15 ms, 28 ms; the low cut moves in 1/128 steps) */
         static const int8_t D[3] = {D_RV_HICUT, D_RV_PREDLY, D_RV_LCUT};
@@ -2478,7 +2531,11 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
             wt_sdist_t *sd = &s->sdist[0];
             const int sbyp = s->p[P_SYN_DIST] < 0;
             float tk = 1.0f, ti = 1.0f;                  /* Clip threshold (WT-2): out gain, in gain */
+#if WT_NODRUMS
+            int drv = wt_xm_knob(s->p[P_SYN_DRIVE]);
+#else
             int drv = s->p[P_SYN_DRIVE];
+#endif
 #if WT_NODRUMS
             {   int nv = blk_nact[(b / WT_CTL) & 15];
                 if (nv > 1) drv = (int)(((int64_t)drv * wt2_vc_q15(nv)) >> 15);   /* less drive as the chord gets bigger */
@@ -2489,7 +2546,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 /* cards #1649 / #1650: the drive modulated. A fractional pot on the knob's own curve, the same chord scaling, the shaper
                  * remade each block from the glided value (so no step in the curve). The shapes are normalised (Diode by 1 / tanh(k), the
                  * others by their own gain), so more drive is more harmonics, not more level: as gain-safe as the knob itself. */
-                float pot = (float)s->p[P_SYN_DRIVE] + FXM(s, D_SYN_DRIVE);
+                float pot = (float)wt_xm_knob(s->p[P_SYN_DRIVE]) + FXM(s, D_SYN_DRIVE);
                 int nv = blk_nact[(b / WT_CTL) & 15];
                 pot = pot < 0.0f ? 0.0f : pot > 127.0f ? 127.0f : pot;
                 if (nv > 1) pot = pot * (float)wt2_vc_q15(nv) * (1.0f / 32768.0f);

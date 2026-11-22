@@ -61,9 +61,9 @@ cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build
 ./build/chord_test
 # rc31 (cards #1649, #1650, #1652): every effects knob is a mod matrix destination (ids 32..62 after MASTER). Old patches must render what the rc25c core
 # rendered (tests/fxmod_golden.txt: 13 factory patches and 300 random ones, written by that core); each destination moves the sound; the drive does not click.
-cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/fxmod_test tests/fxmod_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -Ifirmware/src/app -o build/fxmod_test tests/fxmod_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/fxmod_test --golden tests/fxmod_golden.txt
-cc -g -O1 -std=gnu99 -Wall -Wextra -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/fxmod_test_dev tests/fxmod_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
+cc -g -O1 -std=gnu99 -Wall -Wextra -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ifirmware/src/app -Ibuild/gen_wt2 -o build/fxmod_test_dev tests/fxmod_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm
 ./build/fxmod_test_dev
 # rc8: Filter 2 on the actual integer device code path; includes pre-F2 WT-2 golden hashes.
 cc -g -O1 -std=gnu99 -fno-builtin -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/filter2_test tests/filter2_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c -lm

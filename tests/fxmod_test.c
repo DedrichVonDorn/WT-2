@@ -375,6 +375,7 @@ static void xsetup(int which, int on)
     if (which == WT_XMIX_FX_DIST) { setp("FX_DIST", on ? 3 : 0); setp("FX_DRIVE", 90); }
     if (which == WT_XMIX_FX_COMP) { setp("FX_COMP", on ? 100 : -100); }
 }
+static void xsetupw(int w) { xsetup(w, 1); }
 static void test_xmix(void)
 {
     static const char *const NAME[3] = {"synth distortion", "master distortion", "master compressor"};
@@ -437,6 +438,178 @@ static void test_xmix(void)
     }
 }
 
+/* ---- rc32 (card #1689, Manish: "Pack into drive words"): the three Mix values live in the high bits of SYN_DRIVE, FX_DRIVE and FX_COMP ----
+ * word = knob (bits 0..7, 0..127, the old value) | dry share (bits 8..14, 0..100 %, 0 = fully wet = Mix 100 %); FX_COMP keeps its sign (negative = bypassed)
+ * on the whole magnitude. Every old value has no high bits, so every old patch has Mix 100 % and plays as it did. */
+static int carrier_id(int w) { return w == 0 ? pid("SYN_DRIVE") : w == 1 ? pid("FX_DRIVE") : pid("FX_COMP"); }
+static const char *const CNAME[3] = {"SYN_DRIVE", "FX_DRIVE", "FX_COMP"};
+/* the firmware before rc32: the parameter is clamped to its old range 0..127 (the compressor's -127..127) */
+static int old_firmware(int w, int v) { int lo = w == 2 ? -127 : 0; return v < lo ? lo : v > 127 ? 127 : v; }
+
+static void test_packed_helpers(void)
+{
+    int w, k, d;
+    for (w = 0; w < 3; w++) {
+        int id = carrier_id(w);
+        CHECK(wt_xmix_pid(w) == id && wt_xmix_which(id) == w, "%s: carrier id", CNAME[w]);
+        CHECK(wt_param_desc[id].max == WT_XM_WMAX && wt_param_desc[id].min == (w == 2 ? -WT_XM_WMAX : 0), "%s: the parameter's range is the packed one (%d..%d)", CNAME[w], wt_param_desc[id].min, wt_param_desc[id].max);
+        CHECK(wt_param_kmax(id) == 127, "%s: the knob's range is still 0..127", CNAME[w]);
+    }
+    CHECK(wt_xmix_which(P_SYN_DIST) < 0 && wt_xmix_which(P_FX0 + FX_DIST) < 0 && wt_xmix_which(P_DIST_THR) < 0 && wt_xmix_which(P_SYN_LEVEL) < 0, "the other words are not carriers");
+    CHECK(WT_XM_WMAX == 25727, "packed maximum %d", WT_XM_WMAX);
+    for (k = 0; k <= 127; k++) {
+        CHECK(wt_xm_knob(k) == k && wt_xm_dry(k) == 0 && wt_xm_pack(k, 0) == k, "an old value %d: knob %d, dry %d", k, wt_xm_knob(k), wt_xm_dry(k));
+        CHECK(wt_xm_knob(-k) == -k && wt_xm_dry(-k) == 0 && wt_xm_pack(-k, 0) == -k, "an old bypassed comp value -%d", k);
+        for (d = 0; d <= 100; d++) {
+            int x = wt_xm_pack(k, d);
+            CHECK(x == (k | d << 8) && wt_xm_knob(x) == k && wt_xm_dry(x) == d, "pack %d %d -> %d", k, d, x);
+            x = wt_xm_pack(-k, d);
+            CHECK(x == -(k | d << 8) && wt_xm_knob(x) == -k && wt_xm_dry(x) == d, "pack -%d %d -> %d", k, d, x);
+        }
+    }
+    CHECK(wt_xm_pack(300, 7) == (127 | 7 << 8) && wt_xm_pack(5, 400) == (5 | 100 << 8) && wt_xm_pack(-300, -4) == -127, "pack clamps");
+}
+
+/* a word set through the core is made canonical; an old value is stored as it was */
+static void test_packed_set(void)
+{
+    int w, v;
+    int16_t p[P_COUNT];
+    wt_patch_values("init", p); synth_new(p);
+    for (w = 0; w < 3; w++) {
+        int id = carrier_id(w);
+        for (v = (w == 2 ? -127 : 0); v <= 127; v++) { wt_synth_set_param(&S, id, v); CHECK(S.p[id] == v, "%s: old value %d stored as %d", CNAME[w], v, S.p[id]); }
+        wt_synth_set_param(&S, id, 200); CHECK(S.p[id] == 127, "%s: 200 is 127 as before (%d)", CNAME[w], S.p[id]);
+        wt_synth_set_param(&S, id, 25727); CHECK(S.p[id] == 25727, "%s: the top word", CNAME[w]);
+        wt_synth_set_param(&S, id, 30000); CHECK(S.p[id] == 127 + 100 * 256, "%s: above the top is canonical (%d)", CNAME[w], S.p[id]);
+        if (w != 2) { wt_synth_set_param(&S, id, -5); CHECK(S.p[id] == 0, "%s: negative is 0 as before", CNAME[w]); }
+        else { wt_synth_set_param(&S, id, -(60 | 30 << 8)); CHECK(S.p[id] == -(60 | 30 << 8), "bypassed comp keeps its amount and its mix"); }
+    }
+}
+
+/* every writer keeps the other field. other = random values of the field the writer does not touch */
+static void test_packed_writers(void)
+{
+    int w, n;
+    int16_t p[P_COUNT];
+    wt_patch_values("init", p); synth_new(p);
+    lcg_s = 777;
+    for (w = 0; w < 3; w++) {
+        int id = carrier_id(w);
+        for (n = 0; n < 3000; n++) {
+            int knob = (int)(rnd() % 128), dry = (int)(rnd() % 101), nk = (int)(rnd() % 128), nd = (int)(rnd() % 101), neg = w == 2 && (rnd() & 1);
+            int word = wt_xm_pack(neg ? -knob : knob, dry);
+            wt_synth_set_param(&S, id, word);
+            /* the knob: a pot or encoder turn, the editor's slider, a lock */
+            wt_synth_set_param_knob(&S, id, neg ? -nk : nk);
+            CHECK(wt_xm_knob(S.p[id]) == (neg ? -nk : nk) && wt_xm_dry(S.p[id]) == dry, "%s: the knob %d -> %d changed the mix %d -> %d", CNAME[w], knob, nk, dry, wt_xm_dry(S.p[id]));
+            /* the mix */
+            wt_synth_set_param(&S, id, word);
+            wt_synth_set_xmix(&S, w, 1000 - nd * 10);
+            CHECK(wt_xm_knob(S.p[id]) == (neg ? -knob : knob) && wt_xm_dry(S.p[id]) == nd && wt_synth_get_xmix(&S, w) == 1000 - nd * 10,
+                  "%s: the mix %d -> %d changed the knob %d -> %d (word %d)", CNAME[w], dry, nd, knob, wt_xm_knob(S.p[id]), S.p[id]);
+        }
+        /* a patch load writes whole words: it reproduces them exactly, the caches follow */
+        {   int16_t q[P_COUNT];
+            int k;
+            for (k = 0; k < P_COUNT; k++) q[k] = S.p[k];
+            q[id] = (int16_t)wt_xm_pack(w == 2 ? -33 : 33, 41);
+            for (k = 0; k < P_COUNT; k++) wt_synth_set_param(&S, k, q[k]);
+            CHECK(S.p[id] == q[id] && wt_synth_get_xmix(&S, w) == 590, "%s: a patch load keeps the word (%d, mix %d)", CNAME[w], S.p[id], wt_synth_get_xmix(&S, w));
+            for (k = 0; k < P_COUNT; k++) wt_synth_set_param(&S, k, p[k]);
+            CHECK(wt_synth_get_xmix(&S, w) == 1000 && S.p[id] == p[id], "%s: the next patch (plain) is 100 %% wet again", CNAME[w]);
+        }
+    }
+}
+
+/* a parameter lock sets the knob for its step and leaves the mix; the word it replaced is put back whole */
+static void test_packed_locks(void)
+{
+    static wt_lock_t lk[3];
+    static wt_patx_t px;
+    int w, b, ok_during, ok_after;
+    int16_t p[P_COUNT], buf[128];
+    for (w = 0; w < 3; w++) {
+        int id = carrier_id(w), word = wt_xm_pack(w == 2 ? -20 : 20, 37), lockv = w == 2 ? -99 : 99;
+        wt_patch_values("init", p); synth_new(p);
+        wt_synth_set_param(&S, id, word);
+        wt_seq_clear(&S.seq.pat[0]);
+        S.seq.pat[0].len = 2; S.seq.pat[0].rsv[2] = WT_PAT_V2;
+        S.seq.pat[0].step[0].note[0] = 60; S.seq.pat[0].step[0].flags = SF_ON; S.seq.pat[0].step[0].vel = 100; S.seq.pat[0].step[0].gate = 50; S.seq.pat[0].step[0].prob = 100;
+        S.seq.pat[0].step[1] = S.seq.pat[0].step[0]; S.seq.pat[0].step[1].note[0] = 62;
+        lk[0].step = 0; lk[0].param = (uint8_t)id; lk[0].value = (int16_t)lockv;
+        px.nlock = 1; px.lock = lk;
+        S.seq.ext[0] = &px;
+        wt_synth_set_param(&S, P_BPM, 240);
+        wt_seq_play(&S, 1);
+        ok_during = 0; ok_after = 0;
+        for (b = 0; b < 400; b++) {
+            wt_synth_render(&S, buf, 64);
+            if (wt_xm_knob(S.p[id]) == lockv && wt_xm_dry(S.p[id]) == 37) ok_during = 1;
+            if (S.p[id] != word && wt_xm_knob(S.p[id]) != lockv) ok_after = -1;      /* neither the lock nor the original */
+            if (S.p[id] == word && ok_during) ok_after = ok_after < 0 ? ok_after : 1;
+        }
+        CHECK(ok_during, "%s: a lock set the knob and kept the mix (word now %d)", CNAME[w], S.p[id]);
+        CHECK(ok_after == 1, "%s: the word is put back whole after the step (%d vs %d)", CNAME[w], S.p[id], word);
+    }
+}
+
+/* a route to the drive moves the knob only: the word, and so the mix, are not touched; the effects still sound dry/wet as set */
+static void test_packed_routes(void)
+{
+    int16_t p[P_COUNT], buf[128];
+    int b, w;
+    wt_patch_values("init", p);
+    for (w = 0; w < 3; w++) {
+        int id = carrier_id(w), word = wt_xm_pack(30, 60);
+        synth_new(p); xsetupw(w);
+        wt_synth_set_param(&S, id, word);
+        route(0, "MAC1", w == 0 ? D_SYN_DRIVE : w == 1 ? D_FX_DRIVE : D_FX_COMP, 800); setp("MACRO1", 1000);
+        wt_synth_note_on(&S, 48, 100);
+        for (b = 0; b < 100; b++) wt_synth_render(&S, buf, 64);
+        CHECK(S.p[id] == word && wt_synth_get_xmix(&S, w) == 400, "%s: a route changed the word (%d)", CNAME[w], S.p[id]);
+    }
+}
+
+/* the sound set by the packed word is the sound the mix API gave in rc31, and a comp amount of 0 with a mix does not switch the effects stage on */
+static void test_packed_sound(void)
+{
+    int w;
+    int16_t p[P_COUNT];
+    wt_patch_values("init", p);
+    p[P_OSC(0, O_TABLE)] = 0; p[P_OSC(0, O_WTPOS)] = 200; p[P_OSC(0, O_UNI)] = 1;
+    for (w = 0; w < 3; w++) {
+        uint32_t ha, hb;
+        int id = carrier_id(w);
+        xbase(p); xsetup(w, 1); wt_synth_set_xmix(&S, w, 300); render_buf(); ha = buf_hash();
+        xbase(p); xsetup(w, 1); wt_synth_set_param(&S, id, wt_xm_pack(wt_xm_knob(S.p[id]), 70)); render_buf(); hb = buf_hash();
+        CHECK(ha == hb, "%s: the word and the API give different sound", CNAME[w]);
+    }
+    {   uint32_t h0, h1;      /* comp amount 0 and a mix: nothing to compress, nothing different (FX_VOL is only applied while an effect is on) */
+        xbase(p); setp("FX_VOL", 90); setp("FX_COMP", 0); render_buf(); h0 = buf_hash();
+        xbase(p); setp("FX_VOL", 90); wt_synth_set_param(&S, pid("FX_COMP"), wt_xm_pack(0, 50)); render_buf(); h1 = buf_hash();
+        CHECK(h0 == h1, "comp amount 0 with a mix switched the effects stage on");
+    }
+}
+
+/* what the firmware and the editor of rc31 and before do with a word of this kind: they clamp it to 0..127 (the compressor to -127..127) */
+static void test_packed_old_firmware(void)
+{
+    int w, k, d, bad = 0;
+    for (w = 0; w < 3; w++) {
+        for (k = 0; k <= 127; k++) {
+            if (old_firmware(w, wt_xm_pack(k, 0)) != k) bad++;                     /* mix 100 %: the same sound */
+            if (w == 2 && old_firmware(w, wt_xm_pack(-k, 0)) != -k) bad++;
+            for (d = 1; d <= 100; d++) {                                             /* any other mix: the maximum drive / amount, bypass kept */
+                if (old_firmware(w, wt_xm_pack(k, d)) != 127) bad++;
+                if (w == 2 && old_firmware(w, wt_xm_pack(-k, d)) != -127) bad++;
+            }
+        }
+    }
+    CHECK(bad == 0, "the old firmware's clamp: %d surprises", bad);
+    printf("  an older firmware or editor clamps the three words to 0..127 (FX_COMP -127..127): Mix 100 %% reads as written; any other Mix reads as 127 (the top drive, the top compressor amount, a bypassed compressor stays bypassed)\n");
+}
+
 static int golden_check(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -482,6 +655,7 @@ int main(int argc, char **argv)
     test_drive_click();
     test_glide();
     test_xmix();
+    test_packed_helpers(); test_packed_set(); test_packed_writers(); test_packed_locks(); test_packed_routes(); test_packed_sound(); test_packed_old_firmware();
 #endif
     printf("fxmod_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

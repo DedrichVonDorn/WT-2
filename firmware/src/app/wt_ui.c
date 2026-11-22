@@ -222,6 +222,11 @@ static const wpage_t PAGES[] = {
     {"LEVELS", B_GLO, K_DIALS, {"VELAMP", "MASTER", "CPU_MODE", "CORE2"}, {"VELOCITY", "MASTER", "CPU MODE", "2ND CORE"}},
 #if WT_NODRUMS
     {"ABOUT", B_GLO, K_ABOUT, {0, 0, 0, 0}, {0, 0, 0, 0}},
+    /* rc33 (Manish: "Yes, build the Clipper and FX_VOL pages"): the effects destinations that had no dial. They are appended after ABOUT so that no existing page changes its number (the "n/NPAGE" in
+     * every header only has a bigger total); the FX button's jump list lists them after FX RESET, so no existing key changes either. */
+    {"CLIPPER", B_FX, K_DIALS, {"CLIP_DRIVE", "CLIP_THR", "CLIP_MIX", "CLIP_OUT"}, {"DRIVE", "THRESHOLD", "MIX", "OUTPUT"}},     /* the last stage before the output; its pill (ALGORITHM) is the clipper's switch, its type stays on the editor */
+    {"FX LEVELS", B_FX, K_DIALS, {"SYN_LEVEL", "FX_VOL", 0, 0}, {"SYNTH LEVEL", "FX OUTPUT", 0, 0}},
+    {"REVERB 3", B_FX, K_DIALS, {"RV_LCUT", 0, 0, 0}, {"RETURN LO CUT", 0, 0, 0}},            /* the high-pass on the reverb's wet return (REVERB 2's LO CUT is the one on the send) */
 #endif
 #if WT_P37
     {"P37 CONTROLS", -1, K_P37, {0, 0, 0, 0}, {0, 0, 0, 0}},          /* what the faders, wheels, pedal, pads and buttons read: for bring-up */
@@ -289,6 +294,7 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
     {"EQ_LOW", D_EQ_LOW, 0, 0}, {"EQ_MID", D_EQ_MID, 0, 0}, {"EQ_HIGH", D_EQ_HIGH, 0, 0}, {"EQ_LOWF", D_EQ_LOWF, 0, 0}, {"EQ_MIDF", D_EQ_MIDF, 0, 0},
     {"EQ_HIGHF", D_EQ_HIGHF, 0, 0}, {"EQ_Q", D_EQ_Q, 0, 0},
     {"CLIP_DRIVE", D_CLIP_DRIVE, 0, 0}, {"CLIP_THR", D_CLIP_THR, 0, 0}, {"CLIP_MIX", D_CLIP_MIX, 0, 0}, {"CLIP_OUT", D_CLIP_OUT, 0, 0},
+    {"RV_LCUT", D_RV_LCUT, 0, 0},                       /* rc33: REVERB 3's dial */
 #endif
 };
 #define NMODMAP ((int)(sizeof MODMAP / sizeof MODMAP[0]))
@@ -489,7 +495,10 @@ static int fx_flag_id(int pg)
     if (teq(t, "CHORUS")) return P_CH_MIX;
     if (teq(t, "COMPRESS")) return P_FX0 + FX_COMP;
     if (teq(t, "DELAY") || teq(t, "DELAY 2") || teq(t, "TAPE")) return P_FX_DLSEND;
-    if (teq(t, "REVERB") || teq(t, "REVERB 2")) return P_FX_RVSEND;
+    if (teq(t, "REVERB") || teq(t, "REVERB 2") || teq(t, "REVERB 3")) return P_FX_RVSEND;
+#if WT_NODRUMS
+    if (teq(t, "CLIPPER")) return P_CLIP_TYPE;                            /* rc33: the clipper's switch (negative = bypassed, the type kept) */
+#endif
     if (teq(t, "EQ") || teq(t, "EQ 2")) return P_EQ_ON;
     return -1;
 }
@@ -498,7 +507,7 @@ static void fx_flag_set(int id, int on)
 {
     int v = ui_p[id], nv;
     if (id == P_EQ_ON) nv = on ? 1 : 0;
-    else if (on) nv = v < 0 ? -v : v ? v : id == P_SYN_DIST ? 1 : id == P_CH_MIX ? 500 : 64;   /* ON from nothing kept: Diode, a 50 % mix, a half amount */
+    else if (on) nv = v < 0 ? -v : v ? v : id == P_SYN_DIST ? 1 : id == P_CH_MIX ? 500 : id == P_CLIP_TYPE ? 1 : 64;   /* ON from nothing kept: Diode, a 50 % mix, a half amount */
     else nv = v > 0 ? -v : v;
     if (nv == v) return;
     ui_p[id] = (int16_t)nv;
@@ -611,6 +620,16 @@ static void fmt_hz(char *b, int hz)             /* rc15: 120Hz, 8.0k */
 #endif
 static void wui_value(char *b, int id, int v)   /* the value as the screen shows it (b: 16 bytes) */
 {
+#if WT_NODRUMS
+    if (id == P_CLIP_DRIVE || id == P_CLIP_THR || id == P_CLIP_OUT) {        /* rc33: the Clipper's 0.5 dB steps from its zero (a stored word with an offset) */
+        int h = v - (id == P_CLIP_DRIVE ? WT_CLIP_DRIVE0 : id == P_CLIP_THR ? WT_CLIP_THR0 : WT_CLIP_OUT0), a = h < 0 ? -h : h, n = 0;
+        if (h) b[n++] = h < 0 ? '-' : '+';
+        fmt_int(b + n, a / 2); n = (int)str_len(b);
+        b[n++] = '.'; b[n++] = a & 1 ? '5' : '0'; b[n++] = ' '; b[n++] = 'D'; b[n++] = 'B'; b[n] = 0;
+        return;
+    }
+    if (id == P_CLIP_MIX) { fmt_pct(b, v - WT_CLIP_MIX0); return; }
+#endif
     if (id == P_DR_ACCENT || id == P_DR_SOFT) {  /* an accent: a velocity it sets (FIX 100) or adds (+50 / -50) */
         int n = 0;
         if (v >= 128) { str_cpy(b, "FIX ", 15); fmt_int(b + 4, v - 128); }
@@ -2094,7 +2113,7 @@ static const struct { int8_t btn; const char *name; const char *t[NAV_MAX]; } NA
 #endif
 #if WT_NODRUMS
 #if WT_LFOSHAPES
-    {B_FX, "FX", {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB", "EQ", "FX RESET", 0}},
+    {B_FX, "FX", {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB", "EQ", "FX RESET", "CLIPPER", "FX LEVELS", "REVERB 3"}},
 #else
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DELAY", "REVERB", "EQ", 0, 0, 0}},
 #endif
@@ -4633,7 +4652,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc32"
+#define WT2_VERSION "rc33"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

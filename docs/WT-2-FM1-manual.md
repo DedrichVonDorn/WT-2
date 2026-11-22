@@ -94,7 +94,7 @@ Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 m
 | Control | What it does |
 |---|---|
 | **K1 to K4** | Edit the four values shown on the page, left to right, top to bottom. On the shape editor pages they pick the shape, the point and edit it (section 6). |
-| **SELECT** | Steps through every page in order (63 pages). |
+| **SELECT** | Steps through every page in order (74 pages in rc33). |
 | **ALGORITHM** | Loads the next / previous patch (factory first, then your saved patches). It no longer picks a modulation source: SEL is not a mode in WT-2. |
 | **PRESETS** | Changes the wavetable of the oscillator whose page you are on (OSC B pages change B, the others change A). |
 | **MASTER** | The analog-style output volume. |
@@ -110,7 +110,7 @@ Page buttons: press once for the button's first page, press again for the next p
 | **HOME** | FILTER | FILTER 2, FLT ROUTE, SUB, SUB 2, NOISE, NOISE 2 | The sound's tone section. |
 | **ENV** | AMP ENV | AMP ENV 2, ENV 2, ENV 3, ENV 2 GOES TO, ENV 3 GOES TO | On STEPS with a step held: toggles accent on that step. |
 | **LFO** | LFO 1 | LFO 1 GOES TO, LFO 2, LFO 2 GOES TO, SHAPE DRAW, SHAPE CURVE | **Double tap** (two presses within about a third of a second): the MOD pages (MOD 1). On a MOD page a single press steps MOD 1 to MOD 8 and round again; a double tap there returns to LFO 1. The LFO pages and the MOD pages are two separate rings. On STEPS with a step held: toggles slide on that step. |
-| **FX** | SYNTH FX | CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2 | |
+| **FX** | SYNTH FX | CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2 (the jump list also has FX RESET, CLIPPER, FX LEVELS and REVERB 3, rc33) | |
 | **SEQ** | STEPS | PATTERN, GENERATE, PATTERN LENGTH, REMOVE BARS, PATTERN 2, PLAY SETUP | |
 | **ARP** | ARP | ARP 2 | **ARP is the arpeggiator**, and it is lit while the arpeggiator runs. On STEPS with a step held: with ARP held, K3 sets the step's chance. |
 | **GLOBAL (GLO)** | PERFORM | VOICE, UNISON, SCALE, MIDI, SYNC, PERFORMANCE, LEVELS, ABOUT | PERFORM is the four macros. UNISON is "top note only". ABOUT is read-only. |
@@ -140,7 +140,7 @@ Key velocity on the FM-1 is fixed at 100.
 ### 4.1 Ways to move
 
 - Press a page button (first page; again for the next, wrapping).
-- Turn SELECT through all 63 pages.
+- Turn SELECT through all 74 pages (rc33).
 - Hold a page button and press a white key (below).
 - Double tap LFO for the MOD pages.
 
@@ -270,6 +270,8 @@ AMP ENV (loudness), ENV 2 and ENV 3 (modulation sources): attack, decay, sustain
 Sources: LFO1, LFO2, ENV2, ENV3, VEL, NOTE, MAC1 to MAC4, RAND, MOD (the MIDI mod wheel), ACCENT. Destinations (62, the original 20, then the next 11, then the 31 effects knobs, so older patches keep their destination numbers): A_WTPOS, B_WTPOS, A_WARP, B_WARP, A_DETUNE, B_DETUNE, A_LEVEL, B_LEVEL, A_PAN, B_PAN, A_PITCH, B_PITCH, A_FM, B_FM, A_MORPH, B_MORPH, CUTOFF, RESO, DRIVE, SUB_PW, then **SUB_LVL, NOI_LVL, AMP_ATK, AMP_DEC, AMP_REL, LFO1_RATE, LFO2_RATE, CH_MIX, DL_SEND, RV_SEND, MASTER**, then every effects knob: **SYN_DRIVE, FX_DRIVE, FX_COMP, FX_VOL, SYN_LEVEL, DIST_THR, CH_RATE, CH_DEPTH, DL_FDBK, DL_TONE, DL_LEVEL, DL_HPF, DL_WEAR, RV_DECAY, RV_TONE, RV_HPF, RV_LEVEL, RV_HICUT, RV_PREDLY, RV_LCUT, EQ_LOW, EQ_MID, EQ_HIGH, EQ_LOWF, EQ_MIDF, EQ_HIGHF, EQ_Q, CLIP_DRIVE, CLIP_THR, CLIP_MIX, CLIP_OUT** (the synth's distortion drive and clip threshold included). A macro, an envelope or an LFO moves any of them. Assign them on the GOES TO pages, the MOD pages or in the editor; the keyboard's knobs for them show the green ring for the range a route covers (SEL is only a shift on the WT-2). The effects are one chain for every voice, so ENV 2, ENV 3, VEL, NOTE, RAND and ACCENT act as the newest sounding voice does; macros, LFOs and the mod wheel keep moving an effect while its tail rings after the last note. Each effects knob moves smoothly (about 4 ms), so a macro that jumps a drive does not click. A patch that uses one of these destinations plays on an older firmware with that route going to MASTER (the old firmware clamps the destination to 31).
 
 **Mix for the synth distortion and the compressor (rc32)**: SYNTH FX 2 has a MIX dial (K2) next to CLIP THRESH for the synth's distortion, and COMPRESS has a MIX dial (K2) next to AMOUNT. 100% is the effect alone, the sound as it was before; 0% is the sound without the effect. The Mix is stored in the high bits of the same patch word as the effect's DRIVE / AMOUNT (no extra parameter, nothing else in the patch changes), so it is saved with the sound, sent by the editor and kept by a sequencer parameter lock on the drive or the amount. The master distortion has the same Mix, but no page of its own on the keyboard: set it in the editor (Distortion card, Bus mix). The Mix is not a modulation destination. A patch with any Mix below 100% plays on an older firmware as the top drive / the top compressor amount: install rc32 before loading such patches (see docs/manual-notes.md, rc32).
+
+**CLIPPER, FX LEVELS and REVERB 3 (rc33)**: three FX pages for knobs that had no dial. **CLIPPER** (the last stage before the output): DRIVE, THRESHOLD, MIX, OUTPUT, in 0.5 dB steps (MIX in %); its header pill (ALGORITHM) is the clipper's ON / OFF switch, the clipper's TYPE (Soft, Hard, Tube, Fold, Crush) is still set in the editor. **FX LEVELS**: SYNTH LEVEL (the synth into the effects) and FX OUTPUT (the effects' output level). **REVERB 3**: RETURN LO CUT (a high-pass on the reverb's wet return; REVERB 2's LO CUT is the one on the send). They are the last three pages in SELECT order (after ABOUT) so no other page changed its number; hold FX and press a white key for them (rows 8 to 10 of the FX list). Every one of these dials shows the green ring for a route and can be a MOD-page destination; the master distortion's drive is the only effects destination with no dial on the keyboard (there is no master distortion page).
 
 **Using a drawn shape**: set an LFO's SHAPE to a drawn shape (or press LFO 1 / LFO 2 on the shape editor, section 6.2), then on LFO 1 GOES TO choose CUTOFF (or any destination) and set AMOUNT. With the vowel filter, CUTOFF is the vowel, so a drawn shape can sweep through A E I O U. The same LFO can now move the amp envelope's attack, decay or release, an LFO rate (when that LFO is free-running, not tempo-synced), the chorus mix, the delay or reverb send, the sub or noise level, or the master level.
 

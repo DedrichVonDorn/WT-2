@@ -725,7 +725,7 @@ int main(int argc, char **argv)
             /* each dial: one detent up, one down; the value and its text */
             {   static const struct { int pg, k, id; int from; int step; const char *t0, *t1; } D[] = {
                     {0, 0, P_CLIP_DRIVE, 40 + 12, 1, "+6.0 DB", "+6.5 DB"}, {0, 1, P_CLIP_THR, 127 - 12, 1, "-6.0 DB", "-5.5 DB"}, {0, 2, P_CLIP_MIX, 155 + 50, 1, "50%", "51%"},
-                    {0, 3, P_CLIP_OUT, 25 + 6, 1, "+3.0 DB", "+3.5 DB"}, {1, 0, P_SYN_LEVEL, 500, 10, "50%", "51%"}, {1, 1, P_FX0 + FX_VOLUME, 64, 1, "50%", "51%"}, {2, 0, P_RV_LCUT, WT_RV_LCUT_OFF + 40, 1, "158Hz", "163Hz"}};
+                    {0, 3, P_CLIP_OUT, 25 + 6, 1, "+3.0 DB", "+3.5 DB"}, {1, 0, P_SYN_LEVEL, 500, 10, "50%", "51%"}, {1, 1, P_FX0 + FX_VOLUME, 64, 1, "50%", "51%"}, {2, 0, P_RV_LCUT, WT_RV_LCUT_OFF + 40, 1, "66Hz", "69Hz"}};
                 int j, pgs[3] = {cp, fl, r3};
                 for (j = 0; j < 7; j++) {
                     int id = D[j].id, pg = pgs[D[j].pg];
@@ -795,7 +795,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 71, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone; rc17: ENV HOLD; rc18: MOD MATRIX, METRONOME */
+            CHECK(NPAGE == 74, "page count %d", NPAGE);   /* rc33: CLIPPER, FX LEVELS, REVERB 3 */   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone; rc17: ENV HOLD; rc18: MOD MATRIX, METRONOME */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -1764,7 +1764,7 @@ int main(int argc, char **argv)
         CHECK(pg >= 0 && pg == page_named("ENV 3") + 1 && PAGES[pg].kind == K_DIALS && PAGES[pg].btn == B_ENV, "rc17: ENV HOLD page");
         CHECK(pg >= 0 && pid[pg][0] == P_ENV(0, E_HLD) && pid[pg][1] == P_ENV(1, E_HLD) && pid[pg][2] == P_ENV(2, E_HLD) && pid[pg][3] < 0, "rc17: ENV HOLD knobs");
         CHECK(pg >= 0 && !strcmp(PAGES[pg].l[0], "AMP HOLD") && !strcmp(PAGES[pg].l[1], "ENV 2 HOLD") && !strcmp(PAGES[pg].l[2], "ENV 3 HOLD") && !PAGES[pg].l[3], "rc17: ENV HOLD labels");
-        CHECK(NPAGE == 71 && P_COUNT == 206, "rc18: %d pages, %d parameters", NPAGE, P_COUNT);
+        CHECK(NPAGE == 74 && P_COUNT == 206, "rc18: %d pages (rc33: +3), %d parameters", NPAGE, P_COUNT);
         {   static const char *const RG[6] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV 2 GOES TO", "ENV 3 GOES TO"};
             wui.page = (int8_t)page_named("SAVE");
             for (r = 0, ok = 1; r < 6; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }

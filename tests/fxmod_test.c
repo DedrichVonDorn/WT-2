@@ -388,6 +388,38 @@ static void test_blocksize(void)
     }
 }
 
+/* #1652 QA round 1 (MAJOR): what a patch with a route to an effects destination does on an OLDER firmware / editor / plugin / app: their MX_DST range is 0..31, so id 32..62 is
+ * stored as 31 = MASTER (the old clamp) and the route moves the MASTER volume. Measured here with the same route written to MASTER on this core (the code is the same): a macro at 100 %
+ * with +80 % is about +12 dB louder, with -80 % it is silent at the default MASTER of 80 %. */
+static int old_clamp_dst(int id) { return id < 0 ? 0 : id > 31 ? 31 : id; }
+static void test_old_clamp(void)
+{
+    static const int MST[3] = {800, 500, 300};
+    int k, m, bad = 0;
+    double ups[3], downs[3];
+    for (k = D_FXM0; k < D_COUNT; k++) if (old_clamp_dst(k) != D_MASTER) bad++;
+    CHECK(bad == 0, "every effects destination is MASTER to an older firmware");
+    for (m = 0; m < 3; m++) {
+        double r[3];
+        int v, i;
+        static const int AMT[3] = {0, 800, -800};
+        int16_t p[P_COUNT];
+        wt_patch_values("init", p); p[P_MASTER] = (int16_t)MST[m];
+        for (v = 0; v < 3; v++) {
+            int16_t buf[128];
+            double e = 0.0;
+            synth_new(p); setp("MACRO1", 1000); route(0, "MAC1", old_clamp_dst(D_CLIP_OUT), AMT[v]);
+            wt_synth_note_on(&S, 48, 100);
+            for (k = 0; k < 150; k++) { wt_synth_render(&S, buf, 64); if (k >= 50) for (i = 0; i < 128; i++) e += (double)buf[i] * buf[i]; }
+            r[v] = sqrt(e);
+        }
+        ups[m] = 20.0 * log10(r[1] / r[0]); downs[m] = 20.0 * log10(r[2] / r[0] + 1e-12);
+    }
+    printf("  an older firmware reads a route to an effects destination as MASTER; macro 100%% x +80%% / x -80%% at MASTER 80%%: %+.1f / %+.1f dB, at 50%%: %+.1f / %+.1f dB, at 30%%: %+.1f / %+.1f dB (-240 = silence)\n",
+           ups[0], downs[0], ups[1], downs[1], ups[2], downs[2]);
+    CHECK(ups[0] > 3.0 && ups[1] > ups[0] && ups[2] > ups[1] && ups[2] > 10.0 && downs[0] < -20.0, "the older firmware's MASTER route: louder with +80 %% (more the lower MASTER is), silent with -80 %%");
+}
+
 /* ---- card #1689: a wet/dry Mix for the synth's distortion, the master distortion and the master compressor ---- */
 #define XN 160
 static int16_t xbuf[XN * 128];
@@ -709,6 +741,7 @@ int main(int argc, char **argv)
     test_drive_click();
     test_glide();
     test_blocksize();
+    test_old_clamp();
     test_xmix();
     test_packed_helpers(); test_packed_set(); test_packed_writers(); test_packed_locks(); test_packed_routes(); test_packed_sound(); test_packed_old_firmware();
 #endif

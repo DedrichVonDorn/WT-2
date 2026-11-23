@@ -506,6 +506,11 @@ The names come from the playback decoding (`wt_tc_name` in `core/wt_seq.c`), so 
 - **Package.** `out/wt2j-rc33.fwsc` (built from the rc33 pages commit): image 531040 B of the 581564 B app slot (rc32 530752), RAM .data+.bss 92616 of 98304 (rc32 92600), pool headroom 8488 B (limit 8192, unchanged). The editor page is the rc32 one (its sources did not change).
 - **Screens.** See `tests/wt2-screen-rc33-changes.md`.
 
+## rc33b: the keyboard SAVE keeps the Mix (QA of rc32, #1689 MAJOR) and three small fixes
+- **The bug.** SAVE PATCH / SAVE ALL wrote the patch from the UI's mirror (`ui_p`), which holds the KNOBS of SYN_DRIVE, FX_DRIVE and FX_COMP: the playing words (knob | Mix << 8) were stored as the bare knobs, and a reload played Mix 100 %. A Mix made in the editor and then saved on the keyboard was lost the same way. Fixed: the saved word is the knob from `ui_p` merged with the Mix of the playing word (`wt_xm_merge`). It is the only place the keyboard writes a user patch from `ui_p`; the editor's SysEx store and the slot-127 read of the playing sound carry whole words. The other readers of `ui_p` (FX RESET, the parameter locks, Filter 2, the setup store) do not touch the three words; a lock holds a knob value and puts the whole word back. `tests/ui_host.c` saves and reloads 60 random sets of the three words (random knobs, Mixes and the compressor's bypass) through PATCH and ALL, and a Mix turned on the dial; it failed before the fix.
+- **Bypassed compressor at 0.** A bypassed amount of 0 with a Mix is -(dry << 8) in the core as in the editor (the core used to make it positive); knob writes, the Mix and the locks keep the bypass (`wt_xm_merge`, `wt_xm_with_dry`, `wt_xm_norm`; the editor's `xmNorm` / `xmWithDry` are compared with the wasm).
+- **Safety.** `wt_xm_*` take any int; INT_MIN is no longer negated. **Editor.** A failed Send to the keyboard keeps its own error; the older-firmware notice follows a send that worked.
+
 ## Added to the manual
 
 ## Trig conditions: the full Elektron set (core, cursor/wt2j-trigcond)

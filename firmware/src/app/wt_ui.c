@@ -1601,12 +1601,13 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
             for (k = 0; k < e; k++) nm[k] = wui.sname[k];
             if (!e) { str_cpy(nm, "PATCH", 12); } else nm[e] = 0;
 #if WT_NODRUMS
-            {   /* rc33 (QA of rc32, #1689): ui_p keeps the KNOBS of SYN_DRIVE, FX_DRIVE and FX_COMP; what is saved is the playing words (knob | Mix << 8; a knob turned a moment ago is in ui_p, the Mix is in the synth) */
-                static int16_t sv[P_COUNT];
+            {   /* rc33 (QA of rc32, #1689): ui_p keeps the KNOBS of SYN_DRIVE, FX_DRIVE and FX_COMP; what is saved is the playing words (knob | Mix << 8; a knob turned a moment ago is in ui_p, the Mix is in the synth).
+                 * The three entries are the words for the write and the knobs again after it (no second 412-byte buffer in the 96 KB of RAM). */
+                int16_t kn[WT_XMIX_COUNT];
                 int j;
-                for (j = 0; j < P_COUNT; j++) sv[j] = ui_p[j];
-                for (j = 0; j < WT_XMIX_COUNT; j++) { int id = wt_xmix_pid(j); sv[id] = (int16_t)wt_xm_merge(ui_p[id], synth.p[id]); }
-                rc |= user_write(wui.slot, nm, sv);
+                for (j = 0; j < WT_XMIX_COUNT; j++) { int id = wt_xmix_pid(j); kn[j] = ui_p[id]; ui_p[id] = (int16_t)wt_xm_merge(kn[j], synth.p[id]); }
+                rc |= user_write(wui.slot, nm, ui_p);
+                for (j = 0; j < WT_XMIX_COUNT; j++) ui_p[wt_xmix_pid(j)] = kn[j];
             }
 #else
             rc |= user_write(wui.slot, nm, ui_p);

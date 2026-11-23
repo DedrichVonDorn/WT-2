@@ -13,7 +13,7 @@ static void wt_set_param_live(wt_synth_t *s, int id, int v)
     for (k = 0; k < q->nlk; k++)
         if (q->lk_par[k] == id) {
 #if WT_NODRUMS
-            if (wt_xmix_which(id) >= 0) v = wt_xm_pack(v, wt_xm_dry(q->lk_base[k]));      /* rc32: v is a knob; the mix the lock will put back stays */
+            if (wt_xmix_which(id) >= 0) v = wt_xm_merge(v, q->lk_base[k]);      /* rc32: v is a knob; the mix the lock will put back stays */
 #endif
             q->lk_base[k] = (int16_t)v; return;
         }
@@ -31,8 +31,8 @@ static void wt_set_xmix_live(wt_synth_t *s, int which, int dry)
     int k, id = wt_xmix_pid(which);
     if (id < 0) return;
     for (k = 0; k < q->nlk; k++)
-        if (q->lk_par[k] == id) { q->lk_base[k] = (int16_t)wt_xm_pack(wt_xm_knob(q->lk_base[k]), dry); wt_synth_set_param(s, id, wt_xm_pack(wt_xm_knob(s->p[id]), dry)); return; }
-    wt_synth_set_param(s, id, wt_xm_pack(wt_xm_knob(s->p[id]), dry));
+        if (q->lk_par[k] == id) { q->lk_base[k] = (int16_t)wt_xm_with_dry(q->lk_base[k], dry); wt_synth_set_param(s, id, wt_xm_with_dry(s->p[id], dry)); return; }
+    wt_synth_set_param(s, id, wt_xm_with_dry(s->p[id], dry));
 }
 #endif
 static void wt_locks_rebase(wt_synth_t *s)      /* after a patch change: the locked parameters return to the new patch's values */

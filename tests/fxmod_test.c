@@ -573,6 +573,25 @@ static void test_packed_set(void)
     }
 }
 
+/* rc33 (QA of rc32): a bypassed compressor with an amount of 0 and a Mix is -(dry << 8) everywhere (the editor held it, the core used to turn it into +(dry << 8)); INT_MIN and its neighbours are safe */
+static void test_packed_bypass0(void)
+{
+    int id = pid("FX_COMP"), dry = 20, d;
+    int16_t p[P_COUNT];
+    wt_patch_values("init", p); synth_new(p);
+    wt_synth_set_param(&S, id, -(dry << 8)); CHECK(S.p[id] == -(dry << 8), "a bypassed amount of 0 with a Mix is kept (%d)", S.p[id]);
+    wt_synth_set_param_knob(&S, id, 0); CHECK(S.p[id] == -(dry << 8), "a knob turned to 0 keeps the bypass and the Mix (%d)", S.p[id]);
+    wt_synth_set_param(&S, id, -(50 | 30 << 8)); wt_synth_set_param_knob(&S, id, 0); CHECK(S.p[id] == -(30 << 8), "a bypassed amount turned to 0 stays bypassed with its Mix (%d)", S.p[id]);
+    wt_synth_set_param(&S, id, -(dry << 8)); wt_synth_set_xmix(&S, WT_XMIX_FX_COMP, 1000 - 40 * 10); CHECK(S.p[id] == -(40 << 8), "the Mix of a bypassed 0 keeps the bypass (%d)", S.p[id]);
+    wt_synth_set_param(&S, id, (dry << 8)); wt_synth_set_param_knob(&S, id, 0); CHECK(S.p[id] == (dry << 8), "an amount on, turned to 0, stays on (%d)", S.p[id]);
+    CHECK(wt_xm_merge(0, -(dry << 8)) == -(dry << 8) && wt_xm_merge(7, -(dry << 8)) == (7 | dry << 8) && wt_xm_with_dry(-(dry << 8), 5) == -(5 << 8) && wt_xm_norm(-(dry << 8)) == -(dry << 8), "the helpers");
+    for (d = 0; d < 3; d++) {
+        static const int V[6] = {-2147483647 - 1, -2147483647, 2147483647, -32769, 32768, 65535};
+        int j, w = d == 0 ? pid("SYN_DRIVE") : d == 1 ? pid("FX_DRIVE") : id;
+        for (j = 0; j < 6; j++) { wt_synth_set_param(&S, w, V[j]); CHECK(S.p[w] >= -WT_XM_WMAX && S.p[w] <= WT_XM_WMAX && (d == 2 || S.p[w] >= 0), "set_param(%d) on word %d gives %d", V[j], d, S.p[w]); }
+    }
+}
+
 /* every writer keeps the other field. other = random values of the field the writer does not touch */
 static void test_packed_writers(void)
 {
@@ -743,7 +762,7 @@ int main(int argc, char **argv)
     test_blocksize();
     test_old_clamp();
     test_xmix();
-    test_packed_helpers(); test_packed_set(); test_packed_writers(); test_packed_locks(); test_packed_routes(); test_packed_sound(); test_packed_old_firmware();
+    test_packed_helpers(); test_packed_set(); test_packed_bypass0(); test_packed_writers(); test_packed_locks(); test_packed_routes(); test_packed_sound(); test_packed_old_firmware();
 #endif
     printf("fxmod_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

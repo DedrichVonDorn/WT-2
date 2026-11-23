@@ -641,7 +641,7 @@ int main(int argc, char **argv)
         CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6 && wt_param_desc[P_OSC(1, O_WARPMODE)].max == 6, "warp mode range %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
         CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST && wt_param_find("DR_KIT") < 0, "UNI_TOP / HYPER names");
         CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_SYN_DRIVE && D_COUNT == D_CLIP_OUT + 1 && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
-        {   /* rc31 (cards #1649, #1650, #1652): every effects destination has a knob the SEL + turn and the green ring work on, in the knob's own units */
+        {   /* rc31 (cards #1649, #1650, #1652): every effects destination has a knob; the ring is drawn on its dial, in the knob's own units (rc32: SEL + turn is not a gesture on the WT-2) */
             int k, n = 0;
             for (k = 0; k < NMODMAP; k++) {
                 int id = wt_param_find(MODMAP[k].name);
@@ -753,6 +753,57 @@ int main(int argc, char **argv)
                 CHECK(dest_of[ui_find(k == 0 ? "CLIP_DRIVE" : k == 1 ? "CLIP_THR" : k == 2 ? "CLIP_MIX" : k == 3 ? "CLIP_OUT" : k == 4 ? "SYN_LEVEL" : k == 5 ? "FX_VOL" : "RV_LCUT")] == DST[k], "dial %d: no modulation destination", k);
             }
             CHECK(dest_of[VP_SYN_MIX] == 0 && dest_of[VP_COMP_MIX] == 0, "the Mix dials stay non-modulatable");
+        }
+        {   /* rc32 QA round (#1689, MAJOR): the keyboard's SAVE keeps the Mix. SAVE writes the patch from the UI's mirror, which holds the KNOBS of SYN_DRIVE, FX_DRIVE and FX_COMP; the playing words
+             * (knob | mix << 8) must be what reaches the flash, through every save path that writes a user patch (PATCH, ALL), and what a reload plays. Random knobs, Mixes and bypass states. */
+            static const int ID3[3] = {P_SYN_DRIVE, P_FX0 + FX_DRIVE, P_FX0 + FX_COMP};
+            uint32_t rs = 4242u;
+            int it, w, bad = 0, nsave = 0;
+            for (it = 0; it < 60; it++) {
+                int slot = it % 4, what = it & 1 ? W_ALL : W_PATCH, words[3];
+                int16_t back[P_COUNT];
+                for (w = 0; w < 3; w++) {
+                    int knob, dry, neg;
+                    rs = rs * 1664525u + 1013904223u; knob = (int)((rs >> 8) % 128);
+                    rs = rs * 1664525u + 1013904223u; dry = (int)((rs >> 8) % 101);
+                    rs = rs * 1664525u + 1013904223u; neg = w == 2 && ((rs >> 8) & 1);
+                    words[w] = wt_xm_pack(neg ? -knob : knob, dry);
+                    if (neg && !knob && dry) words[w] = -(dry << 8);               /* a bypassed amount of 0 with a Mix: the sign is on the whole magnitude */
+                    wt_synth_set_param(&synth, ID3[w], words[w]);
+                }
+                wui_sync();
+                CHECK(synth.p[ID3[0]] == words[0] && synth.p[ID3[2]] == words[2], "the words were set (%d %d)", synth.p[ID3[0]], synth.p[ID3[2]]);
+                wui.page = (int8_t)page_named("SAVE"); wui.what = (uint8_t)what; wui.slot = (uint8_t)slot; wui.armed = 0; wui.msg = 0; frame();
+                press(B_SAVE); press(B_SAVE); drain();
+                CHECK(wui.msg == 1, "the save said saved (%d)", wui.msg);
+                nsave++;
+                memset(back, 0, sizeof back);
+                CHECK(user_read(slot, back) == 0, "the slot reads back");
+                for (w = 0; w < 3; w++) if (back[ID3[w]] != words[w]) { bad++; printf("  FAIL: save %d (what %d): word %d stored as %d, was playing %d\n", it, what, w, back[ID3[w]], words[w]); }
+                /* a reload plays the same words */
+                for (w = 0; w < 3; w++) wt_synth_set_param(&synth, ID3[w], 40);
+                wui_sync();
+                wui_load_patch(WT_NPATCHES + slot); drain(); wui_sync();
+                for (w = 0; w < 3; w++) if (synth.p[ID3[w]] != words[w]) { bad++; printf("  FAIL: reload %d: word %d plays %d, was saved %d\n", it, w, synth.p[ID3[w]], words[w]); }
+            }
+            CHECK(bad == 0 && nsave == 60, "%d words lost or changed over 60 saves", bad);
+            {   /* a Mix set from the dials, then saved and reloaded */
+                int sx = page_named("SYNTH FX 2"), dialmix;
+                wq_put(WC_PARAM, (uint8_t)P_SYN_DRIVE, 55); drain(); wui_sync();
+                wui.page = (int8_t)sx; frame(); for (it = 0; it < 7; it++) turn(EN_K2, -1); drain();
+                dialmix = ui_p[VP_SYN_MIX];
+                CHECK(dialmix < 100 && dialmix > 0 && wt_xm_dry(synth.p[P_SYN_DRIVE]) == 100 - dialmix && wt_xm_knob(synth.p[P_SYN_DRIVE]) == 55, "a Mix turned on the dial (%d, word %d)", dialmix, synth.p[P_SYN_DRIVE]);
+                wui.page = (int8_t)page_named("SAVE"); wui.what = W_PATCH; wui.slot = 1; wui.armed = 0; wui.msg = 0; frame(); press(B_SAVE); press(B_SAVE); drain();
+                wq_put(WC_PARAM, (uint8_t)P_SYN_DRIVE, 5); drain(); wui_sync();
+                wui_load_patch(WT_NPATCHES + 1); drain(); wui_sync();
+                CHECK(synth.p[P_SYN_DRIVE] == wt_xm_pack(55, 100 - dialmix) && ui_p[VP_SYN_MIX] == dialmix, "the dial's Mix survives a save and a reload (%d, dial %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
+            }
+            {   /* a drive turned between the playing word and the save is saved with its Mix (the queue was drained, the mirror and the synth agree) */
+                wt_synth_set_param(&synth, P_FX0 + FX_COMP, wt_xm_pack(40, 25)); wui_sync();
+                wui.page = (int8_t)page_named("COMPRESS"); frame(); turn(EN_K1, 1); drain();
+                wui.page = (int8_t)page_named("SAVE"); wui.what = W_PATCH; wui.slot = 2; wui.armed = 0; wui.msg = 0; frame(); press(B_SAVE); press(B_SAVE); drain();
+                { int16_t bk[P_COUNT]; user_read(2, bk); CHECK(wt_xm_dry(bk[P_FX0 + FX_COMP]) == 25 && wt_xm_knob(bk[P_FX0 + FX_COMP]) == synth.p[P_FX0 + FX_COMP] % 256, "the compressor's new amount is saved with its Mix (%d, playing %d)", bk[P_FX0 + FX_COMP], synth.p[P_FX0 + FX_COMP]); }
+            }
         }
         {   /* rc32 (card #1689): the Mix of the synth's distortion and of the compressor is a dial on their pages; it lives in the high bits of SYN_DRIVE / FX_COMP, ui_p keeps the knobs */
             int sx = page_named("SYNTH FX 2"), sf = page_named("SYNTH FX"), cp = page_named("COMPRESS"), id, k;
@@ -940,7 +991,7 @@ int main(int argc, char **argv)
                         ui_p[id] = id == P_EQ_ON ? 1 : id == P_SYN_DIST ? 3 : 70; frame();
                         turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && wui.patch == p0, "rc15: %s clockwise stays ON", FP[k]);
                         turn(EN_ALGO, -1); CHECK(!fx_flag_on(id) && (id == P_EQ_ON ? ui_p[id] == 0 : ui_p[id] < 0), "rc15: %s OFF (%d)", FP[k], ui_p[id]);
-                        CHECK(synth.p[id] == ui_p[id], "rc15: %s OFF reached the synth (%d)", FP[k], synth.p[id]);
+                        CHECK(wt_xmix_which(id) >= 0 ? wt_xm_knob(synth.p[id]) == ui_p[id] : synth.p[id] == ui_p[id], "rc15: %s OFF reached the synth (%d)", FP[k], synth.p[id]);   /* rc32: the three words carry a Mix above the knob */
                         turn(EN_ALGO, -1); CHECK(!fx_flag_on(id), "rc15: %s counter-clockwise twice is still OFF", FP[k]);
                         turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && (id == P_EQ_ON || ui_p[id] == (id == P_SYN_DIST ? 3 : 70)), "rc15: %s ON keeps the amount (%d)", FP[k], ui_p[id]);
                         CHECK(wui.patch == p0, "rc15: ALGORITHM on %s loaded a preset", FP[k]);

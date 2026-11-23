@@ -1600,7 +1600,17 @@ static void wui_save_press(void)                /* the SAVE page's button: the f
             while (e > 0 && wui.sname[e - 1] == ' ') e--;
             for (k = 0; k < e; k++) nm[k] = wui.sname[k];
             if (!e) { str_cpy(nm, "PATCH", 12); } else nm[e] = 0;
+#if WT_NODRUMS
+            {   /* rc33 (QA of rc32, #1689): ui_p keeps the KNOBS of SYN_DRIVE, FX_DRIVE and FX_COMP; what is saved is the playing words (knob | Mix << 8; a knob turned a moment ago is in ui_p, the Mix is in the synth) */
+                static int16_t sv[P_COUNT];
+                int j;
+                for (j = 0; j < P_COUNT; j++) sv[j] = ui_p[j];
+                for (j = 0; j < WT_XMIX_COUNT; j++) { int id = wt_xmix_pid(j); sv[id] = (int16_t)wt_xm_merge(ui_p[id], synth.p[id]); }
+                rc |= user_write(wui.slot, nm, sv);
+            }
+#else
             rc |= user_write(wui.slot, nm, ui_p);
+#endif
             if (!rc) { str_cpy(wui.pname, nm, 13); wui.patch = (int8_t)(WT_NPATCHES + wui.slot); }
         }
         if (wui.what == W_PATS || wui.what == W_ALL) rc |= pat_save();

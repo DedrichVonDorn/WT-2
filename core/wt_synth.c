@@ -933,7 +933,7 @@ void wt_synth_set_param(wt_synth_t *s, int id, int value)
     if (id == P_RV_PRE)           /* rc15: an old patch's drum channel (0..16) is no pre-delay; rc16: HI CUT in bits 8..14 */
         value = wt_rv_pack(wt_rv_pre_ms(value), wt_rv_hc(value));
     {   int w = wt_xmix_which(id);   /* rc32: knob | mix << 8: made canonical (an old value is stored as it was; the drives were never negative) */
-        if (w >= 0) value = (w != WT_XMIX_FX_COMP && value < 0) ? 0 : wt_xm_pack(wt_xm_knob(value), wt_xm_dry(value));
+        if (w >= 0) value = (w != WT_XMIX_FX_COMP && value < 0) ? 0 : wt_xm_norm(value);
     }
 #endif
     s->p[id] = (int16_t)clampi(value, wt_param_desc[id].min, wt_param_desc[id].max);
@@ -950,7 +950,7 @@ int wt_param_kmax(int id)
 }
 void wt_synth_set_param_knob(wt_synth_t *s, int id, int knob)
 {
-    if (id >= 0 && id < P_COUNT && wt_xmix_which(id) >= 0) knob = wt_xm_pack(knob, wt_xm_dry(s->p[id]));
+    if (id >= 0 && id < P_COUNT && wt_xmix_which(id) >= 0) knob = wt_xm_merge(knob, s->p[id]);
     wt_synth_set_param(s, id, knob);
 }
 void wt_synth_set_xmix(wt_synth_t *s, int which, int mix)
@@ -958,7 +958,7 @@ void wt_synth_set_xmix(wt_synth_t *s, int which, int mix)
     int id = wt_xmix_pid(which);
     if (id < 0) return;
     mix = mix < 0 ? 0 : mix > 1000 ? 1000 : mix;
-    wt_synth_set_param(s, id, wt_xm_pack(wt_xm_knob(s->p[id]), (1000 - mix + 5) / 10));
+    wt_synth_set_param(s, id, wt_xm_with_dry(s->p[id], (1000 - mix + 5) / 10));
 }
 int wt_synth_get_xmix(const wt_synth_t *s, int which)
 {

@@ -541,25 +541,45 @@ typedef struct {
 #define WT_XM_DMAX 100
 #define WT_XM_WMAX (WT_XM_KMAX | (WT_XM_DMAX << WT_XM_SHIFT))      /* 25727 */
 enum { WT_XMIX_SYN_DIST = 0, WT_XMIX_FX_DIST = 1, WT_XMIX_FX_COMP = 2, WT_XMIX_COUNT = 3 };
+static inline int wt_xm_abs(int w) { return w < 0 ? (w < -65535 ? 65535 : -w) : (w > 65535 ? 65535 : w); }     /* the magnitude of a word (any int: no INT_MIN to negate) */
 static inline int wt_xm_knob(int w)            /* the knob's value in a word (the compressor's sign kept) */
 {
-    int m = (w < 0 ? -w : w) & 255;
+    int m = wt_xm_abs(w) & 255;
     if (m > WT_XM_KMAX) m = WT_XM_KMAX;
     return w < 0 ? -m : m;
 }
 static inline int wt_xm_dry(int w)             /* the dry share of a word, 0..100 */
 {
-    int m = (w < 0 ? -w : w) >> WT_XM_SHIFT;
+    int m = wt_xm_abs(w) >> WT_XM_SHIFT;
     return m > WT_XM_DMAX ? WT_XM_DMAX : m;
 }
 static inline int wt_xm_pack(int knob, int dry)
 {
-    int m = knob < 0 ? -knob : knob;
+    int m = wt_xm_abs(knob);
     if (m > WT_XM_KMAX) m = WT_XM_KMAX;
     if (dry < 0) dry = 0;
     if (dry > WT_XM_DMAX) dry = WT_XM_DMAX;
     m |= dry << WT_XM_SHIFT;
     return knob < 0 ? -m : m;
+}
+/* a knob written over a word: the Mix is kept; a bypassed compressor stays bypassed when its amount is turned to 0 (the sign is on the whole magnitude, so -(dry << 8) is a bypassed amount of 0) */
+static inline int wt_xm_merge(int knob, int word)
+{
+    int d = wt_xm_dry(word);
+    if (knob == 0 && word < 0) return -(d << WT_XM_SHIFT);
+    return wt_xm_pack(knob, d);
+}
+/* a word with another dry share (the Mix set): the knob and the sign kept, also for a bypassed amount of 0 */
+static inline int wt_xm_with_dry(int word, int dry)
+{
+    int w = wt_xm_pack(wt_xm_knob(word), dry);
+    return word < 0 && w >= 0 ? -w : w;
+}
+/* a whole word made canonical: the knob 0..127, the Mix 0..100, the sign (FX_COMP bypassed) kept even for an amount of 0 */
+static inline int wt_xm_norm(int word)
+{
+    int w = wt_xm_pack(wt_xm_knob(word), wt_xm_dry(word));
+    return word < 0 && w > 0 ? -w : w;
 }
 int wt_xmix_pid(int which);                    /* the parameter that carries a Mix (SYN_DRIVE, FX_DRIVE, FX_COMP), -1 if no such Mix */
 int wt_xmix_which(int id);                     /* the Mix a parameter carries, -1 if none */

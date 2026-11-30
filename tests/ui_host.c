@@ -544,7 +544,7 @@ int main(int argc, char **argv)
             press(W[p].b); CHECK(!strcmp(PAGES[wui.page].title, W[p].t2), "W2 button %d again opens %s", W[p].b, PAGES[wui.page].title);
         }
         CHECK(!wui.sel_down && !wui.sel_latched, "SEL started a mode");
-        {   /* SEL is shift: held + EDIT opens OSC B and steps the B pages. ALGORITHM still loads patches. */
+        {   /* SEL is shift: held + EDIT opens OSC B and steps the B pages. ALGORITHM steps the screen's pages (card #2184). */
             int patch;
             wui.page = (int8_t)page_named("SAVE");
             sim_buttons |= 1u << B_SEL; frame();
@@ -582,9 +582,9 @@ int main(int argc, char **argv)
             wui.page = (int8_t)page_named("OSC A"); patch = wui.patch;
             sim_buttons |= 1u << B_SEL; frame();
             turn(EN_ALGO, 1);
-            CHECK(wui.patch != patch && !strcmp(PAGES[wui.page].title, "OSC A"), "SEL+ALGORITHM changed the page or not the patch");
+            CHECK(wui.patch == patch && !strcmp(PAGES[wui.page].title, "A WARP"), "SEL+ALGORITHM on OSC A: page %s patch %d -> %d", PAGES[wui.page].title, patch, wui.patch);
             sim_buttons &= ~(1u << B_SEL); frame();
-            CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "releasing SEL after a knob left %s", PAGES[wui.page].title);
+            CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && wui.patch == patch, "releasing SEL after ALGORITHM left %s (patch %d)", PAGES[wui.page].title, wui.patch);
             /* SELECT on an oscillator page: A, B, then the other oscillator pages, then wrap */
             wui.page = (int8_t)page_named("OSC A");
             turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SELECT from OSC A opens %s", PAGES[wui.page].title);
@@ -1802,10 +1802,11 @@ int main(int argc, char **argv)
             CHECK(ui_p[dl] == 20 && ui_p[hl] == 0 && !wui.jl, "rc17: %s ALGORITHM alone: delay %d hold %d", EN[e], ui_p[dl], ui_p[hl]);
             ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
         }
-        /* SEL + ALGORITHM off the envelope pages is what it was (OSC A: the patch); no list */
+        /* SEL + ALGORITHM off the envelope pages: no list; it steps the screen's pages, not the patch (card #2184) */
         wui.page = (int8_t)page_named("OSC A"); p0 = wui.patch; sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
-        CHECK(!wui.jl && wui.patch != p0, "rc17: SEL + ALGORITHM on OSC A: list %d, patch %d -> %d", wui.jl, p0, wui.patch);
+        CHECK(!wui.jl && wui.patch == p0 && !strcmp(PAGES[wui.page].title, "A WARP"), "rc17/rc34: SEL + ALGORITHM on OSC A: list %d, page %s, patch %d -> %d", wui.jl, PAGES[wui.page].title, p0, wui.patch);
         sim_buttons = 0; frame(); turn(EN_ALGO, -1);
+        CHECK(!strcmp(PAGES[wui.page].title, "OSC A") && wui.patch == p0, "rc34: ALGORITHM back to OSC A left patch %d", wui.patch);
         /* the metronome pop-up: no jump list under it */
         wui.page = (int8_t)page_named("AMP ENV"); wui.popup = 1; sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame();
         CHECK(!wui.jl && pop_showing != 4, "rc17: HOME under the metronome pop-up opened the list");
@@ -1902,7 +1903,8 @@ int main(int argc, char **argv)
             CHECK(ok && !memcmp(&q->step[0], &was.step[7], sizeof(wt_step_t)), "rc18: only the steps inside the pattern's length move");
             sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, -1); sim_buttons = 0; frame(); q->len = 16;
             CHECK(!memcmp(q, &was, sizeof was), "rc18: and back");
-            turn(EN_ALGO, 1); CHECK(wui.patch != pt, "ALGORITHM alone still loads the next patch"); wui_load_patch(pt);
+            turn(EN_ALGO, 1); CHECK(wui.patch == pt && !strcmp(PAGES[wui.page].title, "PATTERN"), "rc34: ALGORITHM alone on STEPS opens %s (patch %d)", PAGES[wui.page].title, wui.patch);
+            wui.page = (int8_t)pg0; wui.dirty = 1; frame();
             lk_clear_pat(0);
         }
 
@@ -2468,6 +2470,83 @@ int main(int argc, char **argv)
         q[0] = 0x14; rl = wui_sysex(q, 1, o);
         CHECK(o[5] == 3, "rc25: END after a failed piece was accepted (%d)", o[5]);
         ui_p[a] = 0; wq_put(WC_PARAM, (uint8_t)a, 0); drain(); host_tabs_settle(); wui.toast_t = 0;
+
+        /* ---- rc34 (card #2184): ALGORITHM steps the current screen's pages and wraps; it no longer loads patches.
+         * DELAY, the FX ON/OFF pills, SEL+ALG on the envelopes and on the sequencer, and PRESETS stay as they were. ---- */
+        {   int p0, i, ok;
+            static const char *const EDIT[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2"};
+            static const char *const SEQP[] = {"STEPS", "PATTERN", "GENERATE", "PATTERN LENGTH", "REMOVE BARS", "PATTERN 2", "PLAY SETUP", "METRONOME"};
+            p0 = wui.patch;
+            wui.page = (int8_t)page_named("OSC A"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && wui.patch == p0, "rc34: ALGORITHM from OSC A opens %s (patch %d)", PAGES[wui.page].title, wui.patch);
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC A") && wui.patch == p0, "rc34: ALGORITHM back to OSC A");
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "NOISE 2") && wui.patch == p0, "rc34: ALGORITHM wraps EDIT to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "rc34: ALGORITHM wraps EDIT forward to OSC A");
+            for (i = 0, ok = 1; i < 12; i++) {
+                turn(EN_ALGO, 1);
+                ok &= !strcmp(PAGES[wui.page].title, EDIT[(i + 1) % 12]) && wui.patch == p0;
+            }
+            CHECK(ok && !strcmp(PAGES[wui.page].title, "OSC A"), "rc34: ALGORITHM walks the 12 EDIT pages (%s)", PAGES[wui.page].title);
+
+            wui.page = (int8_t)page_named("FILTER"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "F1 SETUP") && wui.patch == p0, "rc34: ALGORITHM from FILTER opens %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("FLT ROUTE"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && wui.patch == p0, "rc34: ALGORITHM wraps the filter pages to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "FLT ROUTE"), "rc34: ALGORITHM wraps the filter pages back to %s", PAGES[wui.page].title);
+
+            wui.page = (int8_t)page_named("STEPS"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "PATTERN") && wui.patch == p0, "rc34: ALGORITHM from STEPS opens %s", PAGES[wui.page].title);
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "rc34: ALGORITHM back to STEPS");
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "METRONOME") && wui.patch == p0, "rc34: ALGORITHM wraps SEQ to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "rc34: ALGORITHM wraps SEQ forward to STEPS");
+            for (i = 0, ok = 1; i < 8; i++) {
+                turn(EN_ALGO, 1);
+                ok &= !strcmp(PAGES[wui.page].title, SEQP[(i + 1) % 8]) && wui.patch == p0;
+            }
+            CHECK(ok, "rc34: ALGORITHM walks the 8 SEQ pages (%s)", PAGES[wui.page].title);
+
+            wui.page = (int8_t)page_named("SAVE"); frame();
+            turn(EN_ALGO, 1); turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "SAVE") && wui.patch == p0, "rc34: ALGORITHM on SAVE stayed and left the patch");
+
+            wui.page = (int8_t)page_named("LFO 1"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "LFO 1 GOES TO") && wui.patch == p0, "rc34: ALGORITHM from LFO 1 opens %s", PAGES[wui.page].title);
+
+            {   int p1;
+                wui.page = (int8_t)page_named("OSC A"); frame();
+                p1 = wui.patch;
+                turn(EN_PRESET, 1);
+                CHECK(wui.patch != p1 && !strcmp(PAGES[wui.page].title, "OSC A"), "rc34: PRESETS still loads a patch");
+                turn(EN_PRESET, -1);
+                CHECK(wui.patch == p1, "rc34: PRESETS back");
+            }
+            {   int pg = page_named("AMP ENV"), dl = P_ENV(0, E_DLY);
+                wui.page = (int8_t)pg; ui_p[dl] = 0; frame();
+                turn(EN_ALGO, 1);
+                CHECK(ui_p[dl] == 10 && !strcmp(PAGES[wui.page].title, "AMP ENV") && wui.patch == p0, "rc34: ALGORITHM on AMP ENV is still DELAY");
+                turn(EN_ALGO, -1);
+                ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+            }
+            {   int id = P_CH_MIX;
+                wui.page = (int8_t)page_named("CHORUS"); ui_p[id] = 70; frame();
+                turn(EN_ALGO, -1);
+                CHECK(!fx_flag_on(id) && !strcmp(PAGES[wui.page].title, "CHORUS") && wui.patch == p0, "rc34: ALGORITHM on CHORUS is still the ON/OFF pill");
+                turn(EN_ALGO, 1);
+                CHECK(fx_flag_on(id) && ui_p[id] == 70, "rc34: CHORUS ON again keeps the amount");
+            }
+        }
         wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);

@@ -228,10 +228,10 @@ int main(int argc, char **argv)
     ui_p[P_CPUMODE] = 2; wq_put(WC_PARAM, P_CPUMODE, 2); drain();
     shot("States", "header_cpu_save", "GLO > LEVELS: CPU MODE = SAVE", "Header shows SAVE next to CPU % when CPU MODE is SAVE (LIMIT shows when voices are being shed).");
     ui_p[P_CPUMODE] = 0; wq_put(WC_PARAM, P_CPUMODE, 0); drain();
-    /* patch change */
+    /* patch change: PRESETS (rc34, card #2184: ALGORITHM no longer loads patches; it steps the screen's pages) */
     wui.page = (int8_t)page_named("OSC A");
-    turn(EN_ALGO, 1); for (k = 0; k < 4; k++) frame();
-    shot("States", "patch_changed", "Turn ALGORITHM", "ALGORITHM steps through the factory patches then the saved user slots; the name top-right changes.");
+    turn(EN_PRESET, 1); wui.toast_t = 0; for (k = 0; k < 4; k++) frame();
+    shot("States", "patch_changed", "Turn PRESETS", "PRESETS steps through the factory patches then the saved user slots; the name top-right changes. (The PRESET toast has faded; ALGORITHM no longer loads patches, card #2184.)");
     /* bypassed values */
     wui.page = (int8_t)page_named("CHORUS");
     { int id = P_CH_MIX; int v = ui_p[id] ? ui_p[id] : 300; ui_p[id] = (int16_t)-v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)-v); drain(); }
@@ -764,6 +764,23 @@ int main(int argc, char **argv)
             shot("rc24c", nm, "Power on: the landing screen, animating in", "A green interference field swells and drains away while WT-2 and the four lines come up one after another; ends on the landing screen above.");
         }
         wui.splash = 0;
+    }
+#endif
+
+#if WT_W2
+    {   /* rc34 (card #2184): ALGORITHM steps the current screen's pages and wraps; PRESETS loads patches */
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("OSC A"); frame();
+        turn(EN_ALGO, 1);
+        shot("rc34", "rc34_alg_osc_a_next", "OSC A: turn ALGORITHM clockwise", "The next page of EDIT's ring (A WARP). The patch is unchanged; PRESETS is the one that loads presets.");
+        turn(EN_ALGO, -2);
+        shot("rc34", "rc34_alg_edit_wrap", "From OSC A, turn ALGORITHM counter-clockwise", "The ring wraps to NOISE 2, the last EDIT page.");
+        wui.page = (int8_t)page_named("STEPS"); frame();
+        turn(EN_ALGO, 1);
+        shot("rc34", "rc34_alg_steps_next", "STEPS: turn ALGORITHM clockwise", "The next sequencer page (PATTERN). ALGORITHM no longer loads a patch here.");
+        turn(EN_ALGO, -2);
+        shot("rc34", "rc34_alg_seq_wrap", "From STEPS, turn ALGORITHM counter-clockwise", "The sequencer pages wrap to METRONOME, SEQ's last page.");
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
     }
 #endif
 

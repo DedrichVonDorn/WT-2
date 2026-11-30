@@ -6,7 +6,8 @@
  * Pages: a button opens its first page and flips to the next one when pressed again; SELECT steps through all of them.
  * On WT-2, an oscillator page's SELECT instead steps OSC A, OSC B, then the other oscillator pages, and the header
  * shows that position (OSC B is 2/8). EDIT opens oscillator A; SEL held with EDIT opens oscillator B. A tap of SEL
- * still opens oscillator A. ALGORITHM still loads patches.
+ * still opens oscillator A. ALGORITHM steps the current screen's pages and wraps, as the page buttons do;
+ * PRESETS loads patches.
  * Each page shows up to four dials (K1..K4), big and readable. A dial's amber arc is the value; a blue ring outside it
  * shows how far modulation can move it, and a bright blue marker follows the modulated value live (as in Serum).
  *
@@ -23,7 +24,7 @@
  * (the macros and what they move); SAVE can store one pattern into a named pattern slot; METRONOME is SEQ's last page.
  *
  * SAVE: the SAVE button opens the SAVE page: K1 picks a user slot (U1..U18: NUSER, as many as the two patch objects hold), K2 what to store (the patch, the 16 patterns, both, or erase the slot);
- * press SAVE again to do it. ALGORITHM steps through the factory patches and the saved ones. Stored in the flash store (plat_store_*).
+ * press SAVE again to do it. PRESETS steps through the factory patches and the saved ones. Stored in the flash store (plat_store_*).
  * The armed confirm, and the list that appears while a page button is held, are green-on-black pop-ups (pop_panel): the page behind them is dimmed,
  * and the keys that already did the job still do it.
  *
@@ -2210,6 +2211,63 @@ static void edit_step(void)
         if (pg >= 0) { wui.page = (int8_t)pg; wui.held = -1; wui.dheld = -1; wui.dirty = 1; return; }
     }
 }
+static int is_mod_page(int pg);
+#define EDIT_RING_N ((int)(sizeof EDIT_RING / sizeof EDIT_RING[0]))
+/* rc34 (card #2184): ALGORITHM steps the current screen's page set and wraps, the same way the page
+ * buttons do (EDIT's ring, or the other pages that share that button, in PAGES order; LFO and its
+ * MOD pages stay two rings). It no longer loads patches. */
+static int title_in_ring(const char *const *ring, int n, int pg)
+{
+    int i;
+    for (i = 0; i < n; i++) if (title_page(ring[i]) == pg) return i;
+    return -1;
+}
+static void wui_goto_page(int pg)
+{
+    if (pg < 0 || pg == wui.page) return;
+    wui.page = (int8_t)pg;
+    wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+}
+static int wui_step_ring(const char *const *ring, int n, int dir)
+{
+    int at = title_in_ring(ring, n, wui.page), i, k, pg, start = wui.page;
+    if (n <= 0) return 0;
+    if (at < 0) at = dir > 0 ? -1 : 0;
+    for (k = 1; k <= n; k++) {
+        i = dir > 0 ? ((at + k) % n + n) % n : ((at - k) % n + n) % n;
+        pg = title_page(ring[i]);
+        if (pg >= 0 && pg != start) { wui_goto_page(pg); return 1; }
+    }
+    return 0;
+}
+static void wui_step_screen_page1(int dir)
+{
+    int btn = PAGES[wui.page].btn, i, first = -1, last = -1, prev = -1, next = -1, in_mod;
+    if (title_in_ring(EDIT_RING, EDIT_RING_N, wui.page) >= 0) {      /* what the EDIT button steps, including OSC A */
+        wui_step_ring(EDIT_RING, EDIT_RING_N, dir);
+        return;
+    }
+    in_mod = (btn == B_LFO && is_mod_page(wui.page));
+    for (i = 0; i < NPAGE; i++) {
+        if (PAGES[i].btn != btn) continue;
+        if (btn == B_LFO && is_mod_page(i) != in_mod) continue;
+        if (first < 0) first = i;
+        last = i;
+        if (i < wui.page) prev = i;
+        if (next < 0 && i > wui.page) next = i;
+    }
+    if (first < 0) return;
+    if (dir > 0) wui_goto_page(next >= 0 ? next : first);
+    else wui_goto_page(prev >= 0 ? prev : last);
+}
+static void wui_step_screen_page(int dir)
+{
+    int n = dir > 0 ? dir : -dir;
+    if (!dir) return;
+    if (n > 16) n = 16;
+    dir = dir > 0 ? 1 : -1;
+    while (n-- > 0) wui_step_screen_page1(dir);
+}
 static void cycle_kind(int kind)               /* this kind's pages, in page order: the first one if we are not already on it */
 {
     int i, first = -1, next = -1;
@@ -3438,8 +3496,10 @@ static void wui_input(void)
         } else if (fx_flag_id(wui.page) >= 0)                              /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker) */
             fx_flag_set(fx_flag_id(wui.page), d > 0);
         else
-#endif
+            wui_step_screen_page((int)d);                                 /* rc34 (card #2184): the current screen's pages, not patches */
+#else
         wui_step_patch(d > 0 ? 1 : -1);
+#endif
     }
     d = plat_enc(EN_PRESET);
 #if WT_W2
@@ -4663,7 +4723,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc33b"
+#define WT2_VERSION "rc34"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

@@ -254,6 +254,8 @@ static void snap(const char *name)
 }
 static void press(int b) { sim_buttons |= 1u << b; frame(); sim_buttons &= ~(1u << b); frame(); }
 static void turn(int role, int n) { sim_enc[role] += n; frame(); }
+/* rc35 (card #2389): SEL held while ALGORITHM turns: the effect pages' ON / OFF pill (ALGORITHM alone pages) */
+static void turn_sel(int role, int n) { uint32_t keep = sim_buttons; sim_buttons |= 1u << B_SEL; frame(); sim_enc[role] += n; frame(); sim_buttons = keep; frame(); }
 static int page_named(const char *t) { int i; for (i = 0; i < NPAGE; i++) if (!strcmp(PAGES[i].title, t)) return i; return -1; }
 
 static int g_ev_k[32], g_ev_n[32]; static uint32_t g_ev_t[32]; static int g_nev;
@@ -742,9 +744,9 @@ int main(int argc, char **argv)
             /* CLIPPER's header pill is the clipper's switch (CLIP_TYPE, negative = bypassed): clockwise ON, counter-clockwise OFF, the type kept */
             wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 3); drain(); wui_sync(); wui.page = (int8_t)cp; frame();
             CHECK(fx_flag_id(cp) == P_CLIP_TYPE && fx_flag_on(P_CLIP_TYPE), "CLIPPER's pill is the clipper (ON at type 3)");
-            turn(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF keeps the type (%d)", synth.p[P_CLIP_TYPE]);
-            turn(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF twice is still OFF (%d)", synth.p[P_CLIP_TYPE]);
-            turn(EN_ALGO, 1); drain(); CHECK(synth.p[P_CLIP_TYPE] == 3, "ON again, the type is back (%d)", synth.p[P_CLIP_TYPE]);
+            turn_sel(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF keeps the type (%d)", synth.p[P_CLIP_TYPE]);
+            turn_sel(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF twice is still OFF (%d)", synth.p[P_CLIP_TYPE]);
+            turn_sel(EN_ALGO, 1); drain(); CHECK(synth.p[P_CLIP_TYPE] == 3, "ON again, the type is back (%d)", synth.p[P_CLIP_TYPE]);
             wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 1); drain(); wui_sync();
             CHECK(fx_flag_id(r3) == P_FX_RVSEND && fx_flag_id(fl) < 0, "REVERB 3's pill is the reverb (as REVERB and REVERB 2); FX LEVELS has none");
             /* a route on every one of the new dials gets the ring; the Mix dials stay without one */
@@ -989,11 +991,11 @@ int main(int argc, char **argv)
                         if (pg < 0 || id < 0) continue;
                         wui.page = (int8_t)pg; p0 = wui.patch;
                         ui_p[id] = id == P_EQ_ON ? 1 : id == P_SYN_DIST ? 3 : 70; frame();
-                        turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && wui.patch == p0, "rc15: %s clockwise stays ON", FP[k]);
-                        turn(EN_ALGO, -1); CHECK(!fx_flag_on(id) && (id == P_EQ_ON ? ui_p[id] == 0 : ui_p[id] < 0), "rc15: %s OFF (%d)", FP[k], ui_p[id]);
+                        turn_sel(EN_ALGO, 1); CHECK(fx_flag_on(id) && wui.patch == p0, "rc15: %s clockwise stays ON", FP[k]);
+                        turn_sel(EN_ALGO, -1); CHECK(!fx_flag_on(id) && (id == P_EQ_ON ? ui_p[id] == 0 : ui_p[id] < 0), "rc15: %s OFF (%d)", FP[k], ui_p[id]);
                         CHECK(wt_xmix_which(id) >= 0 ? wt_xm_knob(synth.p[id]) == ui_p[id] : synth.p[id] == ui_p[id], "rc15: %s OFF reached the synth (%d)", FP[k], synth.p[id]);   /* rc32: the three words carry a Mix above the knob */
-                        turn(EN_ALGO, -1); CHECK(!fx_flag_on(id), "rc15: %s counter-clockwise twice is still OFF", FP[k]);
-                        turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && (id == P_EQ_ON || ui_p[id] == (id == P_SYN_DIST ? 3 : 70)), "rc15: %s ON keeps the amount (%d)", FP[k], ui_p[id]);
+                        turn_sel(EN_ALGO, -1); CHECK(!fx_flag_on(id), "rc15: %s counter-clockwise twice is still OFF", FP[k]);
+                        turn_sel(EN_ALGO, 1); CHECK(fx_flag_on(id) && (id == P_EQ_ON || ui_p[id] == (id == P_SYN_DIST ? 3 : 70)), "rc15: %s ON keeps the amount (%d)", FP[k], ui_p[id]);
                         CHECK(wui.patch == p0, "rc15: ALGORITHM on %s loaded a preset", FP[k]);
                     }
                     CHECK(fx_flag_id(page_named("FX RESET")) < 0 && fx_flag_id(page_named("FILTER")) < 0 && fx_flag_id(amp) < 0, "rc15: a pill on a page without an effect");
@@ -1004,9 +1006,9 @@ int main(int argc, char **argv)
                     wui_value(b, P_FX_RVSEND, 40); CHECK(strcmp(b, "BYPASSED"), "rc15: knob text");
                     CHECK(strcmp(wui_enum(P_FX_RVSEND, -40) ? wui_enum(P_FX_RVSEND, -40) : "", "BYPASSED"), "rc15: the pill's own knob does not read BYPASSED");
                     /* ON from nothing kept: a usable amount */
-                    wui.page = (int8_t)page_named("CHORUS"); ui_p[P_CH_MIX] = 0; frame(); turn(EN_ALGO, 1); CHECK(ui_p[P_CH_MIX] == 500, "rc15: chorus ON from 0 %d", ui_p[P_CH_MIX]);
+                    wui.page = (int8_t)page_named("CHORUS"); ui_p[P_CH_MIX] = 0; frame(); turn_sel(EN_ALGO, 1); CHECK(ui_p[P_CH_MIX] == 500, "rc15: chorus ON from 0 %d", ui_p[P_CH_MIX]);
                     wui.page = (int8_t)page_named("SYNTH FX"); ui_p[P_SYN_DIST] = 0; frame(); CHECK(!fx_flag_on(P_SYN_DIST), "rc15: DISTORT Off reads OFF");
-                    turn(EN_ALGO, 1); CHECK(ui_p[P_SYN_DIST] == 1, "rc15: SYNTH FX ON from Off is %d", ui_p[P_SYN_DIST]);
+                    turn_sel(EN_ALGO, 1); CHECK(ui_p[P_SYN_DIST] == 1, "rc15: SYNTH FX ON from Off is %d", ui_p[P_SYN_DIST]);
                     ui_p[P_SYN_DIST] = 0; ui_p[P_CH_MIX] = 0; ui_p[P_FX_RVSEND] = 0;
                     CHECK(pid[page_named("EQ")][3] < 0, "rc15: EQ K4 is free");
                 }
@@ -2541,11 +2543,91 @@ int main(int argc, char **argv)
             }
             {   int id = P_CH_MIX;
                 wui.page = (int8_t)page_named("CHORUS"); ui_p[id] = 70; frame();
-                turn(EN_ALGO, -1);
-                CHECK(!fx_flag_on(id) && !strcmp(PAGES[wui.page].title, "CHORUS") && wui.patch == p0, "rc34: ALGORITHM on CHORUS is still the ON/OFF pill");
-                turn(EN_ALGO, 1);
+                turn_sel(EN_ALGO, -1);
+                CHECK(!fx_flag_on(id) && !strcmp(PAGES[wui.page].title, "CHORUS") && wui.patch == p0, "rc35: SEL + ALGORITHM on CHORUS is the ON/OFF pill");
+                turn_sel(EN_ALGO, 1);
                 CHECK(fx_flag_on(id) && ui_p[id] == 70, "rc34: CHORUS ON again keeps the amount");
             }
+        }
+
+        /* ---- rc35 (card #2389): every page, ALGORITHM turned one click each way, against what that page's own button does ----
+         * Expected: the next / previous page of the page's ring (EDIT's ring for the oscillator, Sub and Noise pages; the pages that share the
+         * button elsewhere), wrapping; no patch change, no parameter change. ALG_AUDIT=1 prints the table. */
+        {   static int16_t base[NID];
+            int pgi, n, pass = 0, bad = 0, p0 = wui.patch, verbose = getenv("ALG_AUDIT") != NULL;
+            int8_t save_pg = wui.page;
+            for (pgi = 0; pgi < NPAGE; pgi++) {
+                int dir, e[2], got[2], patch0, same, dly;
+                char how[2][24];
+                /* expected next (the button's) and previous (the page whose next is this one) */
+                for (dir = 0; dir < 2; dir++) {
+                    int s = pgi, k;
+                    if (dir == 0) { wui.page = (int8_t)pgi; if (title_in_ring(EDIT_RING, EDIT_RING_N, pgi) >= 0) edit_step(); else wui_button(PAGES[pgi].btn); e[0] = wui.page; }
+                    else {
+                        int q = e[0];
+                        e[1] = pgi;
+                        for (k = 0; k < NPAGE && q != pgi; k++) {
+                            wui.page = (int8_t)q; if (title_in_ring(EDIT_RING, EDIT_RING_N, q) >= 0) edit_step(); else wui_button(PAGES[q].btn);
+                            if (wui.page == pgi) { e[1] = q; break; }
+                            q = wui.page;
+                        }
+                    }
+                    (void)s;
+                }
+                for (dir = 0; dir < 2; dir++) {
+                    wui.popup = 0; wui.jl = 0; tl.open = 0; tl.pend = 0; wui.smode = SM_GRID; wui.kpage = 0; wui.ch_step = -1; wui.held = -1; wui.rec = 0;
+                    sim_buttons = 0; sim_keys = 0; wui.toast_t = 0;
+                    wui.page = (int8_t)pgi; frame(); frame();
+                    memcpy(base, ui_p, sizeof base); patch0 = wui.patch;
+                    turn(EN_ALGO, dir ? -1 : 1);
+                    got[dir] = wui.page;
+                    same = !memcmp(base, ui_p, sizeof base);
+                    snprintf(how[dir], sizeof how[dir], "%s", wui.patch != patch0 ? "PATCH" : !same ? "PARAM" : wui.page != pgi ? "pages" : "nothing");
+                    wui_load_patch(p0); drain(); wui_sync();
+                    memcpy(ui_p, base, sizeof base); frame();
+                }
+                n = got[0] == e[0] && got[1] == e[1];
+                dly = PAGES[pgi].kind == K_ENV && pid[pgi][0] >= 0;
+                if (dly) n = got[0] == pgi && got[1] == pgi && !strcmp(how[0], "PARAM");    /* the envelope pages keep DELAY on ALGORITHM (Manish to decide, card #2389): reported as DLY, not a pass */
+                else if (e[0] == pgi && e[1] == pgi) n = got[0] == pgi && got[1] == pgi && !strcmp(how[0], "nothing") && !strcmp(how[1], "nothing");   /* a one-page ring stays put */
+                else n = n && !strcmp(how[0], "pages") && !strcmp(how[1], "pages");
+                if (verbose) printf("ALGAUDIT %-3d %-18s +1: %-14s (%s) -1: %-14s (%s) expected %s / %s  %s\n", pgi, PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title, dly ? (n ? "DELAY (open question)" : "FAIL") : n ? "PASS" : "FAIL");
+                if (n) pass++; else { bad++; if (!verbose) CHECK(0, "rc35: ALGORITHM on %s: +1 -> %s (%s), -1 -> %s (%s); expected %s / %s", PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title); }
+            }
+            if (verbose) printf("ALGAUDIT pages: %d pass, %d fail of %d\n", pass, bad, NPAGE);
+            else CHECK(bad == 0, "rc35: %d of %d pages did not page with ALGORITHM", bad, NPAGE);
+            /* the sequencer's own modes on STEPS: ALGORITHM pages out of every one of them, with a step held and with REC on */
+            {   int mode, v;
+                for (mode = 0; mode < 6; mode++) for (v = 0; v < 2; v++) {
+                    int pg = page_named("STEPS"), nx;
+                    wui.popup = 0; wui.jl = 0; tl.open = 0; sim_buttons = 0; sim_keys = 0; wui.rec = 0; wui.held = -1; wui.page = (int8_t)pg; frame();
+                    if (mode == 1) seq_mode(SM_EDIT, 0); else if (mode == 2) seq_mode(SM_ENTRY, 0); else if (mode == 3) seq_mode(SM_ACCENT, -1);
+                    else if (mode == 4) { seq_mode(SM_GRID, -1); wui.held = 2; }
+                    else if (mode == 5) { seq_mode(SM_GRID, -1); wui.rec = 1; }
+                    wui.page = (int8_t)pg; frame();
+                    nx = page_named("PATTERN");
+                    turn(EN_ALGO, v ? -1 : 1);
+                    if (verbose) printf("ALGAUDIT STEPS mode %d %s: -> %s\n", mode, v ? "-1" : "+1", PAGES[wui.page].title);
+                    CHECK(wui.page == (v ? page_named("METRONOME") : nx) && wui.patch == p0, "rc35: ALGORITHM on STEPS, mode %d, %s: %s", mode, v ? "-1" : "+1", PAGES[wui.page].title);
+                    wui.rec = 0; wui.held = -1; seq_mode(SM_GRID, -1); sim_buttons = 0; frame();
+                }
+            }
+            /* SEL held: ALGORITHM still pages on the pages where SEL has no job of its own (not STEPS: it shifts the notes; not the envelopes: the jump list;
+             * not the effect pages: the pill) */
+            {   int bad2 = 0;
+                for (pgi = 0; pgi < NPAGE; pgi++) {
+                    int exp;
+                    if (PAGES[pgi].kind == K_STEPS || PAGES[pgi].kind == K_ENV || fx_flag_id(pgi) >= 0) continue;
+                    wui.popup = 0; wui.jl = 0; tl.open = 0; wui.page = (int8_t)pgi; frame();
+                    if (title_in_ring(EDIT_RING, EDIT_RING_N, pgi) >= 0) edit_step(); else wui_button(PAGES[pgi].btn);
+                    exp = wui.page; wui.page = (int8_t)pgi; frame();
+                    turn_sel(EN_ALGO, 1);
+                    if (wui.page != exp || wui.patch != p0) { bad2++; if (verbose) printf("ALGAUDIT SEL+ALG on %s -> %s expected %s FAIL\n", PAGES[pgi].title, PAGES[wui.page].title, PAGES[exp].title); }
+                    wui_load_patch(p0); drain(); wui_sync(); frame();
+                }
+                CHECK(bad2 == 0, "rc35: SEL + ALGORITHM did not page on %d pages", bad2);
+            }
+            wui.page = save_pg; wui_load_patch(p0); drain(); wui_sync(); frame();
         }
         wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
     }

@@ -483,8 +483,8 @@ static const char *const E_RATE[4] = {"1/16", "1/16T", "1/32", "1/8T"};
 static const char *const E_DIR[4] = {"FORWARD", "REVERSE", "PING-PONG", "RANDOM"};
 
 #if WT_W2
-/* rc15 (card #1052, UI Designer's spec): every effect page has an ON / OFF pill in its header, worked by ALGORITHM (clockwise ON,
- * counter-clockwise OFF). It is the effect's existing bypass (a negative amount keeps the amount; the engine fades over 10 ms), so
+/* rc15 (card #1052, UI Designer's spec): every effect page has an ON / OFF pill in its header, worked by SEL + ALGORITHM since rc35 (card #2389;
+ * ALGORITHM alone steps the pages): clockwise ON, counter-clockwise OFF. It is the effect's existing bypass (a negative amount keeps the amount; the engine fades over 10 ms), so
  * the web editor's switches and the pill are one flag. Pages of one effect share it. -1: the page has no pill. */
 static int teq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return !*a && !*b; }
 static int fx_flag_id(int pg)
@@ -3493,7 +3493,8 @@ static void wui_input(void)
             v = v < 0 ? 0 : v > 1000 ? 1000 : v;
             if (v != ui_p[id]) { ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); }
             wui.eseg = 1; wui.eseg_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
-        } else if (fx_flag_id(wui.page) >= 0)                              /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker) */
+        } else if (fx_flag_id(wui.page) >= 0 && (b & (1u << B_SEL)))     /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker);
+                                                                           * rc35 (card #2389): with SEL held, so that ALGORITHM alone can page the effect screens like every other screen */
             fx_flag_set(fx_flag_id(wui.page), d > 0);
         else
             wui_step_screen_page((int)d);                                 /* rc34 (card #2184): the current screen's pages, not patches */
@@ -4723,7 +4724,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc34"
+#define WT2_VERSION "rc35"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

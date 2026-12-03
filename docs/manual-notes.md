@@ -4,6 +4,12 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### ALGORITHM steps pages on every screen (rc35, WT-2 only, card #2389, Manish 2026-12-03)
+- **Manish's word:** "The algorithm knob doesn't work on all of the various screens, it should. Check, verify, fix."
+- **What was wrong (rc34):** ALGORITHM did not step pages on 16 of the 74 pages: AMP ENV, ENV 2 and ENV 3 (ALGORITHM is the envelope DELAY), and the 13 effect pages with an ON / OFF pill in the header (SYNTH FX, SYNTH FX 2, CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2, CLIPPER, REVERB 3), where it switched the effect.
+- **Now:** on the 13 effect pages ALGORITHM pages like everywhere else, and **SEL + ALGORITHM is the ON / OFF pill** (clockwise ON, counter-clockwise OFF, as before). Nothing on screen changes. On the three envelope pages ALGORITHM is still DELAY (SEL + ALGORITHM is the jump list); that is an open question for Manish, card #2389.
+- **Tests:** a per-page audit in `ui_host` (every page, ALGORITHM one click each way, against what the page's own button does; STEPS in all six modes; SEL + ALGORITHM on every other page). `ALG_AUDIT=1` prints the table.
+
 ### ALGORITHM steps the current screen's pages (rc34, WT-2 only, card #2184, Manish 2026-11-29)
 - **Branch** `cursor/wt2-alg-knob-pages` (2026-11-29 CT), on top of rc33b `a206bbc`. Built as `out/wt2j-rc34.fwsc` (609680 bytes, identity FM-1_922), SHA-256 `fd1a2be524668920f45d0498d6cae8ff6fe8075b3b5297dcfece78d32c923328`, from commit `62b36e7`. Image 531664 B (rc33 was 531040), RAM .data+.bss 92616 of 98304 (unchanged), pool 335576 of 344064. Nothing has been flashed. 206 parameters, the patch format, SysEx and wasm are unchanged. All of the code is inside `#if WT_W2`; WT-1 and SMK-37 were not rebuilt. The web editor has no Algorithm knob and was not changed.
 - **What it does.** ALGORITHM no longer loads patches (that was the same job as PRESETS). Clockwise goes to the next page of the current screen, counter-clockwise to the previous, and it wraps, the same way the page buttons do. On the oscillator, Sub and Noise pages that is EDIT's ring of 12 (OSC A … NOISE 2). In sequencer mode it steps the sequencer pages: STEPS, PATTERN, GENERATE, PATTERN LENGTH, REMOVE BARS, PATTERN 2, PLAY SETUP, METRONOME (PAGES order, which is also what the SEQ button walks). Other screens use the pages that share that button, in PAGES order (the LFO pages and the MOD pages stay two rings). A screen with only one page (SAVE) stays put.

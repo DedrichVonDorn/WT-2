@@ -531,10 +531,10 @@ int main(int argc, char **argv)
                 static const char *const CASE[4] = {"zero", "max", "delay_hold", "lit"};
                 for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(e, f)] = (int16_t)(j == 0 ? 0 : j == 1 ? 1000 : f == E_DLY ? 200 : f == E_ATK ? 400 : f == E_HLD ? 250 : f == E_DEC ? 500 : f == E_SUS ? 600 : 500);
                 wui.page = (int8_t)pg; wui.eseg = 0; wui.eseg_t = 0;
-                if (j == 3) turn(EN_ALGO, 1);          /* rc17: ALGORITHM (DELAY) lights its segment; SEL + ALGORITHM is the jump list now */
+                if (j == 3) { wui.eseg = 1; wui.eseg_t = fm1_ms ? fm1_ms : 1; }          /* the DELAY segment lit white, as a knob turn lights it (rc36: ALGORITHM pages now; DELAY is the ENV DELAY page) */
                 snprintf(nm2, sizeof nm2, "rc15_%s_%s", e == 0 ? "amp_env" : e == 1 ? "env_2" : "env_3", CASE[j]);
-                snprintf(hw, sizeof hw, "%s: %s", EN[e], j == 0 ? "every knob at 0" : j == 1 ? "every knob at 100 %" : j == 2 ? "DELAY 20 %, HOLD 25 % (ALGORITHM, ENV HOLD page)" : "ALGORITHM just turned: DELAY lit white");
-                shot("rc15", nm2, hw, "One page per envelope: the shape (DLY A HLD D SUS R) over x 8..231, A D S R on r18 knobs; hints ALG DELAY n% and [SEL]+ALG JUMP LIST (rc17).");
+                snprintf(hw, sizeof hw, "%s: %s", EN[e], j == 0 ? "every knob at 0" : j == 1 ? "every knob at 100 %" : j == 2 ? "DELAY 20 %, HOLD 25 % (ENV DELAY and ENV HOLD pages)" : "DELAY segment lit white");
+                shot("rc15", nm2, hw, "One page per envelope: the shape (DLY A HLD D SUS R) over x 8..231, A D S R on r18 knobs; hint [SEL]+ALG JUMP LIST only (rc36: the ALG DELAY n% line is gone).");
             }
             for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(e, f)] = keep[P_ENV(e, f)];
         }
@@ -583,7 +583,7 @@ int main(int argc, char **argv)
         clear_ui_state(); wui.jl = 0;
         for (f = 0; f < E_SIZE; f++) ui_p[P_ENV(0, f)] = (int16_t)(f == E_DLY ? 200 : f == E_ATK ? 400 : f == E_HLD ? 250 : f == E_DEC ? 500 : f == E_SUS ? 600 : 500);
         wui.page = (int8_t)page_named("AMP ENV");
-        shot("rc17", "rc17_amp_env_hints", "EDIT .. ENV: AMP ENV (DELAY 20 %, HOLD 25 % set on ENV HOLD)", "Hint rows: ALG DELAY 20% (y 204) and [SEL] + ALG JUMP LIST (y 222); the HLD segment still drawn.");
+        shot("rc17", "rc17_amp_env_hints", "EDIT .. ENV: AMP ENV (DELAY 20 %, HOLD 25 % set on ENV DELAY / ENV HOLD)", "Hint row [SEL] + ALG JUMP LIST (y 222) only, no ALG DELAY line (rc36); the DLY and HLD segments still drawn.");
         for (j = 0; j < 7; j++) {
             char hw[96];
             clear_ui_state(); wui.jl = 0; wui.page = (int8_t)page_named("AMP ENV");
@@ -780,6 +780,25 @@ int main(int argc, char **argv)
         shot("rc34", "rc34_alg_steps_next", "STEPS: turn ALGORITHM clockwise", "The next sequencer page (PATTERN). ALGORITHM no longer loads a patch here.");
         turn(EN_ALGO, -2);
         shot("rc34", "rc34_alg_seq_wrap", "From STEPS, turn ALGORITHM counter-clockwise", "The sequencer pages wrap to METRONOME, SEQ's last page.");
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+    }
+    {   /* rc36 (card #2389, UI Designer): DELAY has its own page after ENV HOLD; ALGORITHM pages the ENV ring; the ALG DELAY hint is gone */
+        int j;
+        static const int16_t DV[3] = {200, 350, 0};
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+        for (j = 0; j < 3; j++) { ui_p[P_ENV(j, E_DLY)] = DV[j]; wq_put(WC_PARAM, (uint8_t)P_ENV(j, E_DLY), DV[j]); }
+        ui_p[P_ENV(0, E_HLD)] = 250; wq_put(WC_PARAM, (uint8_t)P_ENV(0, E_HLD), 250);
+        drain(); wui.page = (int8_t)page_named("ENV DELAY");
+        shot("rc36", "rc36_env_delay", "ENV, fifth press: ENV DELAY", "K1 AMP DELAY 20 %, K2 ENV 2 DELAY 35 %, K3 ENV 3 DELAY 0, K4 empty, no hint rows; a copy of ENV HOLD.");
+        wui.page = (int8_t)page_named("AMP ENV");
+        shot("rc36", "rc36_amp_env_no_alg_hint", "AMP ENV (DELAY 20 %, HOLD 25 %)", "The graph still draws DLY and HLD; the only hint row is [SEL] + ALG JUMP LIST (y 222); the ALG DELAY line is gone and nothing replaces it.");
+        turn(EN_ALGO, 1);
+        shot("rc36", "rc36_alg_amp_env_next", "AMP ENV: turn ALGORITHM clockwise", "ENV 2, the next page of the ENV ring; DELAY unchanged.");
+        wui.page = (int8_t)page_named("ENV 3 GOES TO"); frame();
+        turn(EN_ALGO, 1);
+        shot("rc36", "rc36_alg_env_wrap", "ENV 3 GOES TO: turn ALGORITHM clockwise", "The ENV ring wraps to AMP ENV.");
+        for (j = 0; j < 3; j++) { ui_p[P_ENV(j, E_DLY)] = 0; wq_put(WC_PARAM, (uint8_t)P_ENV(j, E_DLY), 0); }
+        wq_put(WC_PARAM, (uint8_t)P_ENV(0, E_HLD), 0);
         clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
     }
 #endif

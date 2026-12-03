@@ -109,6 +109,7 @@ if [ -f build/gen/felucca_font.h ]; then
   # rc9: exact screen hashes; native PPM only (no 4x renders/contact sheet/editor build).
   SCREEN_DIR=${WT_TEST_TMPDIR:-build/screen_goldens}
   mkdir -p "$SCREEN_DIR/raw"
+  rm -f "$SCREEN_DIR"/raw/*.ppm            # (a renumbered or removed screen must not leave an old file to be compared)
   cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -Ifirmware/src -Ifirmware/src/app -Ibuild/gen \
      -o "$SCREEN_DIR/screens_host" tools/screens/screens_host.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c core/wt_utab.c -lm
   "$SCREEN_DIR/screens_host" "$SCREEN_DIR"

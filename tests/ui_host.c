@@ -723,7 +723,7 @@ int main(int argc, char **argv)
             CHECK(!strcmp(PAGES[cp].l[0], "DRIVE") && !strcmp(PAGES[cp].l[1], "THRESHOLD") && !strcmp(PAGES[cp].l[2], "MIX") && !strcmp(PAGES[cp].l[3], "OUTPUT") && !strcmp(PAGES[fl].l[0], "SYNTH LEVEL") && !strcmp(PAGES[fl].l[1], "FX OUTPUT") && !strcmp(PAGES[r3].l[0], "RETURN LO CUT"), "the dial labels");
             n = nav_count(ni);
             CHECK(n == 10 && !strcmp(NAV[ni].t[6], "FX RESET") && !strcmp(NAV[ni].t[7], "CLIPPER") && !strcmp(NAV[ni].t[8], "FX LEVELS") && !strcmp(NAV[ni].t[9], "REVERB 3"), "the FX jump list keeps its rows and ends with the three new pages (%d rows)", n);
-            CHECK(ab == 70 && NPAGE == 74, "no existing page moved: ABOUT is still page 71 (index %d), the total is 74 (%d)", ab, NPAGE);
+            CHECK(ab == 71 && NPAGE == 75, "ABOUT is page 72 (index %d; rc36: ENV DELAY is before it), the total is 75 (%d)", ab, NPAGE);
             /* each dial: one detent up, one down; the value and its text */
             {   static const struct { int pg, k, id; int from; int step; const char *t0, *t1; } D[] = {
                     {0, 0, P_CLIP_DRIVE, 40 + 12, 1, "+6.0 DB", "+6.5 DB"}, {0, 1, P_CLIP_THR, 127 - 12, 1, "-6.0 DB", "-5.5 DB"}, {0, 2, P_CLIP_MIX, 155 + 50, 1, "50%", "51%"},
@@ -848,7 +848,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 74, "page count %d", NPAGE);   /* rc33: CLIPPER, FX LEVELS, REVERB 3 */   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone; rc17: ENV HOLD; rc18: MOD MATRIX, METRONOME */
+            CHECK(NPAGE == 75, "page count %d", NPAGE);   /* rc36: ENV DELAY; rc33: CLIPPER, FX LEVELS, REVERB 3 */   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone; rc17: ENV HOLD; rc18: MOD MATRIX, METRONOME */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -953,9 +953,9 @@ int main(int argc, char **argv)
                     pg = page_named(EN[e]);
                     CHECK(pg >= 0 && PAGES[pg].kind == K_ENV && pid[pg][0] == P_ENV(e, E_ATK) && pid[pg][3] == P_ENV(e, E_REL), "rc15: %s is an envelope page", EN[e]);
                     wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0; p0 = wui.patch; frame();
-                    turn(EN_ALGO, 1); CHECK(ui_p[dl] == 10 && wui.patch == p0 && wui.eseg == 1, "rc15: %s ALGORITHM delay %d (patch %d)", EN[e], ui_p[dl], wui.patch);
-                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s ALGORITHM back %d", EN[e], ui_p[dl]);
-                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s delay below 0 (%d)", EN[e], ui_p[dl]);
+                    /* rc36 (card #2389): ALGORITHM alone steps the ENV ring (DELAY is the ENV DELAY page now) and leaves DELAY and the patch alone */
+                    turn(EN_ALGO, 1); CHECK(ui_p[dl] == 0 && wui.patch == p0 && wui.page == pg + 1, "rc36: %s ALGORITHM pages to %s (delay %d, patch %d)", EN[e], PAGES[wui.page].title, ui_p[dl], wui.patch);
+                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0 && wui.page == pg, "rc36: %s ALGORITHM back %d (%s)", EN[e], ui_p[dl], PAGES[wui.page].title);
                     sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1);
                     CHECK(ui_p[hl] == 0 && ui_p[dl] == 0 && wui.jl == JL_ENV && wui.jl_r == 1 && wui.page == pg, "rc17: %s SEL + ALGORITHM: hold %d delay %d list %d row %d", EN[e], ui_p[hl], ui_p[dl], wui.jl, wui.jl_r);
                     sim_buttons = 0; frame();
@@ -1799,9 +1799,9 @@ int main(int argc, char **argv)
             CHECK(!strcmp(PAGES[wui.page].title, "SUB 2") && !wui.jl, "rc17: %s SUB screen white 2 opened %s", EN[e], PAGES[wui.page].title);
             sim_buttons = 0; frame();
             CHECK(!strcmp(PAGES[wui.page].title, "SUB 2"), "rc17: letting SEL go after a key moved to %s", PAGES[wui.page].title);
-            /* ALGORITHM alone is still DELAY */
+            /* rc36: ALGORITHM alone steps the ENV ring, DELAY and HOLD untouched */
             wui.page = (int8_t)pg; ui_p[dl] = 0; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1);
-            CHECK(ui_p[dl] == 20 && ui_p[hl] == 0 && !wui.jl, "rc17: %s ALGORITHM alone: delay %d hold %d", EN[e], ui_p[dl], ui_p[hl]);
+            CHECK(ui_p[dl] == 0 && ui_p[hl] == 0 && !wui.jl && wui.page == (e == 0 ? pg + 2 : e == 1 ? page_named("ENV HOLD") + 0 : page_named("ENV DELAY")), "rc36: %s ALGORITHM alone twice: page %s, delay %d hold %d", EN[e], PAGES[wui.page].title, ui_p[dl], ui_p[hl]);
             ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
         }
         /* SEL + ALGORITHM off the envelope pages: no list; it steps the screen's pages, not the patch (card #2184) */
@@ -1818,12 +1818,12 @@ int main(int argc, char **argv)
         CHECK(pg >= 0 && pg == page_named("ENV 3") + 1 && PAGES[pg].kind == K_DIALS && PAGES[pg].btn == B_ENV, "rc17: ENV HOLD page");
         CHECK(pg >= 0 && pid[pg][0] == P_ENV(0, E_HLD) && pid[pg][1] == P_ENV(1, E_HLD) && pid[pg][2] == P_ENV(2, E_HLD) && pid[pg][3] < 0, "rc17: ENV HOLD knobs");
         CHECK(pg >= 0 && !strcmp(PAGES[pg].l[0], "AMP HOLD") && !strcmp(PAGES[pg].l[1], "ENV 2 HOLD") && !strcmp(PAGES[pg].l[2], "ENV 3 HOLD") && !PAGES[pg].l[3], "rc17: ENV HOLD labels");
-        CHECK(NPAGE == 74 && P_COUNT == 206, "rc18: %d pages (rc33: +3), %d parameters", NPAGE, P_COUNT);
-        {   static const char *const RG[6] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV 2 GOES TO", "ENV 3 GOES TO"};
+        CHECK(NPAGE == 75 && P_COUNT == 206, "rc18: %d pages (rc33: +3, rc36: ENV DELAY), %d parameters", NPAGE, P_COUNT);
+        {   static const char *const RG[7] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV DELAY", "ENV 2 GOES TO", "ENV 3 GOES TO"};
             wui.page = (int8_t)page_named("SAVE");
-            for (r = 0, ok = 1; r < 6; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }
+            for (r = 0, ok = 1; r < 7; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }
             CHECK(ok, "rc17: ENV ring (stopped at %s)", PAGES[wui.page].title);
-            CHECK(!strcmp(NAV[nav_index(B_ENV)].t[3], "ENV HOLD") && !strcmp(NAV[nav_index(B_ENV)].t[4], "ENV 2 GOES TO") && nav_count(nav_index(B_ENV)) == 5, "rc17: ENV list");
+            CHECK(!strcmp(NAV[nav_index(B_ENV)].t[3], "ENV HOLD") && !strcmp(NAV[nav_index(B_ENV)].t[4], "ENV DELAY") && !strcmp(NAV[nav_index(B_ENV)].t[5], "ENV 2 GOES TO") && nav_count(nav_index(B_ENV)) == 6, "rc36: ENV list (6 rows: ENV DELAY is key 5, ENV 2 GOES TO key 6)");
         }
         for (e = 0; e < 3; e++) {
             int hl = P_ENV(e, E_HLD);
@@ -1834,6 +1834,40 @@ int main(int argc, char **argv)
             ui_p[hl] = 0; wq_put(WC_PARAM, (uint8_t)hl, 0); frame();
         }
         { int16_t v4 = ui_p[P_MASTER]; wui.page = (int8_t)pg; turn(EN_K4, 3); CHECK(ui_p[P_MASTER] == v4 && wui.page == pg, "rc17: ENV HOLD K4 did something"); }
+        /* rc36 (card #2389, UI Designer): ENV DELAY, a copy of ENV HOLD: right after it, K1..K3 the three DELAYs, K4 empty, the graph still draws the delay */
+        {   int dp = page_named("ENV DELAY"), hp = page_named("ENV HOLD"), dd;
+            CHECK(dp >= 0 && dp == hp + 1 && dp + 1 == page_named("ENV 2 GOES TO") && PAGES[dp].kind == K_DIALS && PAGES[dp].btn == B_ENV, "rc36: ENV DELAY page, right after ENV HOLD");
+            CHECK(dp >= 0 && pid[dp][0] == P_ENV(0, E_DLY) && pid[dp][1] == P_ENV(1, E_DLY) && pid[dp][2] == P_ENV(2, E_DLY) && pid[dp][3] < 0, "rc36: ENV DELAY knobs");
+            CHECK(dp >= 0 && !strcmp(PAGES[dp].l[0], "AMP DELAY") && !strcmp(PAGES[dp].l[1], "ENV 2 DELAY") && !strcmp(PAGES[dp].l[2], "ENV 3 DELAY") && !PAGES[dp].l[3], "rc36: ENV DELAY labels");
+            CHECK(PAGES[dp].kind == PAGES[hp].kind && pid[dp][3] == pid[hp][3] && !PAGES[dp].l[3] == !PAGES[hp].l[3], "rc36: ENV DELAY has the shape of ENV HOLD");
+            for (e = 0; e < 3; e++) {
+                int dl = P_ENV(e, E_DLY);
+                wui.page = (int8_t)dp; ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+                for (k = 0; k < 5; k++) turn(EN_K1 + e, 1);
+                CHECK(ui_p[dl] == 50 && synth.p[dl] == 50, "rc36: ENV DELAY K%d: delay %d (synth %d)", e + 1, ui_p[dl], synth.p[dl]);
+                { int32_t xs[7], ys[7]; env_shape(e, xs, ys); CHECK(xs[1] - xs[0] == 3, "rc36: the DLY segment of envelope %d is %d px", e + 1, xs[1] - xs[0]); }
+                ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+            }
+            { int16_t v4 = ui_p[P_MASTER]; wui.page = (int8_t)dp; turn(EN_K4, 3); CHECK(ui_p[P_MASTER] == v4 && wui.page == dp, "rc36: ENV DELAY K4 did something"); }
+            /* ALGORITHM on ENV HOLD and ENV DELAY steps the ring; the ring is AMP ENV .. ENV 3 GOES TO, 7 pages, and wraps both ways */
+            wui.page = (int8_t)page_named("ENV 3 GOES TO"); frame(); turn(EN_ALGO, 1);
+            CHECK(wui.page == page_named("AMP ENV"), "rc36: ENV ring wraps forward to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, -1);
+            CHECK(wui.page == page_named("ENV 3 GOES TO"), "rc36: ENV ring wraps back to %s", PAGES[wui.page].title);
+            /* the hint rows of AMP ENV / ENV 2 / ENV 3: no "ALG DELAY n%" line (y 204..220 is the bare screen) and the [SEL] + ALG JUMP LIST line stays (y 222..) */
+            for (e = 0; e < 3; e++) {
+                int x, y, ink_top = 0, ink_bot = 0;
+                static const char *const EN3[3] = {"AMP ENV", "ENV 2", "ENV 3"};
+                wui.page = (int8_t)page_named(EN3[e]); ui_p[P_ENV(e, E_DLY)] = 200; wui.dirty = 1; frame(); if (e == 0) snap("rc36_amp_env");
+                for (y = 203; y < 220; y++) for (x = 0; x < 240; x++) ink_top += fb[y * 240 + x] != fb[203 * 240 + 239];
+                for (y = 221; y < 240; y++) for (x = 0; x < 240; x++) ink_bot += fb[y * 240 + x] != fb[239 * 240 + 239];
+                CHECK(ink_top == 0, "rc36: %s: the ALG DELAY hint row is gone (%d px)", EN3[e], ink_top);
+                CHECK(ink_bot > 0, "rc36: %s: [SEL] + ALG JUMP LIST stays", EN3[e]);
+                ui_p[P_ENV(e, E_DLY)] = 0;
+            }
+            wui.page = (int8_t)dp; snap("rc36_env_delay");
+            wui.page = (int8_t)page_named("AMP ENV"); frame();
+        }
         wui.page = (int8_t)pg; snap("rc17_env_hold");
         wui.page = (int8_t)page_named("AMP ENV"); snap("rc17_amp_env");
         sim_buttons = 0; sim_keys = 0; wui.jl = 0; frame();
@@ -2537,7 +2571,7 @@ int main(int argc, char **argv)
             {   int pg = page_named("AMP ENV"), dl = P_ENV(0, E_DLY);
                 wui.page = (int8_t)pg; ui_p[dl] = 0; frame();
                 turn(EN_ALGO, 1);
-                CHECK(ui_p[dl] == 10 && !strcmp(PAGES[wui.page].title, "AMP ENV") && wui.patch == p0, "rc34: ALGORITHM on AMP ENV is still DELAY");
+                CHECK(ui_p[dl] == 0 && !strcmp(PAGES[wui.page].title, "ENV 2") && wui.patch == p0, "rc36: ALGORITHM on AMP ENV pages (to %s), DELAY stays", PAGES[wui.page].title);
                 turn(EN_ALGO, -1);
                 ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
             }
@@ -2557,7 +2591,7 @@ int main(int argc, char **argv)
             int pgi, n, pass = 0, bad = 0, p0 = wui.patch, verbose = getenv("ALG_AUDIT") != NULL;
             int8_t save_pg = wui.page;
             for (pgi = 0; pgi < NPAGE; pgi++) {
-                int dir, e[2], got[2], patch0, same, dly;
+                int dir, e[2], got[2], patch0, same;
                 char how[2][24];
                 /* expected next (the button's) and previous (the page whose next is this one) */
                 for (dir = 0; dir < 2; dir++) {
@@ -2587,11 +2621,9 @@ int main(int argc, char **argv)
                     memcpy(ui_p, base, sizeof base); frame();
                 }
                 n = got[0] == e[0] && got[1] == e[1];
-                dly = PAGES[pgi].kind == K_ENV && pid[pgi][0] >= 0;
-                if (dly) n = got[0] == pgi && got[1] == pgi && !strcmp(how[0], "PARAM");    /* the envelope pages keep DELAY on ALGORITHM (Manish to decide, card #2389): reported as DLY, not a pass */
-                else if (e[0] == pgi && e[1] == pgi) n = got[0] == pgi && got[1] == pgi && !strcmp(how[0], "nothing") && !strcmp(how[1], "nothing");   /* a one-page ring stays put */
+                if (e[0] == pgi && e[1] == pgi) n = got[0] == pgi && got[1] == pgi && !strcmp(how[0], "nothing") && !strcmp(how[1], "nothing");   /* a one-page ring stays put */
                 else n = n && !strcmp(how[0], "pages") && !strcmp(how[1], "pages");
-                if (verbose) printf("ALGAUDIT %-3d %-18s +1: %-14s (%s) -1: %-14s (%s) expected %s / %s  %s\n", pgi, PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title, dly ? (n ? "DELAY (open question)" : "FAIL") : n ? "PASS" : "FAIL");
+                if (verbose) printf("ALGAUDIT %-3d %-18s +1: %-14s (%s) -1: %-14s (%s) expected %s / %s  %s\n", pgi, PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title, n ? "PASS" : "FAIL");
                 if (n) pass++; else { bad++; if (!verbose) CHECK(0, "rc35: ALGORITHM on %s: +1 -> %s (%s), -1 -> %s (%s); expected %s / %s", PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title); }
             }
             if (verbose) printf("ALGAUDIT pages: %d pass, %d fail of %d\n", pass, bad, NPAGE);

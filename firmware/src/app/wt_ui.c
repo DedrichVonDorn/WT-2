@@ -116,6 +116,7 @@ static const wpage_t PAGES[] = {
     {"ENV 2", B_ENV, K_ENVP, {"ENV2_ATK", "ENV2_DEC", "ENV2_SUS", "ENV2_REL"}, {"A", "D", "S", "R"}},
     {"ENV 3", B_ENV, K_ENVP, {"ENV3_ATK", "ENV3_DEC", "ENV3_SUS", "ENV3_REL"}, {"A", "D", "S", "R"}},
     {"ENV HOLD", B_ENV, K_DIALS, {"AMP_HLD", "ENV2_HLD", "ENV3_HLD", 0}, {"AMP HOLD", "ENV 2 HOLD", "ENV 3 HOLD", 0}},
+    {"ENV DELAY", B_ENV, K_DIALS, {"AMP_DLY", "ENV2_DLY", "ENV3_DLY", 0}, {"AMP DELAY", "ENV 2 DELAY", "ENV 3 DELAY", 0}},   /* rc36 (card #2389, UI Designer): DELAY has its own page, a copy of ENV HOLD, so ALGORITHM can page the envelopes */
 #else
     {"AMP ENV", B_ENV, K_DIALS, {"AMP_ATK", "AMP_DEC", "AMP_SUS", "AMP_REL"}, {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"}},
     {"AMP ENV 2", B_ENV, K_DIALS, {"AMP_DLY", "AMP_HLD", 0, 0}, {"DELAY", "HOLD", 0, 0}},
@@ -2133,7 +2134,7 @@ static const struct { int8_t btn; const char *name; const char *t[NAV_MAX]; } NA
     {B_FX, "FX", {"MASTER FX", "SYNTH FX", "DRUM FX", "SIDECHAIN", "DELAY", "REVERB", "EQ", 0}},
 #endif
 #if WT_W2
-    {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV 2 GOES TO", 0, 0, 0}},                  /* rc17: ENV HOLD after ENV 3 */
+    {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV DELAY", "ENV 2 GOES TO", 0, 0}},        /* rc17: ENV HOLD after ENV 3; rc36 (card #2389): ENV DELAY after ENV HOLD, ENV 2 GOES TO is key 6 */
 #else
     {B_ENV, "ENV", {"AMP ENV", "ENV 2", "ENV 3", "ENV 2 GOES TO", 0, 0, 0, 0}},
 #endif
@@ -3487,13 +3488,7 @@ static void wui_input(void)
         } else
         if (wui.jl) jl_move((int)d);                    /* rc17 (card #1187): a jump list open (HOME held, or SEL + ALGORITHM here): ALGORITHM is its cursor only */
         else if (wui.sel_down && PAGES[wui.page].kind == K_ENV) { jl_open(JL_ENV); wui.jl_moved = 1; }    /* rc17: SEL + ALGORITHM opens the envelope jump list, 1/5 row 1 */
-        else if (PAGES[wui.page].kind == K_ENV && pid[wui.page][0] >= 0) {     /* rc15 (card #1050): ALGORITHM is DELAY (PRESETS still loads presets); rc17: HOLD is the ENV HOLD page */
-            int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, id = P_ENV(n, E_DLY);
-            int v = ui_p[id] + (int)(d > 1 || d < -1 ? d * 2 : d) * 10;          /* the knobs' step: 1 % a detent, 2 % fast */
-            v = v < 0 ? 0 : v > 1000 ? 1000 : v;
-            if (v != ui_p[id]) { ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); }
-            wui.eseg = 1; wui.eseg_t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
-        } else if (fx_flag_id(wui.page) >= 0 && (b & (1u << B_SEL)))     /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker);
+        else if (fx_flag_id(wui.page) >= 0 && (b & (1u << B_SEL)))     /* rc15 (card #1052): clockwise ON, counter-clockwise OFF (by direction: a fast spin cannot flicker);
                                                                            * rc35 (card #2389): with SEL held, so that ALGORITHM alone can page the effect screens like every other screen */
             fx_flag_set(fx_flag_id(wui.page), d > 0);
         else
@@ -4724,7 +4719,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc35"
+#define WT2_VERSION "rc36"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -4783,7 +4778,7 @@ static void wui_p37page(void);
  * DLY flat on the baseline, A up to the peak, HLD flat on it, D down to the sustain level, a fixed 32 px SUS plateau, R down.
  * A time segment is its knob's share of the range x 64 px (2 px at least when not 0); past 223 px only the time segments
  * shrink. 2 px bright green over a dim green fill, 4 x 4 white corners; the segment last turned white for 1.5 s.
- * A D S R on four r18 knobs (cy 158), DELAY (ALGORITHM) read out on the hint rows. rc17 (card #1187): the second hint row is
+ * A D S R on four r18 knobs (cy 158). rc36: DELAY is the ENV DELAY page, ALGORITHM steps the ENV ring. rc17 (card #1187): the second hint row is
  * [SEL] + ALG JUMP LIST (UI Designer); HOLD is set on the ENV HOLD page and still drawn here (the HLD segment). */
 #define EG_X0 8
 #define EG_X1 231
@@ -4818,7 +4813,6 @@ static void wui_env(void)
 {
     int n = (pid[wui.page][0] - P_ENV0) / E_SIZE, k, i;
     int32_t xs[7], ys[7], x;
-    char vb[16], a1[24];
     hint_t h;
     env_shape(n, xs, ys);
     for (k = 0; k < 6; k++)                                        /* the fill under the curve, column by column */
@@ -4834,8 +4828,7 @@ static void wui_env(void)
     for (i = 0; i < 4; i++) if (pid[wui.page][i] >= 0) wui_dial(pid[wui.page][i], PAGES[wui.page].l[i], 30 + i * 60, 158, 18);
     dial_xs = 0;
     cv_rect(0, 198, 240, 1, C_TERM_TRACK);
-    wui_value(vb, P_ENV(n, E_DLY), ui_p[P_ENV(n, E_DLY)]); str_cpy(a1, "DELAY ", 23); str_cpy(a1 + 6, vb, 17);
-    h.kind = H_KNOB; h.a = "ALG"; h.b = 0; h.act = a1; (void)hint_one(4, 204, &h, 1);
+    h.kind = H_KNOB; h.a = "ALG"; h.b = 0;                         /* rc36 (card #2389, UI Designer): the ALG DELAY line is gone (DELAY is the ENV DELAY page), nothing replaces it */
     x = 4 + hint_chip(4, 222, "SEL", 1, 1);
     cv_text(x, 223, &FONT_XS, "+", C_WHITE); x += text_w(&FONT_XS, "+");
     h.act = "JUMP LIST"; (void)hint_one(x, 222, &h, 1);

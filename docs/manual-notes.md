@@ -4,6 +4,16 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### ENV DELAY page; ALGORITHM steps the ENV ring too (rc36, WT-2 only, card #2389, Manish 2026-12-03 1:31 PM CT, UI Designer approved the layout 1:33 PM CT)
+- **Manish's word (choice b):** give DELAY its own page, so ALGORITHM pages on AMP ENV, ENV 2 and ENV 3 too.
+- **ENV DELAY** is a copy of ENV HOLD, in the ENV ring right after it: the same layout (the three standard dials in the bottom row, no hint rows, K4 empty). **K1 AMP DELAY, K2 ENV 2 DELAY, K3 ENV 3 DELAY**, 1 % a detent, 2 % fast. They are the existing envelope delay parameters (E_DLY); no new parameter.
+- **The ENV ring** is now AMP ENV, ENV 2, ENV 3, ENV HOLD, **ENV DELAY**, ENV 2 GOES TO, ENV 3 GOES TO (7 pages, 75 in all). **Hold ENV** list (6 rows): 1 AMP ENV, 2 ENV 2, 3 ENV 3, 4 ENV HOLD, **5 ENV DELAY**, **6 ENV 2 GOES TO** (it was key 5). ENV 3 GOES TO is still not on the list (tap ENV again from ENV 2 GOES TO).
+- **ALGORITHM alone on AMP ENV, ENV 2 and ENV 3 steps the ENV ring** (clockwise forward, counter-clockwise back, wraps); it no longer changes DELAY. SEL + ALGORITHM there is still the envelope jump list.
+- **Hint rows on AMP ENV, ENV 2, ENV 3:** the `ALG DELAY n%` line is gone and nothing replaces it; `[SEL] + ALG JUMP LIST` stays. The graph still draws the delay segment.
+- **Now every one of the 75 pages steps with ALGORITHM** (the audit prints one PASS per page; effect pages: SEL + ALGORITHM is the pill, rc35).
+- **Docs:** the hardware cheat sheet (`M-Vave/docs/WT-2-Hardware-Cheat-Sheet.md`) was updated for the ENV ring and list, ALGORITHM and the hint rows. The manuals (WT-2-FM1-manual.md) still describe the older ENV pages and need the same change when they are next rebuilt.
+- **Tests:** `ui_host` WT-2 2508 checks; per-page audit 75 of 75; screen goldens 285 (see `tests/wt2-screen-rc36-changes.md`).
+
 ### ALGORITHM steps pages on every screen (rc35, WT-2 only, card #2389, Manish 2026-12-03)
 - **Manish's word:** "The algorithm knob doesn't work on all of the various screens, it should. Check, verify, fix."
 - **What was wrong (rc34):** ALGORITHM did not step pages on 16 of the 74 pages: AMP ENV, ENV 2 and ENV 3 (ALGORITHM is the envelope DELAY), and the 13 effect pages with an ON / OFF pill in the header (SYNTH FX, SYNTH FX 2, CHORUS, COMPRESS, DELAY, DELAY 2, TAPE, REVERB, REVERB 2, EQ, EQ 2, CLIPPER, REVERB 3), where it switched the effect.

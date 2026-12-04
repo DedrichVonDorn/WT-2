@@ -801,6 +801,18 @@ int main(int argc, char **argv)
         wq_put(WC_PARAM, (uint8_t)P_ENV(0, E_HLD), 0);
         clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
     }
+    {   /* rc37 (card #2390, UI Designer 2026-12-03): GLOBAL > MIDI K4 USB OUT, the USB audio level apart from the MASTER pot */
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("MIDI"); frame();
+        turn(EN_K4, 1); turn(EN_K4, -1);
+        shot("rc37", "rc37_midi_usb_out", "GLOBAL > MIDI: turn K4", "K1 IN CHANNEL, K2 OUT CHANNEL, K3 USB AUDIO, K4 USB OUT 50 % (the default: the old USB level at the pot's power-on place); the readout above says USB OUT 50%.");
+        { int j; for (j = 0; j < 60; j++) turn(EN_K4, -1); }
+        shot("rc37", "rc37_midi_usb_out_zero", "GLOBAL > MIDI: K4 all the way down", "USB OUT 0%: nothing goes to the computer over USB audio; the speaker still follows the MASTER pot.");
+        { int j; for (j = 0; j < 130; j++) turn(EN_K4, 1); }
+        shot("rc37", "rc37_midi_usb_out_max", "GLOBAL > MIDI: K4 all the way up", "USB OUT 100%: the synth's own level over USB (+12 dB over the default), whatever the MASTER pot says.");
+        usbout_set(WT_USBOUT_DEF);
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+    }
 #endif
 
     fclose(meta);

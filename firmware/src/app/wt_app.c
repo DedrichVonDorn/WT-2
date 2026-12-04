@@ -8,6 +8,7 @@
 #include "wt_data.h"
 #include "wt_patch.h"
 #include "seq_live.h"
+#include "wt_out.h"                           /* rc37 (card #2390): the speaker / USB split */
 #if !WT_NODRUMS
 #include "wt_drums.h"
 #endif
@@ -174,15 +175,13 @@ static void wt_drain(void)                      /* audio ISR, before each render
 }
 
 /* ---- audio: n = 256 frames, the codec's 24-bit samples in int32 (X0X's default level: 6 dB under full scale) ---- */
+/* rc37 (card #2390): USB audio gets the block before the MASTER pot, at the USB OUT level (wt_out.h); the pot scales the speaker's copy only */
 static int16_t rbuf[2u * 256u];
-static void wt_render(int32_t *o, uint32_t n)
+static void wt_render(int32_t *o, uint32_t n, wt_tap_fn usb_tap)
 {
-    int32_t g = (int32_t)plat_master();         /* the MASTER knob, 0..4096 */
-    uint32_t i;
     wt_drain();
     wt_synth_render(&synth, rbuf, (int)n);
-    for (i = 0; i < 2u * n; i++)
-        o[i] = ((int32_t)rbuf[i] * g) >> 5;
+    wt_out_block(o, rbuf, n, synth.p[P_USB_AUDIO] != 0, (int32_t)plat_master(), usb_tap);   /* USB AUDIO switch (after the drain, as before); MASTER pot 0..4096 */
 }
 
 /* the second core renders the drums while this one renders the synth (the CORE 2 switch on the LEVELS page); one core when it is off or did not start */

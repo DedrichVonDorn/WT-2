@@ -4,6 +4,16 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### USB OUT: the level sent to the computer, apart from the speaker (rc37, card #2390, Manish 2026-12-03 6:44 PM CT; UI Designer approved GLOBAL > MIDI K4, 6:48 PM CT)
+- **Manish's word:** "in global, can we add a volume control to the USB audio out? ... I want to turn that off [the speaker], so only audio I hear is from ableton. However if I turn the main volume down, it also turns down the USB audio volume."
+- **The MASTER knob (the hardware pot, top left) is now the speaker's and the line out's only.** Turn it all the way down and the keyboard goes quiet while USB audio keeps sending to the computer at the same level. Before rc37 the computer got the sound after the pot, so the pot turned the recording down too.
+- **GLOBAL > MIDI, K4 USB OUT (0 to 100 %, default 50 %):** the level sent over USB audio. 50 % is exactly what the computer got before at the pot's power-on place. 0 % sends silence. 100 % sends the synth's own full level, 12 dB louder than 50 %. It never clips more than the synth itself does. The curve is squared, like the pot's: 25 % is a quarter of the 50 % level (12 dB down).
+- When K4 is the knob you last turned, the big readout above the knobs says USB OUT and the percentage.
+- K3 USB AUDIO is still the on/off switch for sending audio over USB. USB OUT only sets the level while it is ON.
+- The LEVELS page's MASTER is part of the patch. It sets the synth's level before both outputs, so it still moves the speaker and USB together. Use the hardware pot for the speaker and USB OUT for the computer.
+- USB OUT is a device setting, like the MIDI channels. **SAVE > SETUP** stores it so it survives power-off. It is not part of a patch: the 206 patch parameters, the patch format and SysEx are unchanged. A setup saved by older firmware loads with USB OUT at 50 %. Older firmware ignores the new setting in a newer setup.
+- WT-2 only. The WT-1 build gets the same speaker / USB split, at the fixed 50 % level (no dial).
+
 ### ENV DELAY page; ALGORITHM steps the ENV ring too (rc36, WT-2 only, card #2389, Manish 2026-12-03 1:31 PM CT, UI Designer approved the layout 1:33 PM CT)
 - **Manish's word (choice b):** give DELAY its own page, so ALGORITHM pages on AMP ENV, ENV 2 and ENV 3 too.
 - **ENV DELAY** is a copy of ENV HOLD, in the ENV ring right after it: the same layout (the three standard dials in the bottom row, no hint rows, K4 empty). **K1 AMP DELAY, K2 ENV 2 DELAY, K3 ENV 3 DELAY**, 1 % a detent, 2 % fast. They are the existing envelope delay parameters (E_DLY); no new parameter.

@@ -45,9 +45,10 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     {
         uint32_t k;
         for (k = 0; k < HALF_FRAMES; k += REND_FRAMES) {
-            wt_render(o + 2u * k, REND_FRAMES);
 #if FELUCCA_UAC
-            if (synth.p[P_USB_AUDIO]) uac_tap(o + 2u * k, REND_FRAMES);       /* the USB audio input: the same output (the USB AUDIO switch) */
+            wt_render(o + 2u * k, REND_FRAMES, uac_tap);      /* rc37 (card #2390): the USB audio input gets the block before the MASTER pot (USB OUT level, the USB AUDIO switch); the pot is the speaker's only */
+#else
+            wt_render(o + 2u * k, REND_FRAMES, 0);
 #endif
         }
     }

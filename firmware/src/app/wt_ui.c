@@ -31,6 +31,7 @@
  * MODULATION BY HAND: hold SEL, choose the source with ALGORITHM, and turn the knob of the parameter you want it on
  * (on any page): the dial then shows that source's amount on it. SEL tapped (not held) opens the list pages MOD 1-8. */
 #include "wt_int.h"
+#include "wt_out.h"                       /* rc37 (card #2390): USB OUT, the USB audio level apart from the MASTER pot */
 #if WT_P37
 #define KEYVEL(i) plat_key_vel(i)         /* the keybed's velocity */
 #else
@@ -211,7 +212,9 @@ static const wpage_t PAGES[] = {
     {"UNISON", B_GLO, K_DIALS, {"UNI_TOP", 0, 0, 0}, {"TOP NOTE ONLY", 0, 0, 0}},
 #endif
     {"SCALE", B_GLO, K_DIALS, {"SCALE", "ROOT", "SCALE_SEQ", 0}, {"SCALE", "ROOT", "HOLD SEQ TO IT", 0}},
-#if WT_NODRUMS
+#if WT_W2   /* rc37 (card #2390, UI Designer 2026-12-03): K4 USB OUT, the level sent over USB audio (a device setting; the MASTER pot is the speaker's only) */
+    {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_OUTCH", "USB_AUDIO", "VP_USBOUT"}, {"IN CHANNEL", "OUT CHANNEL", "USB AUDIO", "USB OUT"}},
+#elif WT_NODRUMS
     {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_OUTCH", "USB_AUDIO", 0}, {"IN CHANNEL", "OUT CHANNEL", "USB AUDIO", 0}},
 #else
     {"MIDI", B_GLO, K_DIALS, {"MIDI_CH", "MIDI_DRCH", "MIDI_OUTCH", "USB_AUDIO"}, {"IN CHANNEL", "DRUM CHANNEL", "OUT CHANNEL", "USB AUDIO"}},
@@ -318,23 +321,25 @@ enum { VP_LEN = P_COUNT, VP_RATE, VP_SWING, VP_DIR, VP_TRANS, VP_PAT, VP_CLEAR, 
 #if WT_W2
        VP_RV_PREDLY, VP_RV_HICUT,            /* rc16: REVERB 2 K1 / K4, the two halves of the RV_PRE word */
        VP_SYN_MIX, VP_COMP_MIX,              /* rc32 (card #1689): SYNTH FX 2 K2 and COMPRESS K2: the Mix (% wet, 100 = the old sound) in the high bits of SYN_DRIVE / FX_COMP */
+       VP_USBOUT,                            /* rc37 (card #2390): MIDI K4 USB OUT, 0..100 %; a device setting in the setup object (USBO), not a patch parameter */
 #endif
        VP_END };
 #define NVP (VP_END - P_COUNT)
 #define NID VP_END
 static const char *const VP_NAME[NVP] = {"VP_LEN", "VP_RATE", "VP_SWING", "VP_DIR", "VP_TRANS", "VP_PAT", "VP_CLEAR", "VP_SLOT", "VP_WHAT", "VP_DPAT", "VP_DLEN", "VP_DRATE", "VP_DSWING", "VP_DCLEAR", "VP_MD0", "VP_MD1", "VP_MD2", "VP_MD3", "VP_MA0", "VP_MA1", "VP_MA2", "VP_MA3", "VP_GDENS", "VP_GRANGE", "VP_GSPICE", "VP_GROLL", "VP_DGSTYLE", "VP_DGDENS", "VP_DGROLL", "VP_LDBL", "VP_LHALF", "VP_LLOOP", "VP_RFROM", "VP_RCNT", "VP_RGO", "VP_NPOS", "VP_NCH", "VP_FXRST", "VP_F2_TYPE", "VP_F2_CUTOFF", "VP_F2_RESO", "VP_F2_DRIVE", "VP_F2_KEYTRK", "VP_F2_MIX", "VP_F2_ENV", "VP_F2_F1OUT",
 #if WT_W2
-    "VP_RV_PREDLY", "VP_RV_HICUT", "VP_SYN_MIX", "VP_COMP_MIX",
+    "VP_RV_PREDLY", "VP_RV_HICUT", "VP_SYN_MIX", "VP_COMP_MIX", "VP_USBOUT",
 #endif
 };
 static const int16_t VP_MIN[NVP] = {1, 0, 50, 0, -24, 1, 0, 1, 0, 1, 1, 0, 50, 0, 0, 0, 0, 0, -1000, -1000, -1000, -1000, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1000, 0,
 #if WT_W2
-    0, 0, 0, 0,
+    0, 0, 0, 0, 0,
 #endif
 }, VP_MAX[NVP] = {64, 3, 75, 3, 24, 16, 1, NUSER, W_N - 1, WT_NDPAT, WT_DSTEPS, 3, 75, 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, D_COUNT - 1, 1000, 1000, 1000, 1000, 100, 3, 100, 1, 2, 100, 1, 1, 1, 4, 4, 3, 1, 11, NNCH - 1, 8, 6, 1350, 1000, 1000, 1000, 1000, 1000, 3,
 #if WT_W2
     WT_RV_PRE_MAX, WT_RV_HC_MAX,              /* HI CUT on the knob: 127 = OPEN (stored 0) .. 0 = 1 kHz (stored 127) */
     100, 100,                                 /* the Mix, % wet */
+    WT_USBOUT_MAX,                            /* USB OUT, % */
 #endif
 };
 static int pmin(int id) { return id < P_COUNT ? wt_param_kmin(id) : VP_MIN[id - P_COUNT]; }   /* bypassable: the knob's range, not the stored negative one */
@@ -387,6 +392,7 @@ static struct {
     uint8_t popup;                             /* 1 metronome, 2 transpose */
     uint8_t metro_on, metro_volume, metro_countin;
     uint8_t batt_thr;                                       /* rc13 (card 970): LOW ALERT, % (0 = OFF, 5..30 step 5, default 10); in the setup object */
+    uint8_t usb_out;                                        /* rc37 (card #2390): USB OUT, % (0..100, default 50 = the old USB level at the pot's power-on place); in the setup object */
     uint8_t batt_dot; int8_t batt_back;                     /* the low-battery dot is showing; the page HOME returns to from BATTERY */
     uint8_t seq_arm, seq_used;                  /* WT-2, on a SEQ page: SEL is held, and Octave used it to change pattern */
 #if WT_W2
@@ -695,6 +701,7 @@ static void wui_value(char *b, int id, int v)   /* the value as the screen shows
     if (id == P_EQ_Q) { fmt_int(b, v / 10); { int n = (int)str_len(b); b[n++] = '.'; b[n++] = (char)('0' + v % 10); b[n] = 0; } return; }
 #if WT_W2
     if (id == VP_SYN_MIX || id == VP_COMP_MIX) { fmt_pct(b, v); return; }                 /* rc32: the Mix, % wet */
+    if (id == VP_USBOUT) { fmt_pct(b, v); return; }                                       /* rc37: USB OUT, % */
 #endif
     if (id == P_ARP_GATE || id == P_ARP_SWING || id == VP_DSWING || id == VP_GDENS || id == VP_GSPICE || id == VP_DGDENS) { fmt_pct(b, v); return; }
     if (id >= VP_MA0 && id <= VP_MA3) { if (v > 0) { b[0] = '+'; fmt_pct(b + 1, v / 10); } else fmt_pct(b, v / 10); return; }
@@ -821,6 +828,7 @@ static void wui_vsync(void)
     v[VP_RV_HICUT - P_COUNT] = (int16_t)(WT_RV_HC_MAX - wt_rv_hc(ui_p[P_RV_PRE]));
     v[VP_SYN_MIX - P_COUNT] = (int16_t)(100 - wt_xm_dry(synth.p[P_SYN_DRIVE]));          /* rc32: the Mix in the synth's own words (ui_p keeps the knobs) */
     v[VP_COMP_MIX - P_COUNT] = (int16_t)(100 - wt_xm_dry(synth.p[P_FX0 + FX_COMP]));
+    v[VP_USBOUT - P_COUNT] = wui.usb_out;
 #endif
     for (i = 0; i < NVP; i++)
         if (fm1_ms - vp_t[i] > 250u && ui_p[P_COUNT + i] != v[i]) { ui_p[P_COUNT + i] = v[i]; wui.dirty = 1; }
@@ -1254,6 +1262,14 @@ static int pat_load(void)                       /* the saved patterns into the s
     return found;
 }
 
+/* rc37 (card #2390): USB OUT, the level of the USB audio input (0..100 %), apart from the MASTER pot (wt_out.h) */
+static void usbout_set(int v)
+{
+    if (v < 0 || v > WT_USBOUT_MAX) v = WT_USBOUT_DEF;
+    wui.usb_out = (uint8_t)v;
+    wt_usb_q12 = wt_usbout_q12(v);
+}
+
 /* the drums: the 8 patterns and every pot of both kits, in the settings object (3.1 KB of 3.8) */
 #define WTD_MAGIC 0x31445457u                   /* "WTD1" */
 static const uint8_t SETUP_ID[] = {P_MIDI_CH, P_MIDI_DRCH, P_MIDI_OUTCH, P_USB_AUDIO, P_SCALE, P_ROOT, P_SCALE_SEQ, P_CLK_SRC, P_CLK_SS};
@@ -1327,6 +1343,8 @@ static int drums_save(void)                     /* the name is historical: this 
     *q++ = wui.metro_on; *q++ = wui.metro_volume; *q++ = wui.metro_countin;
     *q++ = 'B'; *q++ = 'A'; *q++ = 'T'; *q++ = '1';    /* rc13: the low-battery threshold (older firmware reads MTR1 by place and the shapes from the end: it skips this) */
     *q++ = wui.batt_thr;
+    *q++ = 'U'; *q++ = 'S'; *q++ = 'B'; *q++ = 'O';    /* rc37 (card #2390): USB OUT % (older firmware reads MTR1 and BAT1 by place and the shapes from the end: it skips this) */
+    *q++ = wui.usb_out;
 #if WT_LFOSHAPES
     q = lfs_put(q);
 #endif
@@ -1342,12 +1360,17 @@ static int drums_load(void)
     if (h->magic == WTS_MAGIC && h->nparams == NSETUP) {
         setup_take(q, end);
         q += NSETUP;
+        usbout_set(WT_USBOUT_DEF);                  /* rc37: an object from before USB OUT: the default (the old USB level) */
         if (end - q >= 7 && q[0] == 'M' && q[1] == 'T' && q[2] == 'R' && q[3] == '1') {
             wui.metro_on = q[4] != 0; wui.metro_volume = q[5] > 100 ? 100 : q[5]; wui.metro_countin = q[6] != 0;
             wt_metro_set(&synth, 0, wui.metro_on); wt_metro_set(&synth, 1, wui.metro_volume); wt_metro_set(&synth, 2, wui.metro_countin);
             q += 7;
-            if (end - q >= 5 && q[0] == 'B' && q[1] == 'A' && q[2] == 'T' && q[3] == '1')
+            if (end - q >= 5 && q[0] == 'B' && q[1] == 'A' && q[2] == 'T' && q[3] == '1') {
                 wui.batt_thr = BATT_THR_OK(q[4]) ? q[4] : BATT_THR_DEF;
+                q += 5;
+                if (end - q >= 5 && q[0] == 'U' && q[1] == 'S' && q[2] == 'B' && q[3] == 'O')
+                    usbout_set(q[4]);               /* rc37 (card #2390): past 100: the default */
+            }
         }
         return 1;
     }
@@ -1639,6 +1662,7 @@ static void wui_init(void)
     int p, i;
     wui.metro_volume = 60; wui.metro_on = 0; wui.metro_countin = 0;
     wui.batt_thr = BATT_THR_DEF; wui.batt_back = -1; wui.batt_dot = 0;
+    usbout_set(WT_USBOUT_DEF);
     wui.splash = (uint8_t)WT_W2; wui.splash_t = 0;
     for (p = 0; p < NPAGE; p++)
         for (i = 0; i < 4; i++) pid[p][i] = PAGES[p].p[i] ? (int16_t)ui_find(PAGES[p].p[i]) : (int16_t)-1;
@@ -1766,6 +1790,7 @@ static void wui_vset(int id, int v)
         if (before[0] != ui_p[P_F2_CFG]) wq_put(WC_PARAM, P_F2_CFG, ui_p[P_F2_CFG]);
         return;
     }
+    if (id == VP_USBOUT) { usbout_set(v); return; }  /* rc37 (card #2390): USB OUT reaches the audio side at once (one word); SAVE > SETUP keeps it */
     if (id == VP_SYN_MIX || id == VP_COMP_MIX) {     /* rc32: the Mix is the high bits of the amount's word: the audio side keeps the knob (and a lock's) and sets the dry share */
         wq_put(WC_XMIX, (uint8_t)(id == VP_SYN_MIX ? WT_XMIX_SYN_DIST : WT_XMIX_FX_COMP), (int16_t)(100 - v));
         return;
@@ -4719,7 +4744,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc36"
+#define WT2_VERSION "rc37"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else

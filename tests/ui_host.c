@@ -389,6 +389,10 @@ static void p37_tests(void)
 }
 #endif
 
+static int32_t tap_buf[2 * 256];                   /* rc37 (card #2390): what the USB audio input was handed (uac_tap's stand-in) */
+static int tap_n;
+static void host_tap(const int32_t *o, uint32_t n) { memcpy(tap_buf, o, n * 2u * sizeof *o); tap_n++; }
+
 int main(int argc, char **argv)
 {
     int i, p;
@@ -877,7 +881,7 @@ int main(int argc, char **argv)
             wt_patch_values("init", params);
             for (int i = 0; i < P_COUNT; i++) ui_p[i] = params[i];
             wui_vsync();
-            CHECK(P_COUNT == 206 && NID <= 256, "patch/virtual parameter bounds");   /* rc32: ids 0..255 still fit a byte (the two Mix dials are the last two) */
+            CHECK(P_COUNT == 206 && NID <= 256 + 1 && VP_USBOUT == NID - 1, "patch/virtual parameter bounds");   /* rc32: ids 0..255 fit a byte (the two Mix dials); rc37: USB OUT is id 256, the only one past it: a device setting that goes through wui_vset only, never the queue's byte or a lock */
             CHECK(f2 >= 0 && setup >= 0 && route >= 0 && pid[f2][0] == VP_F2_TYPE && pid[setup][3] == VP_F2_F1OUT, "F2 pages and controls");
             CHECK(ui_p[VP_F2_TYPE] == 0 && ui_p[VP_F2_CUTOFF] == 1000 && ui_p[VP_F2_F1OUT] == 0, "old patches default to F2 bypass/F1 out");
             wui.page = (int8_t)f2; wui.popup = 0; wui.sel_down = 0;
@@ -1112,15 +1116,15 @@ int main(int argc, char **argv)
                 got = fs_len[OBJ_SET];
                 wui.batt_thr = 10; CHECK(drums_load() == 1 && wui.batt_thr == 25, "threshold back %d", wui.batt_thr);
                 CHECK(lfs_load() == 1, "the shapes footer still loads after BAT1");
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 99;            /* out of range: back to the default */
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 99;            /* out of range: back to the default */
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "bad threshold %d", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 12;            /* rc13: OFF or 5..30 in steps of 5 only */
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 12;            /* rc13: OFF or 5..30 in steps of 5 only */
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "threshold 12 is not a step (%d)", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 35;
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 35;
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "threshold 35 is past 30 (%d)", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 0;
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 0;
                 CHECK(drums_load() == 1 && wui.batt_thr == 0, "OFF loads (%d)", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 30;
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 30;
                 CHECK(drums_load() == 1 && wui.batt_thr == 30, "30 loads (%d)", wui.batt_thr);
                 {   /* rc13: low is AT or below the threshold; OFF never warns */
                     int at = -1;
@@ -1228,7 +1232,7 @@ int main(int argc, char **argv)
         }
         {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
             int mi = page_named("MIDI");
-            CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] < 0, "MIDI knobs");
+            CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] == VP_USBOUT, "MIDI knobs");   /* rc37: K4 USB OUT */
             ui_p[P_MIDI_CH] = 4; wq_put(WC_PARAM, (uint8_t)P_MIDI_CH, 4); drain();
             ushp[3].y[0] = 40;
             wui.what = W_SETUP; wui.armed = 1; wui_save_press();
@@ -1236,6 +1240,66 @@ int main(int argc, char **argv)
             wt_synth_set_param(&synth, P_MIDI_CH, 1); ushp[3].y[0] = 0;
             CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 4, "setup midi channel %d", synth.p[P_MIDI_CH]);
             CHECK(lfs_load() == 1 && ushp[3].y[0] == 40, "shape did not come back (%d)", ushp[3].y[0]);
+        }
+        {   /* rc37 (card #2390): the speaker and USB audio split. USB gets the block before the MASTER pot, at USB OUT; the pot scales the speaker's copy only */
+            static int16_t r[2 * 256];
+            static int32_t spk[2 * 256], oldb[2 * 256];
+            int mi = page_named("MIDI"), k, ok, z, ofs, n0;
+            for (k = 0; k < 2 * 256; k++) r[k] = (int16_t)(k == 0 ? 32767 : k == 1 ? -32768 : ((k * 7919) % 65536) - 32768);
+            CHECK(P_COUNT == 206 && VP_USBOUT >= P_COUNT, "USB OUT is not a patch parameter (P_COUNT %d, id %d)", P_COUNT, VP_USBOUT);
+            CHECK(wt_usbout_q12(0) == 0 && wt_usbout_q12(WT_USBOUT_DEF) == 2048 && wt_usbout_q12(100) == WT_USBOUT_Q12_MAX && wt_usbout_q12(101) == WT_USBOUT_Q12_MAX, "USB OUT curve %d %d %d", (int)wt_usbout_q12(0), (int)wt_usbout_q12(50), (int)wt_usbout_q12(100));
+            for (k = 1, ok = 1; k <= 100; k++) ok &= wt_usbout_q12(k) >= wt_usbout_q12(k - 1);
+            CHECK(ok, "USB OUT curve not monotonic");
+            CHECK(wui.usb_out == WT_USBOUT_DEF && wt_usb_q12 == 2048, "USB OUT power-on default %d (gain %d)", wui.usb_out, (int)wt_usb_q12);
+            /* the old output stage, for reference: o = r * pot >> 5, and USB copied o. At the pot's power-on place (2048) and the default USB OUT, USB is the same, sample for sample */
+            for (k = 0; k < 2 * 256; k++) oldb[k] = ((int32_t)r[k] * 2048) >> 5;
+            tap_n = 0; wt_out_block(spk, r, 256, 1, 2048, host_tap);
+            CHECK(tap_n == 1 && !memcmp(tap_buf, oldb, sizeof oldb) && !memcmp(spk, oldb, sizeof oldb), "the default USB level is not the old one at pot 2048");
+            /* pot at 0: the speaker silent, USB unchanged */
+            tap_n = 0; wt_out_block(spk, r, 256, 1, 0, host_tap);
+            for (k = 0, z = 1; k < 2 * 256; k++) z &= spk[k] == 0;
+            CHECK(z && tap_n == 1 && !memcmp(tap_buf, oldb, sizeof oldb), "pot 0: speaker silent %d, USB the default level", z);
+            /* pot full: the speaker as before (r * 4096 >> 5), USB still the default */
+            tap_n = 0; wt_out_block(spk, r, 256, 1, 4096, host_tap);
+            for (k = 0, ok = 1; k < 2 * 256; k++) ok &= spk[k] == ((int32_t)r[k] * 4096) >> 5;
+            CHECK(ok && !memcmp(tap_buf, oldb, sizeof oldb), "pot 4096 moved USB or not the speaker");
+            /* USB OUT 0: USB silent, the speaker unchanged */
+            usbout_set(0); tap_n = 0; wt_out_block(spk, r, 256, 1, 2048, host_tap);
+            for (k = 0, z = 1; k < 2 * 256; k++) z &= tap_buf[k] == 0;
+            CHECK(z && tap_n == 1 && !memcmp(spk, oldb, sizeof oldb), "USB OUT 0: USB silent %d, speaker unchanged", z);
+            /* USB OUT 100: the synth's int16 sample itself after uac_tap's >> 8; within the codec's 24 bits (no clipping added) */
+            usbout_set(100); tap_n = 0; wt_out_block(spk, r, 256, 1, 2048, host_tap);
+            for (k = 0, ok = 1; k < 2 * 256; k++) ok &= (tap_buf[k] >> 8) == r[k] && tap_buf[k] <= 8388607 && tap_buf[k] >= -8388608;
+            CHECK(ok && !memcmp(spk, oldb, sizeof oldb), "USB OUT 100 is not the int16 sample, or moved the speaker");
+            /* the USB AUDIO switch off: no USB copy at all, the speaker as ever */
+            usbout_set(WT_USBOUT_DEF); tap_n = 0; wt_out_block(spk, r, 256, 0, 2048, host_tap);
+            CHECK(tap_n == 0 && !memcmp(spk, oldb, sizeof oldb), "USB AUDIO off still tapped (%d)", tap_n);
+            /* the dial: GLOBAL > MIDI K4, 1 % a detent, the big readout names it */
+            wui.sel_down = 0; wui.sel_latched = 0; wui.toast_t = 0;
+            wui.page = (int8_t)mi; frame();
+            turn(EN_K4, -1);
+            CHECK(wui.usb_out == 49 && ui_p[VP_USBOUT] == 49 && wt_usb_q12 == wt_usbout_q12(49), "K4 one detent down: %d (gain %d)", wui.usb_out, (int)wt_usb_q12);
+            CHECK(ui_kt == 3 && ui_kt_page == wui.page, "the readout is not K4 (%d)", ui_kt);
+            { char b[16]; wui_value(b, VP_USBOUT, 49); CHECK(!strcmp(b, "49%"), "USB OUT text %s", b); }
+            for (k = 0; k < 60; k++) turn(EN_K4, -1);
+            CHECK(wui.usb_out == 0 && wt_usb_q12 == 0, "K4 to the bottom: %d", wui.usb_out);
+            for (k = 0; k < 130; k++) turn(EN_K4, 1);
+            CHECK(wui.usb_out == 100 && wt_usb_q12 == WT_USBOUT_Q12_MAX, "K4 to the top: %d", wui.usb_out);
+            CHECK(synth.p[P_USB_AUDIO] == 1 && synth.p[P_MASTER] == ui_p[P_MASTER], "USB OUT moved USB AUDIO or MASTER");
+            /* the setup object: USBO after BAT1, before the shapes; round trip; an old object (no USBO) and a bad byte load the default */
+            usbout_set(20); CHECK(drums_save() == 0, "setup save failed");
+            n0 = fs_len[OBJ_SET];
+            ofs = (int)sizeof(st_head_t) + NSETUP + 7 + 5;      /* MTR1 (7) and BAT1 (5) by place, as older firmware reads them */
+            CHECK(fs_obj[OBJ_SET][ofs] == 'U' && fs_obj[OBJ_SET][ofs + 3] == 'O' && fs_obj[OBJ_SET][ofs + 4] == 20 && ofs + 5 == n0 - LFS_BYTES, "USBO is not between BAT1 and the shapes");
+            usbout_set(70);
+            CHECK(drums_load() == 1 && wui.usb_out == 20 && wt_usb_q12 == wt_usbout_q12(20), "USB OUT round trip %d", wui.usb_out);
+            CHECK(lfs_load() == 1 && ushp[3].y[0] == 40, "the shapes footer after USBO");
+            fs_obj[OBJ_SET][ofs + 4] = 150;
+            CHECK(drums_load() == 1 && wui.usb_out == WT_USBOUT_DEF, "USB OUT 150 loads %d", wui.usb_out);
+            memmove(&fs_obj[OBJ_SET][ofs], &fs_obj[OBJ_SET][ofs + 5], (size_t)(n0 - ofs - 5)); fs_len[OBJ_SET] = n0 - 5;   /* the rc36 object: no USBO */
+            usbout_set(70);
+            CHECK(drums_load() == 1 && wui.usb_out == WT_USBOUT_DEF && wt_usb_q12 == 2048 && lfs_load() == 1 && ushp[3].y[0] == 40, "an rc36 setup: USB OUT %d, shapes", wui.usb_out);
+            usbout_set(WT_USBOUT_DEF); wui_sync();
         }
     }
     {   /* rc6: shifted SEQ owns only its modal; normal pages and knobs remain untouched. */

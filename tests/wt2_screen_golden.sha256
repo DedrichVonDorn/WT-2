@@ -24,6 +24,7 @@
 # rc34 (card #2184): ALGORITHM steps the current screen's pages; 017/088/275 re-pinned for the rc34 version string; 276-279 new (ALG on OSC A, EDIT wrap, STEPS, SEQ wrap).
 # rc35 (card #2389): 3 re-pinned (017_landing, 088_page_about, 275_rc24c_landing_1850: the version line, rc35); 277 identical to rc34.
 # rc36 (card #2389, UI Designer): ENV DELAY page after ENV HOLD (/75): every page screen from 042 on is renumbered and, with a page counter in the header, redrawn (154 changed by pixel diff: 133 only in the page counter at the top right, 3 with the version string (017, 088, 275), 16 AMP ENV / ENV 2 / ENV 3 screens that lose the ALG DELAY hint row, 2 ENV shortcut lists that gain the ENV DELAY row); 5 new (page_env_delay, rc36_*). See tests/wt2-screen-rc36-changes.md.
+# rc37 (card #2390): GLOBAL > MIDI K4 USB OUT (page_midi), version rc36 -> rc37 (3), new rc37_midi_usb_out / _zero / _max (see tests/wt2-screen-rc37-changes.md).
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 16c8f02d6a7889f409a760e56065d878415f1825463d61b363e4868d7fd04c83  002_boot_after_crash.ppm
@@ -41,7 +42,7 @@ dd94d47a01fedf9a8d5853610dff931deaf1e9a469bface528cb6e9209862962  013_update_4.p
 675a0cdc5e1e3518e6bc22e98ec2fd36a5223fbb109cd28097c45681f91a02f9  014_update_5.ppm
 2c7b64d31975f58484261d1cd7530a8451c1077c60ab37658fd1560f84812a32  015_update_6.ppm
 22d9d1d61d26f87ac640ea53749c29c41df77a2a8aae1d606a2b779c95f677cb  016_update_7.ppm
-1e48a59f81bc5018afef380b50f0056f2cbd32b8bf2b33a4e477a52c0ff99be6  017_landing.ppm
+c706975bd0a0ebefa5fff3738df7d91aa029986e6d3d7f59c93bc903114965e0  017_landing.ppm
 b86dae5ad66274aaaf5c69c0d71abb5bef2ef7efbf46e1f76ea417f4ce0712e8  018_first_screen.ppm
 0a0af42228a8ec13a4d8fcef570a326ef48e7b7fe8ed0bb5364a143ecf10be5e  019_page_perform.ppm
 4234e9e7a62859761e5be020bb065b54b0d04cf221d80ee43247903a05b6fcf3  020_page_mod_matrix.ppm
@@ -109,11 +110,11 @@ d57a19ddfdaa3090bb3f9370a56756ddd58cee2f6ea3d5b1670a650fc5fed569  081_page_arp_2
 78b7d0d4bcbbf19affcc59ee500d1053259a31a394d14a60a41dbfe55706b174  082_page_voice.ppm
 0eb4938cf78cae661c9d63aeeef9305a7b78ad6774016597a3c20a47ffed6687  083_page_unison.ppm
 849511b3874dc0a267118e5a0d5a895bb4a4f264a8bb15852b6a9e335a0b945f  084_page_scale.ppm
-56921bd276fde1c458b587d3d5bae21debf3f337f1fec2b72e22ab8a0cb3e90b  085_page_midi.ppm
+a0b9b51ef419c9356101044b98f2dac131099a6d965b51b090fed7e1dbbb62c0  085_page_midi.ppm
 7c8875d84a2bc3a0f69eaeba5076b762cda5272fb1e5b3542aedfcb403cbf54d  086_page_sync.ppm
 61c0d7e55e4108777af35367b1956c502d5784189855cd7b1282aa80d1e8b62f  087_page_performance.ppm
 c95f180d6b5f8d00b4044ea44807332ab4acf792cf8b7067efc1153bb566cb0b  088_page_levels.ppm
-401eeeb4df30c863a9735d272beb2067962b4e9b61c0fff431265ecaae461847  089_page_about.ppm
+62bcb3c1861a02148189906c75ef20fc4933302538dbcc240291a78736a52895  089_page_about.ppm
 db216b7467c23d9c6613b322ba28952264a5c656008d990c7518f4bc4e56b456  090_page_clipper.ppm
 b56914b95f2b7e813c9a160cf8144e8b9ed45e3d9a42a062d72a4a259e258bf9  091_page_fx_levels.ppm
 ceed3255adfe2aee1077636bb4c4d52635d4110eb04b657e5af1150a76625a5f  092_page_reverb_3.ppm
@@ -300,7 +301,7 @@ ef9cafea3c7784375ba8fa0952d44722a4cfaab0a871db3d476e315426b8f922  270_rc23b_tabl
 dcce7e4dabb3486e3e11d903a1a81af0234ac0ffdc39f52e32ecb987f5028722  273_rc24c_landing_0800.ppm
 c102ac122461d85a5abf1be6a1d49514bc01e2420a5e2276d7782d3ef3003b0d  274_rc24c_landing_1150.ppm
 0a5312885bb23e6b433d1fead482802d171efecff3f9d093d66f5fd79ccb7c29  275_rc24c_landing_1500.ppm
-1d10a679d5ff1f9f39abc283a86ed44848ea78c2185688e2f66c0b63b86513a6  276_rc24c_landing_1850.ppm
+4c084892246974f60aee14da138311579d05b351161508e1853c39b693b8f80d  276_rc24c_landing_1850.ppm
 63dbe5f4c0529aa958d171ea5ae5b867ce507d438672019f07ebec6fcf9218c8  277_rc34_alg_osc_a_next.ppm
 2fea7b5b10e2ae16d3231acbbbd5149814a8174c21629edc999fc6d297d931e1  278_rc34_alg_edit_wrap.ppm
 f9fd988143f673043cd3019cd05ca922356b9db378651fa88c0f9d9467ecec00  279_rc34_alg_steps_next.ppm
@@ -309,3 +310,6 @@ f9fd988143f673043cd3019cd05ca922356b9db378651fa88c0f9d9467ecec00  279_rc34_alg_s
 2ba60ef49b17de78f3e2854c745314059a91df1e449c0c1b0596913690133384  282_rc36_amp_env_no_alg_hint.ppm
 25c1f6cd6862b9f2dd299393d2a4d44d3e2cf9037383f8ff9432ae12b016b61b  283_rc36_alg_amp_env_next.ppm
 2ba60ef49b17de78f3e2854c745314059a91df1e449c0c1b0596913690133384  284_rc36_alg_env_wrap.ppm
+f097ade59b9c143b0b0baf707e798e0db3c80423f528e0d72e383a779d422687  285_rc37_midi_usb_out.ppm
+4d780117e789dfaad4bd2494aefa028be161d66946f7ca21968cde15c2c10677  286_rc37_midi_usb_out_zero.ppm
+5551722b07268c37403f6dbdcb6479ba6b60e21c5a18c4b6a30b5b99f989c0d0  287_rc37_midi_usb_out_max.ppm

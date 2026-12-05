@@ -144,6 +144,44 @@ static void expand_frames(const int16_t *frames, int nsrc, int E, int H, int16_t
     free(ca); free(cb); free(cm);
 }
 
+int wt_smooth_frames(const int16_t *src, int nsrc, int nout, int16_t *out)
+{
+    coef_t *ca, *cb, *cm;
+    wt_table_t probe;
+    int o, n, H, have = -1;
+    if (nsrc < 1 || nout < 1 || nsrc > WT_MAXFRAMES || nout > WT_MAXFRAMES || !src || !out) return -1;
+    if (nsrc == 1 || nout == 1) {
+        for (o = 0; o < nout; o++) memcpy(out + (size_t)o * WT_N, src, WT_N * sizeof(int16_t));
+        return 0;
+    }
+    wt_global_init();
+    wt_levels_layout(&probe, nout); H = probe.H[0];           /* the harmonics the built table keeps at its top level, as expand_frames */
+    ca = (coef_t *)calloc(1, sizeof *ca); cb = (coef_t *)calloc(1, sizeof *cb); cm = (coef_t *)calloc(1, sizeof *cm);
+    if (!ca || !cb || !cm) { free(ca); free(cb); free(cm); return -1; }
+    for (o = 0; o < nout; o++) {
+        long num = (long)o * (nsrc - 1), den = nout - 1;      /* position o * (nsrc - 1) / (nout - 1), kept exact */
+        int f = (int)(num / den);
+        long r = num % den;
+        int16_t *d = out + (size_t)o * WT_N;
+        if (!r) { memcpy(d, src + (size_t)f * WT_N, WT_N * sizeof(int16_t)); continue; }
+        {   double tt = (double)r / (double)den;
+            int pa = peak16(src + (size_t)f * WT_N), pb = peak16(src + (size_t)(f + 1) * WT_N), pk;
+            double want = pa + tt * (pb - pa);
+            if (have != f) {
+                wt_analyse(src + (size_t)f * WT_N, ca->a, ca->b, H);
+                wt_analyse(src + (size_t)(f + 1) * WT_N, cb->a, cb->b, H);
+                have = f;
+            }
+            spectral_mix(ca, cb, tt, H, cm);
+            wt_synth_cycle(d, cm->a, cm->b, H, WT_N, 0);
+            pk = peak16(d);
+            for (n = 0; n < WT_N; n++) d[n] = (int16_t)lround(d[n] * want / pk);
+        }
+    }
+    free(ca); free(cb); free(cm);
+    return 0;
+}
+
 int wt_table_build_ex(wt_table_t *t, const char *name, const int16_t *frames, int nframes, int morph)
 {
     int E = 1, nint, rc, need;

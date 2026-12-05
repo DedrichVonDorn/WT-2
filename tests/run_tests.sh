@@ -47,6 +47,9 @@ cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-re
 # rc29 (card #1530, QA round 1): the packer's own math, its choices on boundary frames, and its error figure against an independent sum
 cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_packer_test tests/wt_packer_test.c core/wt_pack.c core/wt_tables.c core/wt_build.c -lm 2>/dev/null
 ./build/wt_packer_test
+# rc38 (card #2463): Smooth, the spectral in-between frames for the packer and the editor (the factory in-between frames, exactly, at their counts)
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_smooth_test tests/wt_smooth_test.c core/wt_build.c -lm
+./build/wt_smooth_test
 # rc23: WT-2's tables in RAM (firmware/src/app/wt_tabs.c): room, eviction, moves, building a frame at a time, 6000 random patch changes
 cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/wt_tabs_test tests/wt_tabs_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c core/wt_pack.c -lm 2>/dev/null
 ./build/wt_tabs_test
@@ -56,6 +59,9 @@ cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefine
 # the drawn LFO shapes (WT2): the breakpoints' tables and the LFO reading them
 cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_LFOSHAPES=1 -Icore -o build/lfo_test tests/lfo_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_drums.c core/wt_synth.c -lm
 ./build/lfo_test
+# rc38 (card #2463): A_INTERP / B_INTERP, Between frames: Spectral / Linear / Step (WT-2)
+cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/interp_test tests/interp_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/interp_test
 # WT-2 chord headroom, the gain rider, unison shedding, and a host CPU/RAM printout
 cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/chord_test tests/chord_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/chord_test

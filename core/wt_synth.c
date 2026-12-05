@@ -125,7 +125,7 @@ static void params_init(void)
             pd(P_ENV(i, f), nm, 0, 1000, f == E_DEC ? 500 : f == E_SUS ? (i == 0 ? 1000 : 0) : f == E_REL ? 300 : 0);
         }
     for (i = 0; i < 2; i++) {
-        mkname(nm, "LFO", i + 1, "_SHAPE"); pd(P_LFO(i, 0), nm, 0, WT_LFOSHAPES ? 6 + WT_NUSHAPE : 6, 0);
+        mkname(nm, "LFO", i + 1, "_SHAPE"); pd(P_LFO(i, 0), nm, 0, WT_LFOSHAPES ? 6 + WT_NUSHAPE + WT_NFIXSHAPE : 6, 0);   /* rc38: + the 10 built-in shapes (15..24) */
         mkname(nm, "LFO", i + 1, "_RATE"); pd(P_LFO(i, 1), nm, 0, 1000, 400);
     }
     for (i = 0; i < 4; i++) { mkname(nm, "MACRO", i + 1, ""); pd(P_MAC0 + i, nm, 0, 1000, 0); }
@@ -157,6 +157,9 @@ static void params_init(void)
         pd(P_CLIP_TYPE, "CLIP_TYPE", -5, 5, 1); pd(P_CLIP_MIX, "CLIP_MIX", 155, 255, 255); pd(P_CLIP_OUT, "CLIP_OUT", -23, 37, 25);
 #else
         pd(P_DR_SEQ, "DR_SEQ", 0, 1, 1); pd(P_DR_ACCENT, "DR_ACCENT", -127, 255, 255); pd(P_DR_SOFT, "DR_SOFT", -127, 255, 25);
+#endif
+#if WT_NODRUMS
+        pd(P_A_INTERP, "A_INTERP", 0, WT_INTERP_N - 1, WT_INTERP_SPECTRAL); pd(P_B_INTERP, "B_INTERP", 0, WT_INTERP_N - 1, WT_INTERP_SPECTRAL);   /* rc38 (card #2463) */
 #endif
         pd(P_SYN_DIST, "SYN_DIST", -7, 7, 0);
 #if WT_NODRUMS
@@ -1196,6 +1199,27 @@ void wt_lfoshape_table(const wt_lfoshape_t *sh, int16_t out[WT_LTAB])
         out[i] = (int16_t)(y * 258);
     }
 }
+/* ---- rc38 (card #2464): the 10 built-in shapes, LFO SHAPE 15..24 (core/wt_lfofix.h: points; core/wt_lfofix_tab.inc: their tables) ---- */
+#if WT_LFOSHAPES                                                /* (WT-1 and the SMK-37 build: not there, their binaries unchanged) */
+#include "wt_lfofix.h"
+#ifdef WT_LFOFIX_GEN
+static const int16_t wt_lfofix_tab[WT_NFIXSHAPE][WT_LTAB];      /* tools/gen_lfofix.c makes the real ones from the points */
+#else
+#include "wt_lfofix_tab.inc"
+#endif
+_Static_assert(sizeof WT_LFOFIX_PTS / sizeof WT_LFOFIX_PTS[0] == WT_NFIXSHAPE, "one set of points per built-in shape");
+static int fix_k(int k) { return k < 0 ? 0 : k >= WT_NFIXSHAPE ? WT_NFIXSHAPE - 1 : k; }
+const char *wt_lfofix_name(int k) { return WT_LFOFIX_PTS[fix_k(k)].name; }
+const int16_t *wt_lfofix_table(int k) { return wt_lfofix_tab[fix_k(k)]; }
+void wt_lfofix_points(int k, wt_lfoshape_t *o)
+{
+    const wt_lfofix_pts_t *d = &WT_LFOFIX_PTS[fix_k(k)];
+    int i;
+    for (i = 0; i < WT_SHP_PTS; i++) { o->x[i] = 255; o->y[i] = 0; o->c[i] = 0; }
+    o->n = d->n;
+    for (i = 0; i < d->n && i < WT_SHP_PTS; i++) { o->x[i] = d->x[i]; o->y[i] = d->y[i]; o->c[i] = d->c[i]; }
+}
+#endif
 void wt_synth_set_shape(wt_synth_t *s, int k, const wt_lfoshape_t *sh)
 {
 #if WT_LFOSHAPES
@@ -1230,7 +1254,8 @@ static void lfo_block(wt_synth_t *s)
         t = (int32_t)(ph >> 16);
 #if WT_LFOSHAPES
         if (shape >= 7) {                                           /* a drawn shape: its table, read with a linear interpolation */
-            const int16_t *tb = s->lfo_tab[(shape - 7) & (WT_NUSHAPE - 1)];
+            const int16_t *tb = shape >= WT_FIXSHAPE0 ? wt_lfofix_tab[fix_k(shape - WT_FIXSHAPE0)]       /* rc38: a built-in shape (15..24) */
+                                                     : s->lfo_tab[(shape - 7) & (WT_NUSHAPE - 1)];
             int ix = (int)(ph >> 25);
             int32_t a = tb[ix], b = tb[(ix + 1) & (WT_LTAB - 1)], fr = (int32_t)((ph >> 9) & 0xFFFF);
             out = a + (int32_t)(((int64_t)(b - a) * fr) >> 16);
@@ -1604,6 +1629,22 @@ static inline int32_t frame_pos(int32_t wtpos, int32_t nfm1, int32_t *frac)
         return (int32_t)(fp >> 16);
     }
 }
+#if WT_NODRUMS
+/* rc38 (card #2463): Linear (1) and Step (2) between the table's STORED frames. Stored frame k is internal frame k * expand (wt_build.c);
+ * a table without in-between frames (expand 1) has them one to one, so Linear there is exactly Spectral. Step is the nearest stored frame. */
+static void interp_src(int mode, int32_t wtpos, const wt_table_t *t, int32_t *f0, int32_t *f1, int32_t *ff)
+{
+    int32_t ns = t->nsrc > 0 ? t->nsrc : 1, E = t->expand > 0 ? t->expand : 1, fr, k;
+    if (ns < 2 || t->nframes != (ns - 1) * E + 1) return;             /* not the layout above: as Spectral */
+    if (mode == WT_INTERP_LINEAR && E == 1) return;                   /* the same numbers */
+    k = frame_pos(wtpos, ns - 1, &fr);
+    if (k >= ns - 1) { k = ns - 1; fr = 0; }
+    if (mode == WT_INTERP_STEP) { if (fr >= 32768 && k < ns - 1) k++; fr = 0; }
+    else if (fr < 256) fr = 0;
+    else if (fr > 65536 - 256 && k < ns - 1) { k++; fr = 0; }
+    *f0 = k * E; *f1 = k + 1 < ns ? (k + 1) * E : k * E; *ff = fr;
+}
+#endif
 static void voice_block(wt_synth_t *s, wt_voice_t *v)
 {
     const int16_t *P = s->p;
@@ -1705,6 +1746,12 @@ static void voice_block(wt_synth_t *s, wt_voice_t *v)
             else if (v->o[o].ff2 > 65536 - 256 && g0 < t2->nframes - 1) { g0++; v->o[o].ff2 = 0; }
             g1 = g0 + 1 < t2->nframes ? g0 + 1 : g0;
         }
+#if WT_NODRUMS
+        if (P[P_OSC_INTERP(o)] != WT_INTERP_SPECTRAL) {                /* rc38 (card #2463): Linear / Step read the stored frames only */
+            interp_src(P[P_OSC_INTERP(o)], wtpos, t, &f0, &f1, &v->o[o].ff);
+            if (use2) interp_src(P[P_OSC_INTERP(o)], wtpos, t2, &g0, &g1, &v->o[o].ff2);
+        }
+#endif
         /* rc18 (card #1415): a held note asks for the same lane increments and the same lane gains block after block. The increments are
          * a function of the pitch, the detune spread and the lane count; the gains of blend, level, pan, spread and the lane count. Both
          * sets stay in the voice with what they were made from (kpitch / kdet, kgain / kpan), and a block with the same keys keeps them:

@@ -813,6 +813,51 @@ int main(int argc, char **argv)
         usbout_set(WT_USBOUT_DEF);
         clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
     }
+    {   /* rc38 (card #2464, Manish 2026-12-04): LFO SHAPE 15..24, the 10 built-in shapes, named on the LFO pages in the existing style */
+        static const struct { int v; const char *nm, *desc; } R38[] = {
+            {15, "rc38_lfo1_shape_shark_fin", "K1 SHAPE 15: SHARK FIN (the first built-in shape, after the 8 drawn slots USER 1..8)."},
+            {17, "rc38_lfo1_shape_3_fins", "K1 SHAPE 17: 3 FINS."},
+            {21, "rc38_lfo1_shape_stairs_up_4", "K1 SHAPE 21: STAIRS UP 4, the longest built-in name (11 characters), fits the K1 value line."},
+            {24, "rc38_lfo1_shape_pulse_12", "K1 SHAPE 24: PULSE 12, the last value (the knob stops here)."},
+        };
+        int j;
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("LFO 1"); frame();
+        for (j = 0; j < (int)(sizeof R38 / sizeof R38[0]); j++) {
+            ui_p[P_LFO(0, 0)] = (int16_t)(R38[j].v - 1); wq_put(WC_PARAM, (uint8_t)P_LFO(0, 0), (int16_t)(R38[j].v - 1)); drain(); frame();
+            turn(EN_K1, 1);
+            shot("rc38", R38[j].nm, "LFO 1: turn K1 (SHAPE)", R38[j].desc);
+        }
+        wui.page = (int8_t)page_named("LFO 2"); frame();
+        ui_p[P_LFO(1, 0)] = 21; wq_put(WC_PARAM, (uint8_t)P_LFO(1, 0), 21); drain(); frame();
+        turn(EN_K1, 1);
+        shot("rc38", "rc38_lfo2_shape_stairs_dn_4", "LFO 2: turn K1 (SHAPE)", "K1 SHAPE 22: STAIRS DN 4 on LFO 2 (both LFOs have the built-in shapes).");
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+    }
+    {   /* rc38 (card #2464, Manish 2026-12-04, sketch 04 B): the starter-shape picker on SHAPE DRAW / SHAPE CURVE */
+        wt_lfoshape_t keep = ushp[2];
+        int kb, k;
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("SHAPE DRAW"); ed_slot = 2; ed_pt = 0; frame();
+        turn(EN_PRESET, 1);
+        shot("rc38", "rc38_picker_open", "SHAPE DRAW on USER 3: turn PRESETS one click", "The picker opens on 1 SHARK FIN: 5 x 2 thumbnails of the 10 built-in shapes, the picked one solid green with black ink; SHARK FIN REPLACES USER 3; KEY 3 LOAD  LFO EXIT.");
+        turn(EN_PRESET, 1);
+        shot("rc38", "rc38_picker_2_fins", "the picker: PRESETS one more click", "2 FINS picked (the second cell); the line says 2 FINS REPLACES USER 3.");
+        turn(EN_PRESET, -2);
+        shot("rc38", "rc38_picker_wrap", "the picker: PRESETS two clicks back", "The highlight wrapped from 1 to 10 PULSE 12.");
+        turn(EN_PRESET, 2);
+        for (kb = 0; kb < NKEYS; kb++) if (black_slot[kb] == 2) break;
+        sim_keys = 1u << kb; frame(); sim_keys = 0; frame();
+        shot("rc38", "rc38_picker_loaded", "the picker: black key 3", "2 FINS loaded into USER 3: the picker closes, the usual toast says USER 3 / 2 FINS over the shape (the slot keeps its name USER 3 STAIRS: drawn slots have fixed names).");
+        wui.toast_t = 0; frame();
+        shot("rc38", "rc38_shape_draw_2_fins", "SHAPE DRAW after the toast", "USER 3 holds the 5 points of 2 FINS, POINT 1/5.");
+        wui.page = (int8_t)page_named("SHAPE CURVE"); frame();
+        turn(EN_PRESET, 1); for (k = 0; k < 7; k++) turn(EN_PRESET, 1);
+        shot("rc38", "rc38_picker_curve_stairs_dn", "SHAPE CURVE: PRESETS, then 7 clicks", "The picker on SHAPE CURVE too, 8 STAIRS DN 4 picked.");
+        press(B_LFO);
+        ushp[2] = keep; wt_synth_set_shape(&synth, 2, &ushp[2]);
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+    }
 #endif
 
     fclose(meta);

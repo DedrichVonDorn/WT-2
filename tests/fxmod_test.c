@@ -112,8 +112,10 @@ static void random_patch(int16_t *p, int seed, int maxdst)
         /* the three words that carry a Mix since rc32 are drawn from the range they had: 0..127, the compressor's -127..127 (the golden is the old patches') */
         if (i == wt_param_find("SYN_DRIVE") || i == wt_param_find("FX_DRIVE")) { dmin = 0; dmax = 127; }
         if (i == wt_param_find("FX_COMP")) { dmin = -127; dmax = 127; }
+        if (i == P_LFO(0, 0) || i == P_LFO(1, 0)) dmax = 6 + WT_NUSHAPE;      /* rc38: LFO SHAPE grew to 24 (built-in shapes); drawn from the old 0..14 (the golden is the old patches') */
         span = dmax - dmin + 1;
         if (i >= P_FDR0 && i <= P_FDR7) { p[i] = d->def; continue; }                 /* assignments / filter 2 words: keep the defaults */
+        if (i >= WT_PSTORE) { p[i] = d->def; continue; }                              /* rc38: A_INTERP / B_INTERP (WT-2's 207th, 208th): Spectral, as the golden's patches */
         if (i == P_CPUMODE || i == P_CLK_SRC || i == P_USB_AUDIO || i == P_CORE2 || i == P_SYN_MUTE || i == P_ARP_ON) { p[i] = d->def; continue; }
         p[i] = (int16_t)(dmin + (int)(rnd() % (uint32_t)span));
     }
@@ -193,7 +195,7 @@ static void jump_knob(int b) { if (b == 40) wt_synth_set_param(&S, knob_id, knob
 static void test_ids(void)
 {
     int k, i;
-    CHECK(P_COUNT == 206, "the patch store is still 206 parameters (%d)", P_COUNT);
+    CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206), "the patch store is still 206 parameters (%d)", P_COUNT);
     CHECK(D_MASTER == 31 && D_SYN_DRIVE == 32 && D_FX_DRIVE == 33 && D_CLIP_OUT == 62 && D_COUNT == 63 && D_NFXM == 31, "ids: MASTER %d SYN_DRIVE %d FX_DRIVE %d CLIP_OUT %d count %d", D_MASTER, D_SYN_DRIVE, D_FX_DRIVE, D_CLIP_OUT, D_COUNT);
     CHECK(wt_param_desc[P_MX(0, 1)].min == 0 && wt_param_desc[P_MX(0, 1)].max == 62 && wt_param_desc[P_MX(7, 1)].max == 62, "MX_DST range 0..62");
     CHECK(!strcmp(wt_dst_names[0], "NONE") && !strcmp(wt_dst_names[D_CHMIX], "CH_MIX") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "the old names keep their numbers");

@@ -5,6 +5,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include "wt_core.h"
+#ifndef WT_LFOFIX_HASH
+#define WT_LFOFIX_HASH 0x471c460eu      /* rc38: the 10 built-in shape tables (see below; the Apple editor pins the same number) */
+#endif
 static double gz(const int16_t *x, int n, double f)      /* Goertzel magnitude of f Hz (mono, 44.1 kHz) */
 {
     double w = 2 * M_PI * f / 44100.0, c = 2 * cos(w), s1 = 0, s2 = 0; int i;
@@ -52,6 +55,50 @@ int main(void)
         wt_synth_note_on(&s, 60, 100);
         for (b = 0; b < 400; b++) { wt_synth_render(&s, l, 64); if (s.lfo_val[0] < lo) lo = s.lfo_val[0]; if (s.lfo_val[0] > hi) hi = s.lfo_val[0]; }
         CHECK(hi > 25000 && lo < -25000, "lfo range %d .. %d", lo, hi);
+    }
+    {   /* rc38 (card #2464): the 10 built-in shapes, LFO SHAPE 15..24. Their constant tables are the drawn-shape tables of their points (the
+         * generator's output is current), the range of LFO1/2_SHAPE is 0..24, and the LFO reads them exactly as it
+         * reads a drawn slot holding the same points. The FNV-1a hash of all 10 tables is pinned here and in the Apple editor's tests. */
+        uint32_t h = 2166136261u; int lfo;
+        CHECK(P_COUNT == WT_PSTORE, "parameter count %d", P_COUNT);   /* (this test is the WT-1 parameter set with the shapes on: 206; WT-2 adds A_INTERP, B_INTERP) */
+        CHECK(wt_param_desc[P_LFO(0, 0)].max == 24 && wt_param_desc[P_LFO(1, 0)].max == 24 && wt_param_desc[P_LFO(0, 0)].min == 0, "LFO SHAPE range %d..%d",
+              wt_param_desc[P_LFO(0, 0)].min, wt_param_desc[P_LFO(0, 0)].max);
+        CHECK(WT_FIXSHAPE0 == 15, "first built-in shape %d", WT_FIXSHAPE0);
+        for (k = 0; k < WT_NFIXSHAPE; k++) {
+            const int16_t *ft = wt_lfofix_table(k); const char *nm = wt_lfofix_name(k);
+            wt_lfofix_points(k, &sh); wt_lfoshape_table(&sh, tb);
+            CHECK(nm && nm[0] && strlen(nm) <= 11, "built-in %d name", k);
+            CHECK(sh.n >= 2 && sh.n <= WT_SHP_PTS && sh.x[0] == 0 && sh.x[sh.n - 1] == 255, "built-in %d points", k);
+            for (i = 1; i < sh.n; i++) CHECK(sh.x[i] >= sh.x[i - 1], "built-in %d x falls at %d", k, i);
+            CHECK(!memcmp(ft, tb, sizeof tb), "built-in %d (%s): wt_lfofix_tab.inc is not its points' table (re-run tools/gen_lfofix.c)", k, nm);
+            for (i = 0; i < WT_LTAB; i++) { h ^= (uint16_t)ft[i] & 255u; h *= 16777619u; h ^= (uint16_t)ft[i] >> 8; h *= 16777619u; }
+        }
+        printf("  built-in shapes: hash %08x\n", h);
+        CHECK(h == WT_LFOFIX_HASH, "built-in shape tables hash %08x, pinned %08x", h, WT_LFOFIX_HASH);
+        wt_lfoshape_default(0, &sh); wt_lfoshape_table(&sh, tb);
+        CHECK(!memcmp(tb, wt_lfofix_table(0), sizeof tb), "built-in SHARK FIN = drawn slot 1's factory drawing");
+        CHECK(!strcmp(wt_lfofix_name(1), "2 FINS") && !strcmp(wt_lfofix_name(9), "PULSE 12"), "names in order");
+        for (lfo = 0; lfo < 2; lfo++)
+            for (k = 0; k < WT_NFIXSHAPE; k++) {     /* shape 15 + k against drawn slot 7 holding the same points, both LFOs, free and synced, step by step */
+                static wt_synth_t a, b; int16_t l[128]; int blk, same = 1, lo = 32767, hi = -32767;
+                wt_synth_init(&a); wt_synth_init(&b);
+                wt_lfofix_points(k, &sh); wt_synth_set_shape(&b, 7, &sh);
+                wt_synth_set_param(&a, P_LFO(lfo, 0), WT_FIXSHAPE0 + k); wt_synth_set_param(&b, P_LFO(lfo, 0), 7 + 7);
+                wt_synth_set_param(&a, P_LFO(lfo, 1), 650 + 50 * k); wt_synth_set_param(&b, P_LFO(lfo, 1), 650 + 50 * k);
+                CHECK(a.p[P_LFO(lfo, 0)] == WT_FIXSHAPE0 + k, "LFO %d SHAPE %d kept", lfo + 1, WT_FIXSHAPE0 + k);
+                for (blk = 0; blk < 300; blk++) {
+                    wt_synth_render(&a, l, 64); wt_synth_render(&b, l, 64);
+                    if (a.lfo_val[lfo] != b.lfo_val[lfo]) same = 0;
+                    if (a.lfo_val[lfo] < lo) lo = a.lfo_val[lfo];
+                    if (a.lfo_val[lfo] > hi) hi = a.lfo_val[lfo];
+                }
+                CHECK(same, "LFO %d built-in %d differs from the same points drawn", lfo + 1, k);
+                CHECK(hi - lo > 40000, "LFO %d built-in %d swings only %d..%d", lfo + 1, k, lo, hi);
+            }
+        {   static wt_synth_t c; wt_synth_init(&c);
+            wt_synth_set_param(&c, P_LFO(0, 0), 25); CHECK(c.p[P_LFO(0, 0)] == 24, "SHAPE 25 clamps to 24 (%d)", c.p[P_LFO(0, 0)]);
+            wt_synth_set_param(&c, P_LFO(0, 0), 14); CHECK(c.p[P_LFO(0, 0)] == 14, "drawn slot 8 still 14");
+        }
     }
     {   double aL, aH, iL, iH; int pa, pi;                       /* VOWEL: A is strong near 750 Hz, I near 2300 Hz and weak at 750 */
         vowel_run(0, &aL, &aH, &pa); vowel_run(512 * 1350 / 1024, &iL, &iH, &pi);

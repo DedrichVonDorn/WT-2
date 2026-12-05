@@ -308,7 +308,7 @@ static const struct { const char *name; uint8_t dest; int16_t num, den; } MODMAP
 static const char NCHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 #define NNCH ((int)sizeof NCHARS - 1)
 /* the flash store's user patch slots: as many as fit two store objects (9 each now, so U1..U18) */
-#define UPER ((int)((PLAT_STORE_MAX - 8) / (12 + 2 * P_COUNT)))      /* patches per store object */
+#define UPER ((int)((PLAT_STORE_MAX - 8) / (12 + 2 * WT_PSTORE)))    /* patches per store object (rc38: records are WT_PSTORE = 206 words; WT-2's 207th and 208th ride in the OIN1 footer) */
 #define NUSER (2 * UPER)
 /* what the SAVE page's WHAT knob stores. rc18 (card #1409), WT-2: PATTERN is the pattern being edited, into a pattern slot
  * P01..P16 picked with K1 (its own name, a confirm that says what it replaces); ALL PATTERNS is the old PATTERNS */
@@ -457,7 +457,7 @@ static const char *const E_VMODE[9] = {"POLY", "MONO", "LEGATO", "POLY 2", "POLY
 static const char *const E_ONOFF[2] = {"OFF", "ON"};
 static const char *const E_SMP[5] = {"NONE", "CRACKLE", "AIR", "RUMBLE", "(EMPTY)"};
 #if WT_LFOSHAPES
-#define LFO_NAME(v) ((v) < 7 ? E_LFO[(v)] : wt_lfoshape_name((v) - 7))
+#define LFO_NAME(v) ((v) < 7 ? E_LFO[(v)] : (v) >= WT_FIXSHAPE0 ? wt_lfofix_name((v) - WT_FIXSHAPE0) : wt_lfoshape_name((v) - 7))   /* rc38: 15..24 built in */
 #else
 #define LFO_NAME(v) E_LFO[(v) % 7]
 #endif
@@ -873,8 +873,16 @@ static void wui_sync(void)
 #define WTPF_MAGIC 0x31505457u                   /* "WTP1" */
 #define WTQ_MAGIC 0x31515457u                   /* "WTQ1" */
 typedef struct { uint32_t magic; uint16_t nparams, n; } st_head_t;
-typedef struct { char name[12]; int16_t v[P_COUNT]; } urec_t;
+typedef struct { char name[12]; int16_t v[WT_PSTORE]; } urec_t;
 _Static_assert(sizeof(st_head_t) + UPER * sizeof(urec_t) <= PLAT_STORE_MAX, "a patch object does not fit the store");
+#if WT_NODRUMS
+/* rc38 (card #2463): after the UPER records, "OIN1" and one byte per record: A_INTERP | B_INTERP << 2. Missing (an object written by an older
+ * firmware, which also drops it when it saves) = 0 = Spectral for every slot, the sound those patches always had. */
+#define OIN_BYTES (4 + UPER)
+_Static_assert(sizeof(st_head_t) + UPER * sizeof(urec_t) + OIN_BYTES <= PLAT_STORE_MAX, "the interp footer does not fit the store");
+#else
+#define OIN_BYTES 0
+#endif
 _Static_assert(sizeof(st_head_t) + 6 * sizeof(wt_pat_t) <= PLAT_STORE_MAX, "a pattern object does not fit the store");
 #if WT_NODRUMS
 #if WT_NODRUMS
@@ -890,18 +898,27 @@ static const uint8_t UOBJ[2] = {OBJ_SOUND, OBJ_MOTION};
 static const uint8_t QOBJ[3] = {OBJ_PAT0, OBJ_PAT1, OBJ_SONG};
 static void bcopy_(void *d, const void *s_, uint32_t n) { uint8_t *a = d; const uint8_t *c = s_; while (n--) *a++ = *c++; }
 
+static int uobj_len;                            /* rc38: the bytes the last uobj_load read (the OIN1 footer is only there when they reach it) */
 static int uobj_load(int k)                     /* object k of the patch store into sbuf; 1 = it holds patches, else sbuf is empty */
 {
     int n = plat_store_load(UOBJ[k], sbuf, sizeof sbuf);
+    uobj_len = n;
     const st_head_t *h = (const st_head_t *)sbuf;
     if (n >= (int)sizeof(st_head_t) && h->magic == WTPF_MAGIC && h->nparams > 0 && h->nparams <= 400 && h->n >= UPER &&
         (uint32_t)n >= sizeof(st_head_t) + (uint32_t)UPER * (12u + 2u * h->nparams)) return 1;
     { uint32_t i; for (i = 0; i < sizeof sbuf; i++) sbuf[i] = 0; }
-    ((st_head_t *)sbuf)->magic = WTPF_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
+    ((st_head_t *)sbuf)->magic = WTPF_MAGIC; ((st_head_t *)sbuf)->nparams = WT_PSTORE; ((st_head_t *)sbuf)->n = UPER;
     return 0;
 }
 /* record i of the object in sbuf (the stored parameter count may differ from this build's: records are stored at the stored width) */
 static uint8_t *urec_at(int i) { return sbuf + sizeof(st_head_t) + (uint32_t)i * (12u + 2u * ((st_head_t *)sbuf)->nparams); }
+#if WT_NODRUMS
+static int oin_here(void)                       /* rc38: the object in sbuf, as loaded, has the OIN1 footer after its records */
+{
+    const uint8_t *f = urec_at(UPER);
+    return ((st_head_t *)sbuf)->nparams == WT_PSTORE && uobj_len >= (int)(f - sbuf) + OIN_BYTES && f[0] == 'O' && f[1] == 'I' && f[2] == 'N' && f[3] == '1';
+}
+#endif
 
 static int16_t store_np[2], store_len[2], store_named[2], store_nrec[2];             /* what each patch object held at power-on: parameters per patch, its length in bytes, records, named records */
 static int8_t store_stat[4];                    /* what the flash held at power-on: the two patch objects, the patterns, the drums: 1 readable, 0 something there that was not understood, -1 nothing */
@@ -936,7 +953,17 @@ static int user_read(int slot, int16_t *out)    /* 0 = ok */
     if (!uobj_load(k) || !((const char *)urec_at(i))[0]) return -1;
     np = ((st_head_t *)sbuf)->nparams;
     wt_patch_values(wt_patch_names[0], out);    /* what a newer build adds starts at the init patch's value */
-    for (j = 0; j < np && j < P_COUNT; j++) { int16_t v; bcopy_(&v, urec_at(i) + 12 + 2 * j, 2); out[j] = v; }
+    for (j = 0; j < np && j < WT_PSTORE; j++) { int16_t v; bcopy_(&v, urec_at(i) + 12 + 2 * j, 2); out[j] = v; }
+#if WT_NODRUMS
+    out[P_A_INTERP] = out[P_B_INTERP] = WT_INTERP_SPECTRAL;
+    {   const uint8_t *f = urec_at(UPER);
+        if (oin_here()) {
+            int b = f[4 + i];
+            out[P_A_INTERP] = (int16_t)((b & 3) < WT_INTERP_N ? (b & 3) : 0);
+            out[P_B_INTERP] = (int16_t)(((b >> 2) & 3) < WT_INTERP_N ? ((b >> 2) & 3) : 0);
+        }
+    }
+#endif
     return 0;
 }
 static int user_write(int slot, const char *name, const int16_t *vals)     /* name 0 = erase the slot; 0 = ok */
@@ -944,33 +971,39 @@ static int user_write(int slot, const char *name, const int16_t *vals)     /* na
     int k = slot / UPER, i = slot % UPER, j, rc;
     uint8_t *r;
     char nm[12] = {0};
-    if (uobj_load(k) && ((st_head_t *)sbuf)->nparams != P_COUNT) {
+    if (uobj_load(k) && ((st_head_t *)sbuf)->nparams != WT_PSTORE) {
         int np = ((st_head_t *)sbuf)->nparams;
-        if (np < P_COUNT) {                     /* patches saved by an older build: widen each record (the new parameters at the init patch's values), last first */
+        if (np < WT_PSTORE) {                   /* patches saved by an older build: widen each record (the new parameters at the init patch's values), last first */
             int16_t init[P_COUNT];
             int r2, e;
             wt_patch_values(wt_patch_names[0], init);
             for (r2 = UPER - 1; r2 >= 0; r2--) {
                 uint8_t *src = sbuf + sizeof(st_head_t) + (uint32_t)r2 * (12u + 2u * (uint32_t)np);
-                uint8_t *dst = sbuf + sizeof(st_head_t) + (uint32_t)r2 * (12u + 2u * P_COUNT);
+                uint8_t *dst = sbuf + sizeof(st_head_t) + (uint32_t)r2 * (12u + 2u * WT_PSTORE);
                 int used = src[0] != 0;
                 for (e = 12 + 2 * np - 1; e >= 0; e--) dst[e] = used ? src[e] : 0;
-                for (e = np; e < P_COUNT; e++) { int16_t v = used ? init[e] : 0; bcopy_(dst + 12 + 2 * e, &v, 2); }
+                for (e = np; e < WT_PSTORE; e++) { int16_t v = used ? init[e] : 0; bcopy_(dst + 12 + 2 * e, &v, 2); }
             }
-            ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
+            ((st_head_t *)sbuf)->nparams = WT_PSTORE; ((st_head_t *)sbuf)->n = UPER;
         } else {                                /* from a newer build: start afresh */
             for (j = 0; j < (int)sizeof sbuf; j++) sbuf[j] = 0;
-            ((st_head_t *)sbuf)->magic = WTPF_MAGIC; ((st_head_t *)sbuf)->nparams = P_COUNT; ((st_head_t *)sbuf)->n = UPER;
+            ((st_head_t *)sbuf)->magic = WTPF_MAGIC; ((st_head_t *)sbuf)->nparams = WT_PSTORE; ((st_head_t *)sbuf)->n = UPER;
         }
     }
     r = urec_at(i);
-    for (j = 0; j < 12 + 2 * P_COUNT; j++) r[j] = 0;
+    for (j = 0; j < 12 + 2 * WT_PSTORE; j++) r[j] = 0;
     if (name) {
         str_cpy(nm, name, 11);
         bcopy_(r, nm, 12);
-        bcopy_(r + 12, vals, 2u * P_COUNT);
+        bcopy_(r + 12, vals, 2u * WT_PSTORE);
     }
-    rc = plat_store_save(UOBJ[k], sbuf, sizeof(st_head_t) + UPER * (12u + 2u * P_COUNT));
+#if WT_NODRUMS
+    {   uint8_t *f = urec_at(UPER);             /* rc38: the OIN1 footer (made when the object has none: every other slot Spectral) */
+        if (!oin_here()) { f[0] = 'O'; f[1] = 'I'; f[2] = 'N'; f[3] = '1'; for (j = 0; j < UPER; j++) f[4 + j] = 0; }
+        f[4 + i] = name ? (uint8_t)((vals[P_A_INTERP] & 3) | ((vals[P_B_INTERP] & 3) << 2)) : 0;
+    }
+#endif
+    rc = plat_store_save(UOBJ[k], sbuf, sizeof(st_head_t) + UPER * (12u + 2u * WT_PSTORE) + OIN_BYTES);
     user_scan();
     return rc;
 }
@@ -1535,12 +1568,23 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
 
 /* ---- patches over USB: SysEx  F0 7D 'W' 'T' cmd args F7  (7-bit bytes; an int16 is three). The editor sends one request and waits for the answer.
  *   01 HELLO                      -> 01 version (2) nparams-lo nparams-hi nslots
+ *                                     (rc38, WT-2: nparams 208; a PUT of the first 206 then COMMIT still works, A_INTERP / B_INTERP Spectral)
  *   02 LIST                       -> 02 nslots, then 11 name characters per slot (0 = empty)
  *   03 PUT offlo offhi cnt vals.. -> 03 status      (the patch is staged: off 0 starts it, the next off follows the last)
  *   05 COMMIT slot mode name[11]  -> 05 status      (mode 0 save to the slot, 1 play it now, 2 both)
  *   06 GET slot offlo offhi cnt   (slot 127: the sound playing now) -> 06 status offlo offhi cnt vals..   (offsets are 14 bits: a byte holds 7)
  *   07 ERASE slot                 -> 07 status
  *   10..18 (WT-2 from rc25)       user wavetables: wt_usx.c has the messages
+ *   (08..0A: taken by the knob-sync messages of the open PR #4, cursor/wt2-sysex-knobs)
+ *   rc38, WT-2 (cards #2464, #2462; a firmware before rc38 answers 7F cmd, which is how the editor tells):
+ *   19 SHAPE PUT slot v[49]        -> 19 status slot   drawn LFO shape slot 0..7 (LFO SHAPE 7..14) into RAM and the LFOs now; v = n, x[16],
+ *                                     y[16], c[16] as 3-byte values (as GET's); checked like the stored shapes. 3 bad length, 4 bad slot
+ *   1A SHAPE GET slot              -> 1A status slot v[49]
+ *   1B SHAPE SAVE                  -> 1B status        the drawn shapes (and the setup) to the flash, as SAVE > SETUP does. 6 flash failed
+ *   1C LIVE                        -> 1C 0 v[7]        read-only, for the editor's live wavetable view: voices sounding, the WT POS modulation
+ *                                     of osc A and B in the last voice (1000 = the whole table), LFO 1 and 2 now (-32767..32767), and where
+ *                                     osc A and B read (0..1000, the knob plus that modulation)
+ *   (20..26: kept for the sequence spec, seq-fm1-slots-spec.md, not built yet)
  * status 0 ok, 1 empty slot, 2 incomplete, 3 out of order, 4 bad slot, 5 busy, 6 flash failed */
 static int16_t xstage[P_COUNT];
 static int xstaged;
@@ -1569,10 +1613,13 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
         int slot = n >= 14 ? q[1] : 255, mode = n >= 14 ? q[2] : 0;
         char nm[12];
         if (n < 14u || slot >= NUSER) st = 4;
-        else if (xstaged != P_COUNT) st = 2;
+        else if (xstaged != P_COUNT && xstaged != WT_PSTORE) st = 2;
         else if (wpatch_pending) st = 5;
         else {
             int e = 11;
+#if WT_NODRUMS
+            if (xstaged == WT_PSTORE) xstage[P_A_INTERP] = xstage[P_B_INTERP] = WT_INTERP_SPECTRAL;     /* rc38: an older editor's 206: the two at Spectral */
+#endif
             for (i = 0; i < 11; i++) nm[i] = (char)(q[3 + i] ? q[3 + i] : ' ');
             nm[11] = 0;
             while (e > 0 && nm[e - 1] == ' ') e--;
@@ -1607,6 +1654,47 @@ static uint32_t wui_sysex(const uint8_t *q, uint32_t n, uint8_t *o)       /* q: 
 #if WT_NODRUMS
     case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17: case 0x18:     /* rc25: user tables (wt_usx.c) */
         m = usx_reply(q, n, o, m); break;
+    case 0x19: case 0x1A: {                                                         /* rc38 (card #2464): a drawn shape in / out */
+        int slot = n > 1 ? q[1] : 255, k;
+        wt_lfoshape_t sh;
+        if (q[0] == 0x19 && n != 2u + 3u * (1 + 3 * WT_SHP_PTS)) st = 3;
+        else if (n < 2u || slot >= WT_NUSHAPE) st = 4;
+        else if (q[0] == 0x19) {
+            const uint8_t *v = q + 2;
+            sh.n = (uint8_t)ed_clamp(sx_rd16(v), 2, WT_SHP_PTS); v += 3;
+            for (k = 0; k < WT_SHP_PTS; k++, v += 3) sh.x[k] = (uint8_t)ed_clamp(sx_rd16(v), 0, 255);
+            for (k = 0; k < WT_SHP_PTS; k++, v += 3) sh.y[k] = (int8_t)ed_clamp(sx_rd16(v), -127, 127);
+            for (k = 0; k < WT_SHP_PTS; k++, v += 3) sh.c[k] = (int8_t)ed_clamp(sx_rd16(v), -100, 100);
+            for (k = 1; k < sh.n; k++) if (sh.x[k] < sh.x[k - 1]) sh.x[k] = sh.x[k - 1];
+            ushp[slot] = sh; wt_synth_set_shape(&synth, slot, &ushp[slot]); wui.dirty = 1;
+        }
+        o[m++] = q[0]; o[m++] = (uint8_t)st; o[m++] = (uint8_t)(slot & 127);
+        if (!st && q[0] == 0x1A) {
+            const wt_lfoshape_t *g = &ushp[slot];
+            sx_wr16(o + m, g->n); m += 3;
+            for (k = 0; k < WT_SHP_PTS; k++, m += 3) sx_wr16(o + m, g->x[k]);
+            for (k = 0; k < WT_SHP_PTS; k++, m += 3) sx_wr16(o + m, g->y[k]);
+            for (k = 0; k < WT_SHP_PTS; k++, m += 3) sx_wr16(o + m, g->c[k]);
+        }
+        break; }
+    case 0x1B:                                                                      /* rc38: the drawn shapes to the flash (with the setup) */
+        wq_put(WC_ALLOFF, 0, 0);
+        if (drums_save()) st = 6;
+        o[m++] = 0x1B; o[m++] = (uint8_t)st; break;
+    case 0x1C: {                                                                    /* rc38 (card #2462): LIVE, read only */
+        int nv = wt_synth_active_voices(&synth), k;
+        int32_t md[2], ps[2];
+        for (k = 0; k < 2; k++) {
+            md[k] = nv ? synth.mod_view[D_WTPOS + k] : 0;
+            ps[k] = ui_p[P_OSC(k, O_WTPOS)] + md[k];
+            ps[k] = ps[k] < 0 ? 0 : ps[k] > 1000 ? 1000 : ps[k];
+        }
+        o[m++] = 0x1C; o[m++] = 0;
+        sx_wr16(o + m, nv); m += 3;
+        sx_wr16(o + m, md[0]); m += 3; sx_wr16(o + m, md[1]); m += 3;
+        for (k = 0; k < 2; k++) { int32_t l = synth.lfo_val[k]; sx_wr16(o + m, l < -32767 ? -32767 : l > 32767 ? 32767 : l); m += 3; }
+        sx_wr16(o + m, ps[0]); m += 3; sx_wr16(o + m, ps[1]); m += 3;
+        break; }
 #endif
     default: o[m++] = 0x7F; o[m++] = q[0]; break;
     }
@@ -1967,6 +2055,20 @@ static void dsound_knob(int k, int32_t d);
 #if WT_LFOSHAPES
 /* ---- the LFO shape editor: breakpoints (x, height, curve) of the 8 drawn shapes ---- */
 static void lfoed_apply(void) { wt_synth_set_shape(&synth, ed_slot, &ushp[ed_slot]); wui.dirty = 1; }
+/* rc38 (card #2464, Manish 2026-12-04, widget t450s1736 "B"): the starter-shape picker on SHAPE DRAW / SHAPE CURVE. PRESETS opens it (one click)
+ * and then moves its highlight through the 10 built-in shapes (5 x 2 thumbnails, wrapping); black key 3 (RESET's key) loads the highlighted one
+ * into the drawn slot K1 has chosen, with the usual toast; any button (LFO among them) or 3 s without a turn closes it and changes nothing.
+ * PRESETS still steps the presets on every other page. */
+static struct { uint8_t open, at; uint32_t t; } sp;
+#define SP_IDLE_MS 3000u
+static void sp_turn(int32_t d)
+{
+    if (!sp.open) { sp.open = 1; d += d > 0 ? -1 : 1; }
+    while (d > 0) { sp.at = (uint8_t)((sp.at + 1) % WT_NFIXSHAPE); d--; }
+    while (d < 0) { sp.at = (uint8_t)((sp.at + WT_NFIXSHAPE - 1) % WT_NFIXSHAPE); d++; }
+    sp.t = fm1_ms ? fm1_ms : 1; wui.dirty = 1;
+}
+static void sp_close(void) { if (sp.open) { sp.open = 0; wui.dirty = 1; } }
 static void lfoed_knob(int k, int32_t d)
 {
     wt_lfoshape_t *sh;
@@ -1984,6 +2086,14 @@ static void lfoed_key(int slot)                 /* the black keys: add a point, 
 {
     wt_lfoshape_t *sh = &ushp[ed_slot];
     int i, b;
+    if (sp.open) {                                           /* rc38: the picker is up: key 3 loads the highlighted starter, the others wait */
+        if (slot != 2) { sp.t = fm1_ms ? fm1_ms : 1; return; }
+        wt_lfofix_points(sp.at, sh); ed_pt = 0; sp.open = 0;
+        str_cpy(wui.toast, "USER ", 23); fmt_int(wui.toast + str_len(wui.toast), ed_slot + 1);
+        str_cpy(wui.toast2, wt_lfofix_name(sp.at), 23); wui.toast_t = fm1_ms ? fm1_ms : 1;
+        lfoed_apply();
+        return;
+    }
     if (ed_pt >= sh->n) ed_pt = (uint8_t)(sh->n - 1);
     switch (slot) {
     case 0:
@@ -3361,6 +3471,9 @@ static void wui_input(void)
 #if WT_W2
             if (tl.pend && i != (uint32_t)B_EDIT) tl.pend = 0;                /* rc24 (QA): another button while EDIT is held: it is not the table list's gesture */
             if (tl.open) { tl.open = 0; wui.dirty = 1; continue; }            /* rc23b: the table list is open: any button closes it and does nothing else */
+#if WT_LFOSHAPES
+            if (sp.open) { sp_close(); continue; }                            /* rc38: the starter picker: LFO (any button) closes it, nothing else */
+#endif
             if (i == (uint32_t)B_EDIT && !(b & (1u << B_SEL)) && tl_on_table_page()) {       /* rc23b: held, the table list; a tap is EDIT, on release */
                 tl.pend = 1; tl.t = fm1_ms ? fm1_ms : 1;
                 continue;
@@ -3546,6 +3659,11 @@ static void wui_input(void)
 #endif
     }
     d = plat_enc(EN_PRESET);
+#if WT_LFOSHAPES
+    if (d && on_lfoed()) { if (wui.sel_down) wui.sel_used = 1; sp_turn(d); d = 0; }        /* rc38: the starter-shape picker */
+    if (sp.open && !on_lfoed()) sp_close();
+    if (sp.open && fm1_ms - sp.t > SP_IDLE_MS) sp_close();
+#endif
 #if WT_W2
     if (d) {                                    /* rc13 (card 972): PRESETS cycles the presets (factory, then saved; empty slots skipped) on every
                                                  * page, the sequencer's included. It no longer changes a wavetable: the A TABLE / B TABLE pages do that. */
@@ -4767,7 +4885,7 @@ static void wui_perf(void)
 #define WT_FW_VER X0X_VERSION
 #elif WT_W2                             /* rc20 (card #1447): the build's name, on the landing screen and on ABOUT. Set it with each build (a --release build's version wins) */
 #ifndef WT2_VERSION
-#define WT2_VERSION "rc37"
+#define WT2_VERSION "rc38"
 #endif
 #define WT_FW_VER WT2_VERSION
 #else
@@ -5556,6 +5674,40 @@ static void pop_jl(void)
 #if WT_W2
 /* rc23b (card #1458): the table list, on the jump lists' sheet: whose table, n/all; then eight rows of number, name and
  * group, the oscillator's table a solid bar; the footer says how to leave, or that the table is still being built */
+#if WT_LFOSHAPES
+/* rc38 (card #2464, sketch 04 B): the 10 starters as a 5 x 2 grid of thumbnails drawn from the tables the LFO reads, the picked one a solid
+ * green cell with black ink; under it its name and the drawn slot it replaces, and the two keys */
+#define SP_X0 7
+#define SP_Y0 (POP_TOP + POP_FRAME + 4)
+#define SP_CW 45
+#define SP_CH 62
+static void pop_sp(void)
+{
+    char b[32];
+    int k, i, n;
+    pop_sheet();
+    for (k = 0; k < WT_NFIXSHAPE; k++) {
+        int x = SP_X0 + (k % 5) * SP_CW, y = SP_Y0 + (k / 5) * (SP_CH + 2), on = k == sp.at, lx = 0, ly = 0;
+        const int16_t *tb = wt_lfofix_table(k);
+        uint16_t ink = on ? C_BLACK : POP_GREEN;
+        const int gy = y + 16, gh = SP_CH - 20;
+        char num[4];
+        cv_rect(x + 1, y, SP_CW - 2, SP_CH, on ? POP_GREEN : POP_DIMG);
+        fmt_int(num, k + 1);
+        cv_text(x + 4, y + 2, &FONT_XS, num, ink);
+        for (i = 0; i < WT_LTAB; i += 2) {
+            int px = x + 4 + i * (SP_CW - 10) / (WT_LTAB - 1), py = gy + gh / 2 - ((tb[i] * (gh / 2)) >> 15);
+            if (i) cv_line(lx, ly, px, py, ink);
+            lx = px; ly = py;
+        }
+        {   int px = x + SP_CW - 6, py = gy + gh / 2 - ((tb[WT_LTAB - 1] * (gh / 2)) >> 15); cv_line(lx, ly, px, py, ink); }
+    }
+    str_cpy(b, wt_lfofix_name(sp.at), sizeof b); n = (int)str_len(b);
+    str_cpy(b + n, "  REPLACES USER ", sizeof b - (size_t)n); fmt_int(b + str_len(b), ed_slot + 1);
+    cv_text(120 - text_w(&FONT_S, b) / 2, SP_Y0 + 2 * SP_CH + 10, &FONT_S, b, POP_GREEN);
+    cv_text(120 - text_w(&FONT_S, "KEY 3 LOAD  LFO EXIT") / 2, SP_Y0 + 2 * SP_CH + 36, &FONT_S, "KEY 3 LOAD  LFO EXIT", POP_GREEN);
+}
+#endif
 static void pop_tl(void)
 {
     int8_t ids[WT_TABLE_IDS];
@@ -5622,6 +5774,9 @@ static void wui_content(void)
 #if WT_W2
     if (jl_shown()) kind = 4;                   /* rc17: a jump list */
     if (tl.open) kind = 5;                      /* rc23b: the table list */
+#if WT_LFOSHAPES
+    if (sp.open && on_lfoed()) kind = 6;        /* rc38: the starter-shape picker */
+#endif
     if (wui.popup) kind = 0;                    /* rc14: the metronome / transpose pop-up owns the screen (rc13: no shortcut list under it) */
 #endif
     pop_showing = kind;
@@ -5635,6 +5790,9 @@ static void wui_content(void)
 #if WT_W2
     else if (kind == 4) pop_jl();
     else if (kind == 5) pop_tl();
+#if WT_LFOSHAPES
+    else if (kind == 6) pop_sp();
+#endif
 #endif
 #if WT_P37
     else if (kind == 3) pop_faders();

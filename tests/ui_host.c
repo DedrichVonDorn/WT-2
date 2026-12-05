@@ -628,8 +628,8 @@ int main(int argc, char **argv)
             lfoed_key(8); CHECK(ui_p[P_LFO(1, 0)] == 7, "LFO 2 assigned the shape");
             {   /* the LFO page's shape dial reaches the drawn shapes, and the matrix routes it to the cutoff */
                 int v; wui.page = (int8_t)page_named("LFO 1"); ui_p[P_LFO(0, 0)] = 0;
-                for (v = 0; v < 20; v++) turn(EN_K1, 1);
-                CHECK(ui_p[P_LFO(0, 0)] == 14, "LFO 1 shape dial reaches %d", ui_p[P_LFO(0, 0)]);
+                for (v = 0; v < 30; v++) turn(EN_K1, 1);
+                CHECK(ui_p[P_LFO(0, 0)] == WT_FIXSHAPE0 + WT_NFIXSHAPE - 1, "LFO 1 shape dial reaches %d", ui_p[P_LFO(0, 0)]);   /* rc38: past the drawn ones to the built-in shapes, 24 */
                 CHECK(strcmp(wt_lfoshape_name(7), "BLANK") == 0, "name");
             }
         CHECK(page_named("MASTER FX") < 0, "MASTER FX page present");
@@ -642,7 +642,7 @@ int main(int argc, char **argv)
             CHECK(strcmp(t, "SIDECHAIN") && strcmp(t, "DRUMS") && strcmp(t, "DRUM KIT") && strcmp(t, "DRUM FX") && strcmp(t, "MIXER") && strncmp(t, "DRUM", 4) && strncmp(t, "SOUND ", 6), "drum page present: %s", t);
             for (k = 0; k < 4; k++) if (PAGES[p].l[k]) CHECK(strcmp(PAGES[p].l[k], "DRUM CHANNEL"), "drum channel knob on %s", t);
         }
-        CHECK(P_COUNT == 206, "parameter count %d", P_COUNT);
+        CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206), "parameter count %d", P_COUNT);
         CHECK(page_named("COMPRESS") >= 0 && page_named("UNISON") >= 0, "compress and unison pages");
         CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6 && wt_param_desc[P_OSC(1, O_WARPMODE)].max == 6, "warp mode range %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
         CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST && wt_param_find("DR_KIT") < 0, "UNI_TOP / HYPER names");
@@ -872,7 +872,7 @@ int main(int argc, char **argv)
 #endif
 #endif
             CHECK(!strcmp(ABOUT_LINE[3], FELUCCA_ID), "identity %s", ABOUT_LINE[3]);
-            CHECK(P_COUNT == 206, "still 206 parameters");
+            CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206), "still 206 parameters");
             wui.toast_t = 0;
             wui.page = (int8_t)ai; snap("w2_about");
         }
@@ -882,7 +882,7 @@ int main(int argc, char **argv)
             wt_patch_values("init", params);
             for (int i = 0; i < P_COUNT; i++) ui_p[i] = params[i];
             wui_vsync();
-            CHECK(P_COUNT == 206 && NID <= 256 + 1 && VP_USBOUT == NID - 1, "patch/virtual parameter bounds");   /* rc32: ids 0..255 fit a byte (the two Mix dials); rc37: USB OUT is id 256, the only one past it: a device setting that goes through wui_vset only, never the queue's byte or a lock */
+            CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206) && P_COUNT <= 255 && VP_USBOUT == NID - 1, "patch/virtual parameter bounds");   /* rc38: WT-2 208 (A_INTERP, B_INTERP); every id that reaches the queue's byte or a lock is a patch parameter (< 255, 255 = a lock off); the virtual ids past it go through wui_vset only */   /* rc32: ids 0..255 fit a byte (the two Mix dials); rc37: USB OUT is id 256, the only one past it: a device setting that goes through wui_vset only, never the queue's byte or a lock */
             CHECK(f2 >= 0 && setup >= 0 && route >= 0 && pid[f2][0] == VP_F2_TYPE && pid[setup][3] == VP_F2_F1OUT, "F2 pages and controls");
             CHECK(ui_p[VP_F2_TYPE] == 0 && ui_p[VP_F2_CUTOFF] == 1000 && ui_p[VP_F2_F1OUT] == 0, "old patches default to F2 bypass/F1 out");
             wui.page = (int8_t)f2; wui.popup = 0; wui.sel_down = 0;
@@ -1312,7 +1312,7 @@ int main(int argc, char **argv)
             static int32_t spk[2 * 256], oldb[2 * 256];
             int mi = page_named("MIDI"), k, ok, z, ofs, n0;
             for (k = 0; k < 2 * 256; k++) r[k] = (int16_t)(k == 0 ? 32767 : k == 1 ? -32768 : ((k * 7919) % 65536) - 32768);
-            CHECK(P_COUNT == 206 && VP_USBOUT >= P_COUNT, "USB OUT is not a patch parameter (P_COUNT %d, id %d)", P_COUNT, VP_USBOUT);
+            CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206) && VP_USBOUT >= P_COUNT, "USB OUT is not a patch parameter (P_COUNT %d, id %d)", P_COUNT, VP_USBOUT);
             CHECK(wt_usbout_q12(0) == 0 && wt_usbout_q12(WT_USBOUT_DEF) == 2048 && wt_usbout_q12(100) == WT_USBOUT_Q12_MAX && wt_usbout_q12(101) == WT_USBOUT_Q12_MAX, "USB OUT curve %d %d %d", (int)wt_usbout_q12(0), (int)wt_usbout_q12(50), (int)wt_usbout_q12(100));
             for (k = 1, ok = 1; k <= 100; k++) ok &= wt_usbout_q12(k) >= wt_usbout_q12(k - 1);
             CHECK(ok, "USB OUT curve not monotonic");
@@ -1948,7 +1948,7 @@ int main(int argc, char **argv)
         CHECK(pg >= 0 && pg == page_named("ENV 3") + 1 && PAGES[pg].kind == K_DIALS && PAGES[pg].btn == B_ENV, "rc17: ENV HOLD page");
         CHECK(pg >= 0 && pid[pg][0] == P_ENV(0, E_HLD) && pid[pg][1] == P_ENV(1, E_HLD) && pid[pg][2] == P_ENV(2, E_HLD) && pid[pg][3] < 0, "rc17: ENV HOLD knobs");
         CHECK(pg >= 0 && !strcmp(PAGES[pg].l[0], "AMP HOLD") && !strcmp(PAGES[pg].l[1], "ENV 2 HOLD") && !strcmp(PAGES[pg].l[2], "ENV 3 HOLD") && !PAGES[pg].l[3], "rc17: ENV HOLD labels");
-        CHECK(NPAGE == 75 && P_COUNT == 206, "rc18: %d pages (rc33: +3, rc36: ENV DELAY), %d parameters", NPAGE, P_COUNT);
+        CHECK(NPAGE == 75 && P_COUNT == (WT_NODRUMS ? 208 : 206), "rc18: %d pages (rc33: +3, rc36: ENV DELAY), %d parameters", NPAGE, P_COUNT);
         {   static const char *const RG[7] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV DELAY", "ENV 2 GOES TO", "ENV 3 GOES TO"};
             wui.page = (int8_t)page_named("SAVE");
             for (r = 0, ok = 1; r < 7; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }
@@ -2558,6 +2558,117 @@ int main(int argc, char **argv)
         CHECK(!tl.open && wui.navbtn == B_EDIT, "rc23b: EDIT held on OSC A is not its page list any more (navbtn %d)", wui.navbtn);
         sim_buttons &= ~(1u << B_EDIT); frame(); frame();
         wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+    }
+#endif
+#if WT_LFOSHAPES
+    /* ---- rc38 (cards #2464, #2462): the LFO SHAPE page names the built-in shapes 15..24; SHAPE PUT / GET / SAVE (19 1A 1B) and LIVE (1C) ---- */
+    {
+        uint8_t o[480], q[160];
+        uint32_t rl;
+        int k, s0 = fs_saves;
+        wt_lfoshape_t keep = ushp[3], sh;
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+        CHECK(!strcmp(wui_enum(P_LFO(0, 0), 15), "SHARK FIN") && !strcmp(wui_enum(P_LFO(0, 0), 21), "STAIRS UP 4") && !strcmp(wui_enum(P_LFO(1, 0), 24), "PULSE 12"),
+              "rc38: built-in shape names (%s / %s / %s)", wui_enum(P_LFO(0, 0), 15), wui_enum(P_LFO(0, 0), 21), wui_enum(P_LFO(1, 0), 24));
+        CHECK(!strcmp(wui_enum(P_LFO(0, 0), 14), wt_lfoshape_name(7)) && !strcmp(wui_enum(P_LFO(0, 0), 6), "SAW DOWN"), "rc38: 0..14 named as before");
+        q[0] = 0x1A; q[1] = 3; rl = wui_sysex(q, 2, o);
+        CHECK(rl == 4 + 3 + 3 * 49 + 1 && o[4] == 0x1A && o[5] == 0 && o[6] == 3, "rc38: SHAPE GET (len %u, status %d)", rl, o[5]);
+        CHECK(sx_rd16(o + 7) == keep.n && sx_rd16(o + 10) == keep.x[0] && sx_rd16(o + 7 + 3 * 17) == keep.y[0], "rc38: SHAPE GET values");
+        wt_lfofix_points(5, &sh);                  /* PUMP into drawn slot 4 (LFO SHAPE 10) */
+        q[0] = 0x19; q[1] = 3; sx_wr16(q + 2, sh.n);
+        for (k = 0; k < 16; k++) { sx_wr16(q + 5 + 3 * k, sh.x[k]); sx_wr16(q + 53 + 3 * k, sh.y[k]); sx_wr16(q + 101 + 3 * k, sh.c[k]); }
+        rl = wui_sysex(q, 149, o);
+        CHECK(rl == 8 && o[4] == 0x19 && o[5] == 0 && o[6] == 3, "rc38: SHAPE PUT (len %u, status %d)", rl, o[5]);
+        CHECK(!memcmp(&ushp[3], &sh, sizeof sh), "rc38: SHAPE PUT set the slot");
+        CHECK(!memcmp(synth.lfo_tab[3], wt_lfofix_table(5), sizeof synth.lfo_tab[3]), "rc38: SHAPE PUT reached the LFO table");
+        CHECK(fs_saves == s0, "rc38: SHAPE PUT wrote the flash");
+        rl = wui_sysex(q, 148, o); CHECK(o[5] == 3, "rc38: a short SHAPE PUT was taken (%d)", o[5]);
+        q[1] = 8; rl = wui_sysex(q, 149, o); CHECK(o[5] == 4, "rc38: SHAPE PUT to slot 8 was taken (%d)", o[5]);
+        q[0] = 0x1A; q[1] = 9; rl = wui_sysex(q, 2, o); CHECK(o[5] == 4, "rc38: SHAPE GET slot 9 answered (%d)", o[5]);
+        q[0] = 0x1B; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 7 && o[4] == 0x1B && o[5] == 0 && fs_saves > s0, "rc38: SHAPE SAVE (len %u, status %d, saves %d)", rl, o[5], fs_saves - s0);
+        ushp[3] = keep; wt_synth_set_shape(&synth, 3, &ushp[3]);
+        CHECK(lfs_load() && !memcmp(&ushp[3], &sh, sizeof sh), "rc38: SHAPE SAVE stored the slot");
+        ushp[3] = keep; wt_synth_set_shape(&synth, 3, &ushp[3]);
+        q[0] = 0x1B; rl = wui_sysex(q, 1, o);
+        q[0] = 0x1C; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 4 + 2 + 3 * 7 + 1 && o[4] == 0x1C && o[5] == 0, "rc38: LIVE (len %u)", rl);
+        CHECK(sx_rd16(o + 6) == wt_synth_active_voices(&synth) && sx_rd16(o + 21) >= 0 && sx_rd16(o + 21) <= 1000 && sx_rd16(o + 24) >= 0 && sx_rd16(o + 24) <= 1000,
+              "rc38: LIVE values (%d voices, A %d, B %d)", sx_rd16(o + 6), sx_rd16(o + 21), sx_rd16(o + 24));
+        if (!wt_synth_active_voices(&synth)) CHECK(sx_rd16(o + 21) == ui_p[P_OSC(0, O_WTPOS)], "rc38: LIVE with no voice is the knob");
+        q[0] = 0x1D; rl = wui_sysex(q, 1, o); CHECK(rl == 7 && o[4] == 0x7F && o[5] == 0x1D, "rc38: 1D is still unknown");
+        q[0] = 0x20; rl = wui_sysex(q, 1, o); CHECK(rl == 7 && o[4] == 0x7F && o[5] == 0x20, "rc38: 20 (kept for the sequence spec) is still unknown");
+    }
+    /* ---- rc38 (card #2464, sketch 04 B): the starter-shape picker on SHAPE DRAW / SHAPE CURVE ---- */
+    {
+        int kb = -1, k, p0, i;
+        wt_lfoshape_t keep = ushp[2], want;
+        for (k = 0; k < NKEYS; k++) if (black_slot[k] == 2) { kb = k; break; }
+        wui_load_patch(0); drain(); wui_sync(); wui.toast_t = 0;
+        wui.page = (int8_t)page_named("SHAPE DRAW"); ed_slot = 2; frame();
+        p0 = wui.patch;
+        turn(EN_PRESET, 1);
+        CHECK(sp.open && sp.at == 0 && wui.patch == p0, "rc38: PRESETS on SHAPE DRAW opens the picker (open %d at %d, patch %d)", sp.open, sp.at, wui.patch);
+        CHECK(pop_showing == 6, "rc38: the picker is drawn (%d)", pop_showing);
+        turn(EN_PRESET, 1); turn(EN_PRESET, 1); CHECK(sp.at == 2, "rc38: PRESETS moves the highlight (%d)", sp.at);
+        turn(EN_PRESET, -3); CHECK(sp.at == WT_NFIXSHAPE - 1, "rc38: the highlight wraps (%d)", sp.at);
+        turn(EN_PRESET, 2); CHECK(sp.at == 1, "rc38: and back round (%d)", sp.at);
+        for (k = 0; k < NKEYS; k++) if (black_slot[k] == 0) break;
+        sim_keys = 1u << k; frame(); sim_keys = 0; frame();
+        CHECK(sp.open && !memcmp(&ushp[2], &keep, sizeof keep), "rc38: another black key does nothing while the picker is up");
+        CHECK(kb >= 0, "black key 3");
+        sim_keys = 1u << kb; frame(); sim_keys = 0; frame();
+        wt_lfofix_points(1, &want);
+        CHECK(!sp.open && !memcmp(&ushp[2], &want, sizeof want), "rc38: key 3 loads 2 FINS into USER 3 (open %d)", sp.open);
+        CHECK(!memcmp(synth.lfo_tab[2], wt_lfofix_table(1), sizeof synth.lfo_tab[2]), "rc38: the LFO plays it");
+        CHECK(wui.toast_t && !strcmp(wui.toast, "USER 3") && !strcmp(wui.toast2, "2 FINS"), "rc38: the toast (%s / %s)", wui.toast, wui.toast2);
+        wui.toast_t = 0;
+        turn(EN_PRESET, 1); CHECK(sp.open, "rc38: opens again");
+        press(B_LFO); CHECK(!sp.open && !memcmp(&ushp[2], &want, sizeof want) && !strcmp(PAGES[wui.page].title, "SHAPE DRAW"), "rc38: LFO closes it, nothing changes (%s)", PAGES[wui.page].title);
+        turn(EN_PRESET, 1); CHECK(sp.open, "rc38: opens again");
+        for (i = 0; i < 200; i++) frame();
+        CHECK(!sp.open, "rc38: 3 s without a turn closes it");
+        wui.page = (int8_t)page_named("SHAPE CURVE"); frame();
+        turn(EN_PRESET, 1); CHECK(sp.open && wui.patch == p0, "rc38: SHAPE CURVE has it too"); press(B_LFO);
+        wui.page = (int8_t)page_named("LFO 1"); frame();
+        turn(EN_PRESET, 1); CHECK(!sp.open && wui.patch != p0, "rc38: PRESETS elsewhere still steps the presets (%d)", wui.patch);
+        ushp[2] = keep; wt_synth_set_shape(&synth, 2, &ushp[2]);
+        wui_load_patch(0); drain(); wui_sync(); wui.toast_t = 0;
+    }
+    /* ---- rc38 (card #2463): A_INTERP / B_INTERP (WT-2's 207th and 208th): the store keeps 9 patches an object, the OIN1 footer, older objects and editors ---- */
+    {
+        int16_t v[P_COUNT], r[P_COUNT];
+        uint8_t o[480], q[8];
+        uint32_t rl;
+        int k, slot = 10;
+        CHECK(UPER == 9 && NUSER == 18, "rc38: still %d user patches (%d an object)", NUSER, UPER);
+        wt_patch_values("init", v);
+        CHECK(v[P_A_INTERP] == WT_INTERP_SPECTRAL && v[P_B_INTERP] == WT_INTERP_SPECTRAL, "rc38: the init patch is Spectral");
+        v[P_A_INTERP] = WT_INTERP_STEP; v[P_B_INTERP] = WT_INTERP_LINEAR; v[P_OSC(0, O_WTPOS)] = 333;
+        CHECK(!user_write(slot, "INTERP T", v), "rc38: save");
+        CHECK(!user_read(slot, r) && !memcmp(r, v, sizeof r), "rc38: read back (A %d B %d)", r[P_A_INTERP], r[P_B_INTERP]);
+        CHECK(fs_len[UOBJ[1]] == (int)(sizeof(st_head_t) + UPER * (12 + 2 * WT_PSTORE) + OIN_BYTES), "rc38: object length %d", fs_len[UOBJ[1]]);
+        CHECK(((st_head_t *)fs_obj[UOBJ[1]])->nparams == WT_PSTORE, "rc38: records stay 206 wide (an older firmware reads them)");
+        v[P_A_INTERP] = WT_INTERP_LINEAR; v[P_B_INTERP] = WT_INTERP_SPECTRAL;
+        CHECK(!user_write(slot + 1, "INTERP U", v) && !user_read(slot, r) && r[P_A_INTERP] == WT_INTERP_STEP && r[P_B_INTERP] == WT_INTERP_LINEAR, "rc38: a neighbour's save keeps the footer");
+        CHECK(!user_read(slot + 1, r) && r[P_A_INTERP] == WT_INTERP_LINEAR && r[P_B_INTERP] == WT_INTERP_SPECTRAL, "rc38: the neighbour's own");
+        fs_len[UOBJ[1]] -= OIN_BYTES;           /* an object as an older firmware writes it: no footer */
+        memset(fs_obj[UOBJ[1]] + fs_len[UOBJ[1]], 0, OIN_BYTES);
+        CHECK(!user_read(slot, r) && r[P_A_INTERP] == WT_INTERP_SPECTRAL && r[P_B_INTERP] == WT_INTERP_SPECTRAL && r[P_OSC(0, O_WTPOS)] == 333, "rc38: no footer: Spectral, the rest as stored");
+        CHECK(!user_write(slot, 0, 0), "rc38: erase"); user_write(slot + 1, 0, 0);
+        /* an older editor: PUT the first 206, COMMIT: the two are Spectral */
+        wt_patch_values("init", v); v[P_A_INTERP] = WT_INTERP_STEP;
+        for (k = 0; k < P_COUNT; k++) xstage[k] = (int16_t)(k < WT_PSTORE ? v[k] : WT_INTERP_STEP);
+        xstaged = WT_PSTORE;
+        {   uint8_t c[14] = {5, 4, 0, 'O', 'L', 'D', 0, 0, 0, 0, 0, 0, 0, 0};
+            rl = wui_sysex(c, 14, o);
+            CHECK(rl == 7 && o[5] == 0, "rc38: COMMIT after 206 (status %d)", o[5]);
+        }
+        CHECK(!user_read(4, r) && r[P_A_INTERP] == WT_INTERP_SPECTRAL && r[P_B_INTERP] == WT_INTERP_SPECTRAL, "rc38: an older editor's patch is Spectral (%d %d)", r[P_A_INTERP], r[P_B_INTERP]);
+        user_write(4, 0, 0);
+        q[0] = 1; rl = wui_sysex(q, 1, o);
+        CHECK(o[6] == (P_COUNT & 127) && o[7] == (P_COUNT >> 7), "rc38: HELLO says %d parameters", o[6] | (o[7] << 7));
+        user_scan();
     }
 #endif
     /* ---- rc25 (card #1462): your own tables, through the same message handler the keyboard uses (wui_sysex) ---- */

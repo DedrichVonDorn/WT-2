@@ -73,6 +73,11 @@ int wt_table_build_levels(wt_table_t *t, const char *name, const int16_t *frames
 int wt_table_build(wt_table_t *t, const char *name, const int16_t *frames, int nframes);   /* uses wt_cfg.morph */
 int wt_table_build_ex(wt_table_t *t, const char *name, const int16_t *frames, int nframes, int morph);
 void wt_table_free(wt_table_t *t);
+/* rc38 (card #2463, Manish 2026-12-04: "blend = smooth spectral in-between frames"): the packer's / editor's Smooth. nsrc frames
+ * (WT_N int16 each) in, nout out, spaced evenly from the first frame to the last; a frame that lands on a source frame is that frame,
+ * the others are spectral blends of their two neighbours (the same blend and loudness match the factory tables' in-between frames use,
+ * so nout = (nsrc - 1) * E + 1 gives exactly those frames). Host / editor only (wt_tables.c, libm). 0 ok, -1 bad counts / memory. */
+int wt_smooth_frames(const int16_t *src, int nsrc, int nout, int16_t *out);
 int wt_table_bytes(const wt_table_t *t);    /* RAM used by the built levels */
 /* looping samples for the noise oscillator's sample layer (mono 44.1 kHz int16, at most 65535 samples) */
 #define WT_NSAMPLES 4
@@ -163,8 +168,24 @@ enum {
     P_FDR7 = P_FDR0 + 7,                        /* WT-2 (FM-1 has no faders): this slot is RV_LCUT. See WT_RV_LCUT_OFF. */
     P_DR_ACCENT,                                /* the LOUD drum accent: -127..127 = relative to the step's velocity, 128..255 = fixed velocity (value - 128) */
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
+#if WT_NODRUMS
+    P_A_INTERP, P_B_INTERP,                     /* rc38 (card #2463): WT-2 only, the 207th and 208th: how an oscillator reads between its frames (WT_INTERP_*) */
+#endif
     P_COUNT
 };
+/* rc38 (card #2463, Manish 2026-12-04, widget t450s1736 "2b"): A_INTERP / B_INTERP, "Between frames": 0 Spectral (what every patch did before:
+ * the oscillator crossfades between the table's internal frames, which for a table built with spectral in-between frames are those),
+ * 1 Linear (a plain crossfade between the STORED frames, skipping the in-between ones), 2 Step (the nearest stored frame, no crossfade).
+ * 0 is the default and what a patch without the words loads as, so every older patch sounds exactly as before. For a table that has no
+ * in-between frames (every packed table on the keyboard but the first three factory ones) Spectral and Linear are the same.
+ * The keyboard's flash records stay WT_PSTORE (206) words wide (so 9 patches still fit each of the two objects: 208-word records would
+ * fit only 8); the two words ride in a per-object footer (wt_ui.c, "OIN1"). An older firmware ignores that footer and plays Spectral.
+ * The patch SysEx carries P_COUNT (HELLO says 208); a COMMIT of only the first 206 (an older editor) loads the two as Spectral. */
+#define WT_PSTORE 206
+enum { WT_INTERP_SPECTRAL, WT_INTERP_LINEAR, WT_INTERP_STEP, WT_INTERP_N };
+#if WT_NODRUMS
+#define P_OSC_INTERP(o) (P_A_INTERP + (o))
+#endif
 #if WT_NODRUMS
 /* WT-2 rc15 (card #1058): the reverb's PRE-DELAY rides in the drums' MIDI channel slot (WT-2 has no drum channel: wt_midi_in
  * sends every channel to the synth). Stored as ms + WT_RV_PRE0 (17), so every patch made before it, which holds a channel
@@ -195,7 +216,11 @@ static inline int wt_rv_pack(int ms, int hc)
 }
 #define P_RV_SPACE P_DR_RVSEND   /* WT-2: the reverb space rides in the drums' unused reverb send slot; still 206 parameters */
 #endif
-_Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
+#if WT_NODRUMS
+_Static_assert(P_COUNT == 208, "WT-2: 208 parameters (rc38: + A_INTERP, B_INTERP)");
+#else
+_Static_assert(P_COUNT == 206, "WT-1: the patch store is 206 parameters");
+#endif
 /* WT-2 Clipper: the last stage before the output (after the gain rider). It reuses five drum slots WT-2 never plays,
  * stored with an offset so every patch made before it (which holds the drum defaults there) loads as the default:
  * Soft, Drive 0 dB, Threshold 0 dB, Mix 100 %, Output 0 dB, which is the same as the plain clamp at full scale.
@@ -264,6 +289,16 @@ typedef struct { uint8_t n; uint8_t x[WT_SHP_PTS]; int8_t y[WT_SHP_PTS], c[WT_SH
 void wt_lfoshape_default(int k, wt_lfoshape_t *o);
 const char *wt_lfoshape_name(int k);
 void wt_lfoshape_table(const wt_lfoshape_t *sh, int16_t out[WT_LTAB]);
+/* rc38 (card #2464, Manish 2026-12-04): 10 built-in, read-only LFO shapes after the 8 drawn ones: LFO SHAPE 15..24 (WT_FIXSHAPE0 + k).
+ * Our own drawings of generic forms (core/wt_lfofix.h), kept as constant 128-entry tables (core/wt_lfofix_tab.inc, made from the points by
+ * tools/gen_lfofix.c with wt_lfoshape_table itself, so they are the same numbers a drawn shape of those points gives; tests/lfo_test.c checks it).
+ * Only the range of LFO1_SHAPE / LFO2_SHAPE grows (0..14 -> 0..24); still 206 parameters, nothing else in the patch changes. Firmware before rc38
+ * reads 15..24 as drawn slot (v - 7) & 7: a patch using one plays another shape there (accepted by Manish). */
+#define WT_NFIXSHAPE 10
+#define WT_FIXSHAPE0 (7 + WT_NUSHAPE)
+const char *wt_lfofix_name(int k);                       /* k 0..WT_NFIXSHAPE-1 */
+void wt_lfofix_points(int k, wt_lfoshape_t *o);          /* the points the table was made from (for editors: copy one into a drawn slot) */
+const int16_t *wt_lfofix_table(int k);                   /* the constant 128-entry table */
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
 #define P_ENV(n, f) (P_ENV0 + (n) * E_SIZE + (f))
 #define P_LFO(n, f) (P_LFO0 + (n) * 2 + (f))

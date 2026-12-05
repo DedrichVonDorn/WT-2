@@ -827,9 +827,10 @@ int main(int argc, char **argv)
             wui.page = (int8_t)sx; frame(); turn(EN_K2, -1); drain();
             CHECK(wt_xm_dry(synth.p[P_SYN_DRIVE]) == 31 && wt_xm_knob(synth.p[P_SYN_DRIVE]) == ui_p[P_SYN_DRIVE] && ui_p[VP_SYN_MIX] == 69, "turning the Mix keeps the drive (word %d, mix dial %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
             wui.page = (int8_t)cp; frame(); turn(EN_K2, 1); drain();
-            CHECK(wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19 && wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == -40, "the compressor's Mix, still bypassed with its amount kept (word %d)", synth.p[P_FX0 + FX_COMP]);
+            /* card #2402 (Manish 2026-12-04): the Mix turned up switches the bypassed compressor back on, its amount kept (rc32 to rc37: it stayed bypassed) */
+            CHECK(wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19 && wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == 40, "#2402: the compressor's Mix up, ON with its amount kept (word %d)", synth.p[P_FX0 + FX_COMP]);
             turn(EN_K1, 1); drain();
-            CHECK(wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == -41 && wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19, "turning the compressor's amount changes it, keeps it bypassed and keeps its Mix (word %d)", synth.p[P_FX0 + FX_COMP]);
+            CHECK(wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == 41 && wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19, "turning the compressor's amount changes it and keeps its Mix (word %d)", synth.p[P_FX0 + FX_COMP]);
             {   int16_t want = synth.p[P_FX0 + FX_COMP];                      /* a patch change brings the words of the patch, the dials follow */
                 for (k = 0; k < P_COUNT; k++) wpatch[k] = synth.p[k];
                 wpatch[P_SYN_DRIVE] = (int16_t)wt_xm_pack(33, 90); wpatch[P_FX0 + FX_DRIVE] = (int16_t)wt_xm_pack(44, 55);
@@ -1004,9 +1005,74 @@ int main(int argc, char **argv)
                     }
                     CHECK(fx_flag_id(page_named("FX RESET")) < 0 && fx_flag_id(page_named("FILTER")) < 0 && fx_flag_id(amp) < 0, "rc15: a pill on a page without an effect");
                     CHECK(fx_flag_id(page_named("DELAY")) == fx_flag_id(page_named("DELAY 2")) && fx_flag_id(page_named("REVERB")) == fx_flag_id(page_named("REVERB 2")), "rc15: one flag per effect");
-                    /* a knob turned while OFF changes the amount and stays OFF */
-                    wui.page = (int8_t)page_named("REVERB"); ui_p[P_FX_RVSEND] = -40; frame();
-                    turn(EN_K1, 1); CHECK(ui_p[P_FX_RVSEND] < 0 && ui_p[P_FX_RVSEND] != -40, "rc15: SYNTH SEND while OFF %d", ui_p[P_FX_RVSEND]);
+                    /* card #2402 (Manish 2026-12-04): the effect's own knob turned while OFF switches it back on from the kept amount (rc15 to rc37 kept it OFF) */
+                    {   static const char *const WP[] = {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB"};
+                        static const int16_t WV[] = {-3, -400, -60, -40, -40};
+                        for (k = 0; k < 5; k++) {
+                            pg = page_named(WP[k]); id = fx_flag_id(pg);
+                            CHECK(pg >= 0 && pid[pg][0] == id, "#2402: %s K1 is its switch", WP[k]);
+                            if (pg < 0 || id < 0) continue;
+                            wui.page = (int8_t)pg; ui_p[id] = WV[k]; frame(); drain();
+                            CHECK(!fx_flag_on(id), "#2402: %s starts OFF", WP[k]);
+                            turn(EN_K1, 1); drain();
+                            CHECK(fx_flag_on(id) && ui_p[id] > -WV[k] - 1, "#2402: %s K1 up from OFF is ON (%d)", WP[k], ui_p[id]);
+                            CHECK(wt_xmix_which(id) >= 0 ? wt_xm_knob(synth.p[id]) == ui_p[id] : synth.p[id] == ui_p[id], "#2402: %s ON reached the synth (%d)", WP[k], synth.p[id]);
+                            ui_p[id] = WV[k]; frame(); turn(EN_K1, -1); drain();
+                            CHECK(ui_p[id] >= 0, "#2402: %s K1 down from OFF is not bypassed (%d)", WP[k], ui_p[id]);
+                        }
+                        /* SYNTH SEND on DELAY at 1 % turned to 0 is 0, not OFF; it stays a plain 0 */
+                        pg = page_named("DELAY"); wui.page = (int8_t)pg; ui_p[P_FX_DLSEND] = 1; frame(); turn(EN_K1, -1); drain();
+                        CHECK(ui_p[P_FX_DLSEND] == 0 && synth.p[P_FX_DLSEND] == 0, "#2402: SYNTH SEND to 0 is 0 (%d)", ui_p[P_FX_DLSEND]);
+                        /* the same send on SYNTH FX (K3, not the page's switch) did it already; it still does */
+                        wui.page = (int8_t)page_named("SYNTH FX"); ui_p[P_FX_DLSEND] = -50; frame(); turn(EN_K3, 1); drain();
+                        CHECK(ui_p[P_FX_DLSEND] > 0, "#2402: DELAY SEND on SYNTH FX from OFF %d", ui_p[P_FX_DLSEND]);
+                        /* a Mix turned up switches its effect on with the kept type / amount; turned down it does not */
+                        wui.page = (int8_t)page_named("SYNTH FX 2"); ui_p[P_SYN_DIST] = -3; ui_p[VP_SYN_MIX] = 50; frame();
+                        turn(EN_K2, -1); drain(); CHECK(ui_p[P_SYN_DIST] == -3, "#2402: distortion MIX down leaves it OFF (%d)", ui_p[P_SYN_DIST]);
+                        turn(EN_K2, 1); drain(); CHECK(ui_p[P_SYN_DIST] == 3 && synth.p[P_SYN_DIST] == 3, "#2402: distortion MIX up is ON, the type kept (%d)", ui_p[P_SYN_DIST]);
+                        wui.page = (int8_t)page_named("COMPRESS"); ui_p[P_FX0 + FX_COMP] = -60; ui_p[VP_COMP_MIX] = 50; frame();
+                        turn(EN_K2, 1); drain(); CHECK(ui_p[P_FX0 + FX_COMP] == 60 && wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == 60, "#2402: compressor MIX up is ON (%d)", ui_p[P_FX0 + FX_COMP]);
+                        {   int cp2 = page_named("CLIPPER");
+                            wui.page = (int8_t)cp2; ui_p[P_CLIP_TYPE] = -3; ui_p[P_CLIP_MIX] = 200; frame();
+                            CHECK(pid[cp2][2] == P_CLIP_MIX, "#2402: CLIPPER K3 is MIX");
+                            turn(EN_K3, 1); drain(); CHECK(ui_p[P_CLIP_TYPE] == 3 && synth.p[P_CLIP_TYPE] == 3, "#2402: clipper MIX up is ON, the type kept (%d)", ui_p[P_CLIP_TYPE]);
+                            ui_p[P_CLIP_TYPE] = 1; wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 1);
+                        }
+                        /* the EQ has no send: a band's gain away from 0 sets EQ ON (and brings back that band); back to 0 leaves EQ ON */
+                        {   static const int GI[3] = {P_EQ_LOW, P_EQ_MID, P_EQ_HIGH}, FI[3] = {P_EQ_LOWF, P_EQ_MIDF, P_EQ_HIGHF};
+                            int e2 = page_named("EQ"), f0;
+                            for (k = 0; k < 3; k++) {
+                                wui.page = (int8_t)e2; ui_p[P_EQ_ON] = 0; ui_p[GI[k]] = 0; f0 = ui_p[FI[k]] < 0 ? -ui_p[FI[k]] : ui_p[FI[k]]; ui_p[FI[k]] = (int16_t)-f0;
+                                wq_put(WC_PARAM, (uint8_t)P_EQ_ON, 0); frame(); drain();
+                                turn(k == 0 ? EN_K1 : k == 1 ? EN_K2 : EN_K3, k == 1 ? -1 : 1); drain();
+                                CHECK(ui_p[P_EQ_ON] == 1 && synth.p[P_EQ_ON] == 1, "#2402: EQ gain %d moved sets EQ ON (%d)", k, ui_p[P_EQ_ON]);
+                                CHECK(ui_p[FI[k]] == f0 && synth.p[FI[k]] == f0, "#2402: EQ band %d back (freq %d)", k, ui_p[FI[k]]);
+                                turn(k == 0 ? EN_K1 : k == 1 ? EN_K2 : EN_K3, k == 1 ? 1 : -1); drain();
+                                CHECK(ui_p[GI[k]] == 0 && ui_p[P_EQ_ON] == 1, "#2402: EQ gain %d back to 0 leaves EQ ON (gain %d on %d)", k, ui_p[GI[k]], ui_p[P_EQ_ON]);
+                            }
+                            /* the EQ's pill still switches it off and on */
+                            turn_sel(EN_ALGO, -1); CHECK(ui_p[P_EQ_ON] == 0, "#2402: SEL + ALGORITHM still turns EQ OFF");
+                            turn_sel(EN_ALGO, 1); CHECK(ui_p[P_EQ_ON] == 1, "#2402: SEL + ALGORITHM still turns EQ ON");
+                        }
+                        /* audible: the delay bypassed is silent after the note; SYNTH SEND turned up on DELAY brings the echoes */
+                        {   static int16_t ab[2 * 4096]; double eo = 0, en = 0; int m, r;
+                            pg = page_named("DELAY"); wui.page = (int8_t)pg;
+                            for (r = 0; r < 2; r++) {
+                                double *e = r ? &en : &eo;
+                                if (!r) { ui_p[P_FX_DLSEND] = -90; wq_put(WC_PARAM, (uint8_t)P_FX_DLSEND, -90); }
+                                else turn(EN_K1, 1);
+                                drain(); wt_synth_all_off(&synth);
+                                for (m = 0; m < 600; m++) wt_synth_render(&synth, ab, 64);
+                                wt_synth_note_on(&synth, 60, 110); wt_synth_render(&synth, ab, 1024); wt_synth_note_off(&synth, 60);
+                                for (m = 0; m < 3; m++) wt_synth_render(&synth, ab, 4096);
+                                wt_synth_render(&synth, ab, 4096);
+                                for (m = 0; m < 2 * 4096; m++) *e += (double)ab[m] * ab[m];
+                            }
+                            CHECK(ui_p[P_FX_DLSEND] > 0 && en > eo * 4 + 1000, "#2402: the delay heard after SYNTH SEND up (bypassed %.0f, on %.0f)", eo, en);
+                            ui_p[P_FX_DLSEND] = 0; wq_put(WC_PARAM, (uint8_t)P_FX_DLSEND, 0); drain(); wt_synth_all_off(&synth);
+                        }
+                    }
+                    wui.page = (int8_t)page_named("REVERB"); frame();
                     wui_value(b, P_FX_RVSEND, 40); CHECK(strcmp(b, "BYPASSED"), "rc15: knob text");
                     CHECK(strcmp(wui_enum(P_FX_RVSEND, -40) ? wui_enum(P_FX_RVSEND, -40) : "", "BYPASSED"), "rc15: the pill's own knob does not read BYPASSED");
                     /* ON from nothing kept: a usable amount */

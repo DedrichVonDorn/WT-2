@@ -522,6 +522,29 @@ static void fx_flag_set(int id, int on)
     wq_put(WC_PARAM, (uint8_t)id, (int16_t)nv);
     wui.dirty = 1;
 }
+/* card #2402 (Manish 2026-12-04 6:34 PM CT; "check all the effects for this, including the EQs"): the knobs that switch an effect back on when it is OFF.
+ * An amount or send that is itself the switch (DISTORT, CHORUS MIX, COMPRESS AMOUNT, DELAY / REVERB SYNTH SEND) does it in wui_knob: a turn stores the
+ * kept amount positive. Here, the knobs that are not the switch: a Mix turned up (the distortion's, the compressor's, the clipper's) switches its effect on
+ * with the kept type or amount; the EQ has no send: a band's gain moved away from 0 sets EQ ON and brings back that band if it was bypassed (a negative
+ * frequency). A gain back to 0 leaves EQ ON as it is. Only an effect that is OFF is touched; a type Off (0, not bypassed) stays Off. */
+static void fx_wake(int id, int32_t d, int v)
+{
+    int fl = -1, fi;
+    if (id == P_EQ_LOW || id == P_EQ_MID || id == P_EQ_HIGH) {
+        if (!v) return;
+        if (!ui_p[P_EQ_ON]) fx_flag_set(P_EQ_ON, 1);
+        fi = id == P_EQ_LOW ? P_EQ_LOWF : id == P_EQ_MID ? P_EQ_MIDF : P_EQ_HIGHF;
+        if (ui_p[fi] < 0) { ui_p[fi] = (int16_t)-ui_p[fi]; wq_put(WC_PARAM, (uint8_t)fi, ui_p[fi]); wui.dirty = 1; }
+        return;
+    }
+    if (d <= 0) return;
+    if (id == VP_SYN_MIX) fl = P_SYN_DIST;
+    else if (id == VP_COMP_MIX) fl = P_FX0 + FX_COMP;
+#if WT_NODRUMS
+    else if (id == P_CLIP_MIX) fl = P_CLIP_TYPE;
+#endif
+    if (fl >= 0 && ui_p[fl] < 0) fx_flag_set(fl, 1);
+}
 #endif
 static const char *wui_enum(int id, int v)      /* the parameter's value as text, or 0 for a number */
 {
@@ -2112,13 +2135,13 @@ static void wui_knob(int k, int32_t d)
     }
 #endif
     if (id < P_COUNT && ui_p[id] < 0 && wt_param_byp(id)) v = -ui_p[id] + (int)d * step;   /* a bypassed effect: turning it switches it back on from its kept amount */
-#if WT_W2
-    {   int keep_off = id < P_COUNT && ui_p[id] < 0 && id == fx_flag_id(wui.page);           /* rc15: unless the page's pill is the switch: the amount changes, OFF stays */
-        if (keep_off) { v = v < 1 ? 1 : v > pmax(id) ? pmax(id) : v; v = -v; if (v == ui_p[id]) return; ui_p[id] = (int16_t)v; wq_put(WC_PARAM, (uint8_t)id, (int16_t)v); wui.dirty = 1; return; }
-    }
-#endif
+    /* card #2402 (Manish 2026-12-04 6:34 PM CT, "raising the send or an EQ gain turns the effect back on"): the line above is now the rule on every page,
+     * the pill's own knob too (rc15 to rc37 kept the effect OFF on its own page while the knob changed the kept amount). As the app and the editor do. */
     if (v < pmin(id)) v = pmin(id);
     if (v > pmax(id)) v = pmax(id);
+#if WT_W2
+    fx_wake(id, d, v);                                 /* card #2402: a Mix turned up, or an EQ gain away from 0, switches its effect on */
+#endif
     if (id == P_OSC(0, O_WTPOS) || id == P_OSC(1, O_WTPOS)) {   /* WT POS stops on each stored frame (a clean saw, square ...) when the knob passes it */
         const wt_table_t *tb = UI_TAB(ui_p[id - O_WTPOS + O_TABLE]);
         int fi, old = ui_p[id];

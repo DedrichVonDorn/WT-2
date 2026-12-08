@@ -4,6 +4,12 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Newer FM-1 flash chip (UC25HQ80) accepted (rc40, branch cursor/wt2-rc40-flash-id, on rc39, Dec 8, 2026)
+- **Why:** TheFirmwareHub.com's heads-up (Dec 8, 2026): FM-1 units sold since autumn 2026 carry a UC25HQ80 flash, JEDEC id 0xB36014, instead of the Puya P25Q80 (0x856014). Same size (1 MiB), the same plain SPI NOR commands. Up to rc39 our firmware took that chip for unknown, so patches and settings stayed in RAM ("flash error") and the unit could not start an update from the app.
+- **Now:** the boot check accepts both ids (856014 and B36014), so saves go to the flash and updates from the app work on both chips. The SMK-37 Pro build accepts B36014 as well. The rescue tool (`tools/fm1_rescue.py`) accepts both ids too; the chip key 980F and type 3 checks are unchanged.
+- The flash driver uses only generic SPI NOR commands (9F read id, 05/35 read status, 06 write enable, 20 4 KiB erase, 02 page program, 0B fast read). Nothing is Puya-specific.
+- No new parameter, no patch-format, SysEx or screen change; only the version line reads rc40.
+
 ### A retriggered Unipolar LFO starts at the knob's value; the Clipper sits before the effects (rc39, WT-2 only, cards #2468 #2494, Manish 2026-12-08 12:02 AM CT, branch cursor/wt2-rc39, on rc38)
 - **LFO Retrig with Polarity Up only or Down only:** on each retriggered note the LFO now starts at its shape's lowest point (Up only) or its highest point (Down only), so the first thing you hear is the knob's own value and the LFO only moves it up (or down) from there. Before, it started at phase 0, which for a sine is the middle of its swing. Bipolar LFOs start where they always did. Sine, triangle, saws, square and the built-in and drawn shapes all start at their lowest (highest) point; the two random shapes have no fixed lowest point and start as before. Built-in shapes that never reach the very bottom start at their own lowest value.
 - **Clipper position:** the Clipper now works right after the synth (and Synth dist), before the effects: synth > Synth dist > Clipper > master distortion, compressor, delay, reverb > EQ > MASTER. Delay and reverb tails are no longer clipped, and MASTER no longer drives the Clipper. DRIVE and THRESHOLD read the same. **Existing patches with the Clipper on sound different** (of the 13 factory patches, sq-wub).

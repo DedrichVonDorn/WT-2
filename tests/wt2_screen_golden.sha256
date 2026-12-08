@@ -27,6 +27,7 @@
 # rc37 (card #2390): GLOBAL > MIDI K4 USB OUT (page_midi), version rc36 -> rc37 (3), new rc37_midi_usb_out / _zero / _max (see tests/wt2-screen-rc37-changes.md).
 # rc38 (cards #2462-#2464, Manish 2026-12-04): version rc37 -> rc38 (017, 089, 276); SAVE screens 132-136, 138, 139: the store line's byte count 3824B -> 3837B (the OIN1 interp footer); 11 new (rc38_lfo*_shape_*, rc38_picker_*). See tests/wt2-screen-rc38-changes.md.
 # rc40 (Dec 8, 2026): 3 re-pinned, the version text only, rc39 -> rc40 (017_landing, 089_page_about, 276_rc24c_landing_1850); rc39 had left these three on the rc38 version. 296 identical.
+# rc40b (Dec 8, 2026): 1 re-pinned, the ABOUT page identity only, FM-1_922 -> FM-1_7302 (089_page_about). 298 identical.
 8138aa9c40ed1a7218df1a960de435fccccfc19d48abb77d01f303bfc8a905ea  000_boot_splash.ppm
 8405dbcd12ce2d83bac0c92b71ba90eaf804b7ccbbd83bdbb44b5a15c3cbbf93  001_boot_building_tables.ppm
 16c8f02d6a7889f409a760e56065d878415f1825463d61b363e4868d7fd04c83  002_boot_after_crash.ppm
@@ -116,7 +117,7 @@ a0b9b51ef419c9356101044b98f2dac131099a6d965b51b090fed7e1dbbb62c0  085_page_midi.
 7c8875d84a2bc3a0f69eaeba5076b762cda5272fb1e5b3542aedfcb403cbf54d  086_page_sync.ppm
 61c0d7e55e4108777af35367b1956c502d5784189855cd7b1282aa80d1e8b62f  087_page_performance.ppm
 c95f180d6b5f8d00b4044ea44807332ab4acf792cf8b7067efc1153bb566cb0b  088_page_levels.ppm
-3e7f1789ae14855f99ae122f01f0e1209100db6dd1508e1508edcd768e539950  089_page_about.ppm
+41bace0e365bcb6bab42f7087aa824bef9cad3e17a114bd75e38228202eb31c9  089_page_about.ppm
 db216b7467c23d9c6613b322ba28952264a5c656008d990c7518f4bc4e56b456  090_page_clipper.ppm
 b56914b95f2b7e813c9a160cf8144e8b9ed45e3d9a42a062d72a4a259e258bf9  091_page_fx_levels.ppm
 ceed3255adfe2aee1077636bb4c4d52635d4110eb04b657e5af1150a76625a5f  092_page_reverb_3.ppm

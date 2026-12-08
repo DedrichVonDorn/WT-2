@@ -45,9 +45,10 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
     {
         uint32_t k;
         for (k = 0; k < HALF_FRAMES; k += REND_FRAMES) {
-            wt_render(o + 2u * k, REND_FRAMES);
 #if FELUCCA_UAC
-            if (synth.p[P_USB_AUDIO]) uac_tap(o + 2u * k, REND_FRAMES);       /* the USB audio input: the same output (the USB AUDIO switch) */
+            wt_render(o + 2u * k, REND_FRAMES, uac_tap);      /* rc37 (card #2390): the USB audio input gets the block before the MASTER pot (USB OUT level, the USB AUDIO switch); the pot is the speaker's only */
+#else
+            wt_render(o + 2u * k, REND_FRAMES, 0);
 #endif
         }
     }
@@ -269,13 +270,16 @@ static void fm1_main(void)
             fl_plain_window_init();                 /* user sample slots read as plaintext through XIP */
             for (k = 0; k < SMP_USER_SLOTS; k++)
                 smp_user_scan(k);
+#if WT_NODRUMS
+            ut_scan();                              /* rc25: the user wavetables in the flash */
+#endif
             ota_boot_cleanup();
         }
     }
     lcd_init();
     palette_set(5);
 #if WT_NODRUMS && !WT_P37
-    boot_landing();                                 /* WT-2: render all four white bands while the display is still hidden */
+    boot_landing();                                 /* WT-2: render all four landing bands while the display is still hidden */
     lcd_boot_present();                             /* finish DMA, enable display, then backlight */
 #else
     draw_text_box(0, 96, 240, &FONT_M, WT_PRODUCT, C_HI, 1);
@@ -294,8 +298,13 @@ static void fm1_main(void)
         b[1] = 'C';
         b[2] = ' ';
         hexs(b + 3, fm1_crash.pc);
+#if WT_NODRUMS && !WT_P37                           /* rc20: over the WT-2 landing screen, in the rows it leaves free (its version line is lower down) */
+        draw_text_box(0, LAND_NOTE_Y1, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+        draw_text_box(0, LAND_NOTE_Y2, 240, &FONT_S, b, C_GRAY, 1);
+#else
         draw_text_box(0, 176, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
         draw_text_box(0, 196, 240, &FONT_S, b, C_GRAY, 1);
+#endif
         fm1_wdt_feed();
         fm1_delay_ms(2500);
         fm1_wdt_feed();
@@ -313,7 +322,11 @@ static void fm1_main(void)
     {
         uint32_t t0 = fm1_ticks();
         if (wt_boot() != 0) {
+#if WT_NODRUMS && !WT_P37
+            draw_text_box(0, LAND_FAIL_Y, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+#else
             draw_text_box(0, 190, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+#endif
             for (;;) fm1_wdt_feed();                /* safe mode takes over after the boot guard trips */
         }
         x0x_dbg.stage = (fm1_ticks() - t0) / (FM1_TICKS_PER_US * 1000u);   /* ms the build took (console) */
@@ -412,6 +425,9 @@ static void fm1_main(void)
         }
         if (usb.uboot_req)
             enter_uboot("UBOOT (USB)");
+#if WT_NODRUMS
+        wt_tabs_poll();                             /* rc23: a frame of a wavetable a patch has named, if one is waiting */
+#endif
         if (fm1_ms - last_frame >= 16u) {           /* ~60 frames/s at most */
             last_frame = fm1_ms;
             x0x_dbg.ui_frames++;

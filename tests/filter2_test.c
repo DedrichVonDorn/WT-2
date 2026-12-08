@@ -99,7 +99,7 @@ int main(int argc,char **argv) {
     if(argc>1 && !strcmp(argv[1],"--bench")){bench();return 0;}
     golden();
     int16_t p[P_COUNT],original[P_COUNT];wt_patch_values("init",p);memcpy(original,p,sizeof p);
-    CHECK(P_COUNT==206 && P_F2_CFG==196 && P_F2_CFG+6==202 && P_FDR7==203,"unchanged patch layout / spare slots");
+    CHECK(P_COUNT==(WT_NODRUMS ? 208 : 206) && P_F2_CFG==196 && P_F2_CFG+6==202 && P_FDR7==203,"unchanged patch layout / spare slots");
     CHECK(wt_f2_get(p,F2_TYPE)==0 && wt_f2_get(p,F2_F1OUT)==0,"untagged default bypass/out");
     p[P_F2_CFG+1]=32767;CHECK(wt_f2_get(p,F2_CUTOFF)==1000,"old fader assignment data ignored");
     wt_f2_edit(p,F2_RESO,9999);CHECK(wt_f2_get(p,F2_RESO)==1000 && wt_f2_get(p,F2_CUTOFF)==1000,"tagged init and clamp");

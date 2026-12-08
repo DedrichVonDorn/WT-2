@@ -50,7 +50,22 @@ void wt_global_init(void)
  * magnitudes M_k and the phases. To keep the blend from depending on where in the cycle each frame happens to start,
  * phases are first expressed relative to the fundamental's: psi_k = phi_k - k phi_1 (when the fundamental is strong
  * enough to define it). Serum's "spectral morphing (frequency + phase blend)" is the same idea.
- * The in-between frames are made here, in the time domain, so the builder (wt_build.c) sees plain internal frames. */
+ * The in-between frames are made here, in the time domain, so the builder (wt_build.c) sees plain internal frames.
+ *
+ * WT-2 (WT_NODRUMS) from rc22, card #1463. The oscillator crossfades between neighbouring internal frames, so an
+ * in-between frame whose harmonics are turned against both of its neighbours leaves a hole in the level as WT POS moves
+ * (FOLD-SINE: up to 18.7 dB down between two internal frames, near WT POS 42 %). Two cases made such frames, both where
+ * the fundamental passes through zero:
+ *   - one of the two frames has no fundamental to anchor to and the other has: the anchor then turned from the one
+ *     frame's fundamental to an arbitrary zero. Now the phases are anchored only when both frames have a fundamental.
+ *   - the fundamental has changed sign between the frames: the anchor turned through half a cycle, a quarter of it by
+ *     the in-between frame. Now, when the anchor would turn by more than a quarter cycle, it is tried both ways (the
+ *     cycle has shifted / the fundamental has flipped) and the one that turns the other harmonics less against the
+ *     anchor is taken. A cycle that really has shifted is still carried round as a moving shape, as before.
+ * A fundamental that has flipped is turned through the half cycle like any other harmonic (the in-between frame has it
+ * a quarter cycle from both neighbours, so it never cancels: the top level plays the fundamental alone), and which way
+ * round is a rule (the shorter way), not the last bit of the arithmetic.
+ * WT-1 and the SMK-37 build keep the code as it was, sample for sample. */
 typedef struct { int32_t a[WT_N / 2 + 1], b[WT_N / 2 + 1]; } coef_t;
 
 static double wrap_pi(double x) { while (x > M_PI) x -= 2 * M_PI; while (x < -M_PI) x += 2 * M_PI; return x; }
@@ -67,12 +82,32 @@ static void spectral_mix(const coef_t *x, const coef_t *y, double t, int H, coef
     }
     if (mx[1] > 0.05 * big_x) f1x = px[1];                 /* fundamental strong enough to anchor the phases */
     if (my[1] > 0.05 * big_y) f1y = py[1];
+#if WT_NODRUMS
+    if (!(mx[1] > 0.05 * big_x) || !(my[1] > 0.05 * big_y)) f1x = f1y = 0;      /* anchored only when both frames can be */
+    else if (fabs(wrap_pi(f1y - f1x)) > M_PI / 2) {         /* has the cycle shifted, or the fundamental changed sign? */
+        double alt = wrap_pi(f1y + M_PI), turn = 0, flip = 0;
+        for (k = 2; k <= H; k++) {      /* how far the other harmonics turn against the anchor, each way; a tie is a shift */
+            double w = mx[k] < my[k] ? mx[k] : my[k];
+            turn += w * fabs(wrap_pi((py[k] - k * f1y) - (px[k] - k * f1x)));
+            flip += w * fabs(wrap_pi((py[k] - k * alt) - (px[k] - k * f1x)));
+        }
+        if (flip < turn) f1y = alt;
+    }
+#endif
     f1 = f1x + t * wrap_pi(f1y - f1x);
     for (k = 1; k <= H; k++) {
         double m = mx[k] + t * (my[k] - mx[k]), sx = px[k] - k * f1x, sy = py[k] - k * f1y, psi, phi;
         if (mx[k] < 0.002 * big_x) psi = sy;                /* a vanishing harmonic has no meaningful phase */
         else if (my[k] < 0.002 * big_y) psi = sx;
-        else psi = sx + t * wrap_pi(sy - sx);
+        else {
+            double d = wrap_pi(sy - sx);
+#if WT_NODRUMS
+            /* a flipped fundamental: turned the way that, with the anchor's own turn, is the shorter way round; a rule,
+             * so that the last bit of the arithmetic does not pick the way */
+            if (k == 1 && fabs(d) > M_PI - 1e-6) d = wrap_pi(f1y - f1x) > 0 ? -M_PI : M_PI;
+#endif
+            psi = sx + t * d;
+        }
         phi = psi + k * f1;
         out->a[k] = (int32_t)lround(m * cos(phi));
         out->b[k] = (int32_t)lround(m * sin(phi));
@@ -107,6 +142,44 @@ static void expand_frames(const int16_t *frames, int nsrc, int E, int H, int16_t
         }
     }
     free(ca); free(cb); free(cm);
+}
+
+int wt_smooth_frames(const int16_t *src, int nsrc, int nout, int16_t *out)
+{
+    coef_t *ca, *cb, *cm;
+    wt_table_t probe;
+    int o, n, H, have = -1;
+    if (nsrc < 1 || nout < 1 || nsrc > WT_MAXFRAMES || nout > WT_MAXFRAMES || !src || !out) return -1;
+    if (nsrc == 1 || nout == 1) {
+        for (o = 0; o < nout; o++) memcpy(out + (size_t)o * WT_N, src, WT_N * sizeof(int16_t));
+        return 0;
+    }
+    wt_global_init();
+    wt_levels_layout(&probe, nout); H = probe.H[0];           /* the harmonics the built table keeps at its top level, as expand_frames */
+    ca = (coef_t *)calloc(1, sizeof *ca); cb = (coef_t *)calloc(1, sizeof *cb); cm = (coef_t *)calloc(1, sizeof *cm);
+    if (!ca || !cb || !cm) { free(ca); free(cb); free(cm); return -1; }
+    for (o = 0; o < nout; o++) {
+        long num = (long)o * (nsrc - 1), den = nout - 1;      /* position o * (nsrc - 1) / (nout - 1), kept exact */
+        int f = (int)(num / den);
+        long r = num % den;
+        int16_t *d = out + (size_t)o * WT_N;
+        if (!r) { memcpy(d, src + (size_t)f * WT_N, WT_N * sizeof(int16_t)); continue; }
+        {   double tt = (double)r / (double)den;
+            int pa = peak16(src + (size_t)f * WT_N), pb = peak16(src + (size_t)(f + 1) * WT_N), pk;
+            double want = pa + tt * (pb - pa);
+            if (have != f) {
+                wt_analyse(src + (size_t)f * WT_N, ca->a, ca->b, H);
+                wt_analyse(src + (size_t)(f + 1) * WT_N, cb->a, cb->b, H);
+                have = f;
+            }
+            spectral_mix(ca, cb, tt, H, cm);
+            wt_synth_cycle(d, cm->a, cm->b, H, WT_N, 0);
+            pk = peak16(d);
+            for (n = 0; n < WT_N; n++) d[n] = (int16_t)lround(d[n] * want / pk);
+        }
+    }
+    free(ca); free(cb); free(cm);
+    return 0;
 }
 
 int wt_table_build_ex(wt_table_t *t, const char *name, const int16_t *frames, int nframes, int morph)

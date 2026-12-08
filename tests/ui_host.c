@@ -3,6 +3,7 @@
  * 240 x 240 picture instead of the LCD, buttons and knobs are scripted, and the whole thing runs under the address and
  * undefined-behaviour checkers. Writes the pictures into build/ui, exits non-zero on a failed check.
  *   cc -fsanitize=address,undefined ... tests/ui_host.c ... ; ./ui_host [outdir] */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,9 +47,63 @@ static wt_drums_t drums;
 #endif
 static wt_table_t wtab[WT_NTABLES];
 static uint32_t fm1_ms;
+#if WT_NODRUMS
+/* rc23: WT-2's tables in RAM (firmware/src/app/wt_tabs.c), fed from the Mac: the first three from the host generator, the
+ * packed ones from factory/wt2-tables.wtp (the tests run from the top of the tree) */
+#define TAB_POOL
+static int16_t host_old[3][WT_MAXFRAMES * WT_N];
+static int host_nint[3], host_nsrc[3], host_exp[3], host_plen[29];
+static uint8_t host_pfile[1 << 20];
+static const uint8_t *host_pack[29];
+static void tab_port_set(int id, const wt_table_t *t) { wt_synth_set_table(&synth, id, t); }
+static const int16_t *tab_port_old(int i, int *nint, int *nsrc, int *expand) { *nint = host_nint[i]; *nsrc = host_nsrc[i]; *expand = host_exp[i]; return host_old[i]; }
+/* rc25 (card #1462): the user-table area as a block of RAM (on the keyboard: the flash at 0xA0000), read like wt_app.c's ut */
+#include "wt_int.h"
+#define USX_SIZE 0x3C000u
+static uint8_t host_uflash[USX_SIZE];
+static wt_utab_t ut;
+static void ut_scan(void) { wt_utab_scan(host_uflash, USX_SIZE, &ut); }
+static const uint8_t *tab_port_pack(int id, int *len)
+{
+    if (id >= 32 && id < 64) { if (!ut.blob[id - 32]) return 0; *len = ut.len[id - 32]; return ut.blob[id - 32]; }
+    if (id < 3 || id > 31 || !host_pack[id - 3]) return 0;
+    *len = host_plen[id - 3]; return host_pack[id - 3];
+}
+static uint32_t tab_port_ms(void) { return fm1_ms; }
+#include "wt_tabs.c"
+static void host_tabs_settle(void) { int q = 0; while (q < 40) { fm1_ms += 10; q = wt_tabs_poll() ? 0 : q + 1; } }
+#endif
+/* the tables at power-on, as wt_app.c's wt_boot makes them (call after wt_synth_init) */
+static void host_tables(void)
+{
+    int i;
+#if WT_NODRUMS
+    FILE *fp = fopen("factory/wt2-tables.wtp", "rb");
+    long n = fp ? (long)fread(host_pfile, 1, sizeof host_pfile, fp) : 0;
+    if (fp) fclose(fp);
+    if (n > 6 && !memcmp(host_pfile, "WTP1", 4))
+        for (i = 0; i < host_pfile[4] && i < 29; i++) {
+            uint32_t o = host_pfile[6 + 4 * i] | (host_pfile[7 + 4 * i] << 8) | (host_pfile[8 + 4 * i] << 16) | ((uint32_t)host_pfile[9 + 4 * i] << 24);
+            uint32_t e = i + 1 < host_pfile[4] ? (uint32_t)(host_pfile[10 + 4 * i] | (host_pfile[11 + 4 * i] << 8) | (host_pfile[12 + 4 * i] << 16) | ((uint32_t)host_pfile[13 + 4 * i] << 24)) : (uint32_t)n;
+            host_pack[i] = host_pfile + o; host_plen[i] = (int)(e - o);
+        }
+    else fprintf(stderr, "factory/wt2-tables.wtp not found: only the first three tables\n");
+    for (i = 0; i < 3; i++) host_nint[i] = wt_gen_internal(i, 1, host_old[i], &host_nsrc[i], &host_exp[i]);
+    wt_tabs_init();
+    for (i = 0; i < 3; i++) wt_tabs_load_now(i);
+    (void)wtab;
+#else
+    wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
+    for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+#endif
+}
 static void drain(void);
 static void fm1_wdt_feed(void) { fm1_ms++; drain(); }      /* the device's audio interrupt takes commands while the main loop waits */
-enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT };
+enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT
+#if WT_NODRUMS
+       , WC_XMIX
+#endif
+};
 static int16_t wpatch[P_COUNT];
 static volatile uint8_t wpatch_pending;
 static struct { uint8_t t, a; int16_t b; } cq[4096];
@@ -62,6 +117,9 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_ON: wt_synth_key_on(&synth, cq[i].a, cq[i].b); break;
         case WC_OFF: wt_synth_key_off(&synth, cq[i].a); break;
         case WC_PARAM: wt_set_param_live(&synth, cq[i].a, cq[i].b); break;
+#if WT_NODRUMS
+        case WC_XMIX: wt_set_xmix_live(&synth, cq[i].a, cq[i].b); break;
+#endif
         case WC_ALLOFF: wt_synth_all_off(&synth); break;
         case WC_PLAY: wt_seq_play(&synth, cq[i].a);
 #if !WT_NODRUMS
@@ -134,7 +192,34 @@ static int fs_fail, fs_saves;
 int plat_store_load(uint32_t obj, void *dst, uint32_t max) { uint32_t n; if (obj >= OBJ_NOBJ || fs_len[obj] < 0) return -1; n = (uint32_t)fs_len[obj]; if (n > max) n = max; memcpy(dst, fs_obj[obj], n); return (int)n; }
 int plat_store_save(uint32_t obj, const void *src, uint32_t len) { if (fs_fail || obj >= OBJ_NOBJ || len > PLAT_STORE_MAX) return -1; memcpy(fs_obj[obj], src, len); fs_len[obj] = (int)len; fs_saves++; return 0; }
 
+#if WT_NODRUMS
+static int host_uflash_cut = -1;                /* flash operations until the power goes (-1: never), for the tests that cut it */
+static int usx_io_erase(uint32_t off) { if (host_uflash_cut == 0) return -1; if (host_uflash_cut > 0) host_uflash_cut--; memset(host_uflash + off, 0xFF, 4096); return 0; }
+static int usx_io_prog(uint32_t off, const uint8_t *src, uint32_t n) { uint32_t i; if (host_uflash_cut == 0) return -1; if (host_uflash_cut > 0) host_uflash_cut--; for (i = 0; i < n; i++) host_uflash[off + i] &= src[i]; return 0; }
+static const wt_utab_io_t usx_io = {usx_io_erase, usx_io_prog, NULL};
+static int host_alloffs;
+static const uint8_t *usx_port_area(uint32_t *size) { *size = USX_SIZE; return host_uflash; }
+static const wt_utab_io_t *usx_port_io(void) { return &usx_io; }
+static void usx_port_alloff(void) { host_alloffs++; }
+static void usx_port_event(int ev, int id);
+#include "../firmware/src/app/wt_usx.c"
+#endif
 #include "app/wt_ui.c"
+#if WT_NODRUMS
+static void usx_port_event(int ev, int id)       /* as wt_app.c's */
+{
+    char nm[12];
+    nm[0] = 0;
+    if (ev == USX_EV_BEGIN) { ui_toast("RECEIVING A TABLE", "KEEP POWER ON"); return; }
+    if (ev == USX_EV_PIECE) { char pc[24]; fmt_int(pc, (int)(usx_w.got * 100u / usx_w.len)); str_cpy(pc + str_len(pc), " PERCENT", 10); ui_toast("RECEIVING A TABLE", pc); return; }
+    ut_scan();
+    if (ev == USX_EV_WIPED) { int k; for (k = 0; k < WTU_IDS; k++) wt_tabs_forget(32 + k); ui_toast("USER TABLES ERASED", ""); return; }
+    if (id >= 0 && id < WTU_IDS) wt_tabs_forget(32 + id);
+    if (ev == USX_EV_SAVED && id >= 0 && ut.blob[id]) { wt_pack_name(ut.blob[id], nm); ui_toast("TABLE SAVED", nm); }
+    else if (ev == USX_EV_DELETED) ui_toast("TABLE DELETED", "");
+    else ui_toast("TABLE NOT SAVED", "");
+}
+#endif
 
 /* ---- helpers ---- */
 static int fails, checks;
@@ -169,6 +254,8 @@ static void snap(const char *name)
 }
 static void press(int b) { sim_buttons |= 1u << b; frame(); sim_buttons &= ~(1u << b); frame(); }
 static void turn(int role, int n) { sim_enc[role] += n; frame(); }
+/* rc35 (card #2389): SEL held while ALGORITHM turns: the effect pages' ON / OFF pill (ALGORITHM alone pages) */
+static void turn_sel(int role, int n) { uint32_t keep = sim_buttons; sim_buttons |= 1u << B_SEL; frame(); sim_enc[role] += n; frame(); sim_buttons = keep; frame(); }
 static int page_named(const char *t) { int i; for (i = 0; i < NPAGE; i++) if (!strcmp(PAGES[i].title, t)) return i; return -1; }
 
 static int g_ev_k[32], g_ev_n[32]; static uint32_t g_ev_t[32]; static int g_nev;
@@ -302,18 +389,21 @@ static void p37_tests(void)
 }
 #endif
 
+static int32_t tap_buf[2 * 256];                   /* rc37 (card #2390): what the USB audio input was handed (uac_tap's stand-in) */
+static int tap_n;
+static void host_tap(const int32_t *o, uint32_t n) { memcpy(tap_buf, o, n * 2u * sizeof *o); tap_n++; }
+
 int main(int argc, char **argv)
 {
     int i, p;
     if (argc > 1) outdir = argv[1];
     wt_global_init();
-    wt_gen_basic_shapes(&wtab[0]); wt_gen_fold_sine(&wtab[1]); wt_gen_odd_even(&wtab[2]);
     wt_synth_init(&synth);
 #if !WT_NODRUMS
     wt_drums_init(&drums);
     wt_synth_set_drums(&synth, &drums);
 #endif
-    for (i = 0; i < 3; i++) wt_synth_set_table(&synth, i, &wtab[i]);
+    host_tables();
     palette_set(5);
     wui_init();
     drain();
@@ -330,15 +420,96 @@ int main(int argc, char **argv)
         fm1_ms = wui.splash_t + 3500u;
         wui_input(); CHECK(!wui.splash && wui.page == pg0, "landing did not expire at 3.5 seconds");
         wui.splash = 1; wui.splash_t = 0;
-        boot_landing();
-        CHECK(fb[0] == C_WHITE && fb[239 * 240 + 239] == C_WHITE, "boot landing corners are not white");
+        boot_landing_at(LAND_END);
+        {   /* rc20 (card #1447): black, WT-2 large in green, the address in orange, the version at the bottom; nothing touches the edges */
+            int x, y, green_logo = 0, green_l2 = 0, green_l3 = 0, free_rows = 0, orange = 0, green_ver = 0, edge = 0, other = 0, logo_x0 = 240, logo_x1 = -1, ver_x0 = 240, ver_x1 = -1;
+            CHECK(fb[0] == C_BLACK && fb[239] == C_BLACK && fb[239 * 240] == C_BLACK && fb[239 * 240 + 239] == C_BLACK, "boot landing corners are not black");
+            for (y = 0; y < 240; y++)
+                for (x = 0; x < 240; x++) {
+                    uint16_t c = fb[y * 240 + x];
+                    if (c == C_BLACK) continue;
+                    if (x < 4 || x >= 236 || y < 4 || y >= 236) edge++;
+                    if (y >= 154 && y < 192) free_rows++;                       /* the boot notices' rows (LAND_NOTE_Y1 .. ) must be empty */
+                    if (c == LAND_GREEN && y >= 14 && y < 62) { green_logo++; if (x < logo_x0) logo_x0 = x; if (x > logo_x1) logo_x1 = x; }
+                    else if (c == LAND_GREEN && y >= 70 && y < 96) green_l2++;
+                    else if (c == LAND_GREEN && y >= 106 && y < 132) green_l3++;
+                    else if (c == LAND_ORANGE && y >= 132 && y < 158) orange++;
+                    else if (c == LAND_GREEN && y >= 190 && y < 214) { green_ver++; if (x < ver_x0) ver_x0 = x; if (x > ver_x1) ver_x1 = x; }
+                    else if (c == LAND_GREEN || c == LAND_ORANGE) other++;      /* full-strength ink outside the five lines' rows */
+                }
+            CHECK(!edge, "landing: %d lit pixels within 4 px of an edge", edge);
+            CHECK(green_logo > 2000 && logo_x1 - logo_x0 > 115 && logo_x0 + logo_x1 >= 236 && logo_x0 + logo_x1 <= 244, "landing: the WT-2 logo (%d px, x %d..%d)", green_logo, logo_x0, logo_x1);
+            CHECK(green_l2 > 400 && green_l3 > 400, "landing: the two green lines (%d and %d px)", green_l2, green_l3);
+            CHECK(!free_rows && LAND_NOTE_Y1 >= 154 && LAND_NOTE_Y2 >= LAND_NOTE_Y1 + 16 && LAND_NOTE_Y2 + 16 <= 192 && LAND_FAIL_Y >= 154 && LAND_FAIL_Y + 16 <= 192,
+                  "landing: rows 154..191 are not free for the boot notices (%d px lit)", free_rows);
+            CHECK(orange > 250, "landing: the address is not orange (%d px)", orange);
+            CHECK(green_ver > 120 && ver_x0 + ver_x1 >= 234 && ver_x0 + ver_x1 <= 246, "landing: the version line (%d px, x %d..%d)", green_ver, ver_x0, ver_x1);
+            CHECK(!other, "landing: %d full-strength pixels outside the five lines", other);
+            CHECK(ver_x0 >= 2 && ver_x1 <= 237 && text_w(&WT2_LAND, "thatsoundshot.com/wt-2/") <= 236, "landing: a line is wider than the screen (version x %d..%d)", ver_x0, ver_x1);
+            {   /* a long version steps down to the smaller faces, on the same baseline (QA: the fallback sat 1 px low) */
+                static const char *const LV[3] = {"version rc20b", "version 12.34.56-RC20TEST BETA", "version 12.34.56-A-VERY-LONG-SUFFIX BETA"};
+                int k, bot[3], x0[3], x1[3], diff = 0;
+                static uint16_t ver_rows[60 * 240];
+                memcpy(ver_rows, fb + 180 * 240, sizeof ver_rows);             /* the landing's last band, as drawn */
+                for (y = 0; y < 240 * 240; y++) fb[y] = C_BLACK;                /* ... is exactly "version " + the firmware's version string (the one ABOUT shows) */
+                cv_begin(240, 60, C_BLACK); cv_oy = -180; land_line("version " WT_FW_VER, 208, LAND_GREEN); cv_oy = 0; cv_blit(0, 180);
+                for (y = 0; y < 60 * 240; y++) diff += fb[180 * 240 + y] != ver_rows[y];
+                CHECK(!diff, "landing: the version line is not \"version %s\" (%d px differ)", WT_FW_VER, diff);
+                for (k = 0; k < 3; k++) {
+                    for (y = 0; y < 240 * 240; y++) fb[y] = C_BLACK;
+                    cv_begin(240, 60, C_BLACK); cv_oy = -180; land_line(LV[k], 208, LAND_GREEN); cv_oy = 0; cv_blit(0, 180);
+                    bot[k] = -1; x0[k] = 240; x1[k] = -1;
+                    for (y = 180; y < 240; y++) for (x = 0; x < 240; x++) if (fb[y * 240 + x] != C_BLACK) { if (y > bot[k]) bot[k] = y; if (x < x0[k]) x0[k] = x; if (x > x1[k]) x1[k] = x; }
+                }
+                CHECK(text_w(&WT2_LAND, LV[1]) > 236 && text_w(&FONT_B, LV[2]) > 236, "landing: the long test versions do not reach the fallbacks");
+                CHECK(bot[0] == 207 && bot[1] == 207 && bot[2] == 207, "landing: version baselines differ by face (ink bottoms %d %d %d)", bot[0], bot[1], bot[2]);
+                for (k = 0; k < 3; k++) CHECK(x0[k] >= 2 && x1[k] <= 237 && x0[k] + x1[k] >= 234 && x0[k] + x1[k] <= 246, "landing: version %d not centred on screen (x %d..%d)", k, x0[k], x1[k]);
+                boot_landing_at(LAND_END);
+            }
+        }
+        wui.splash_t = fm1_ms - (LAND_END + 10u); boot_landing_at(LAND_END);       /* rc24c: these tests are about the final landing screen (the clock says it is final too) */
         snap("rc7_landing");
+        {   /* rc20 (QA): the boot code's notices over the landing screen do not land on the version line, and leave it whole */
+            int x, y, green = 0, red = 0, ver0 = 0, ver1 = 0;
+            for (y = 190; y < 214; y++) for (x = 0; x < 240; x++) ver0 += fb[y * 240 + x] == LAND_GREEN;
+            draw_text_box(0, LAND_NOTE_Y1, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
+            draw_text_box(0, LAND_NOTE_Y2, 240, &FONT_S, "PC 0012A4F0", C_GRAY, 1);
+            for (y = LAND_NOTE_Y1; y < LAND_NOTE_Y2 + 16; y++)
+                for (x = 0; x < 240; x++) { uint16_t c = fb[y * 240 + x]; green += c == LAND_GREEN; red += c == RGB(255, 80, 60); }
+            for (y = 190; y < 214; y++) for (x = 0; x < 240; x++) ver1 += fb[y * 240 + x] == LAND_GREEN;
+            CHECK(!green && red > 150 && ver1 == ver0 && ver0 > 120, "landing: the crash notice and the version line collide (green %d in the notice, red %d, version %d -> %d px)", green, red, ver0, ver1);
+            snap("rc20_landing_crash_notice");
+            boot_landing_at(LAND_END);
+            draw_text_box(0, LAND_FAIL_Y, 240, &FONT_S, "TABLE BUILD FAILED", RGB(255, 80, 60), 1);
+            for (y = 190, ver1 = 0; y < 214; y++) for (x = 0; x < 240; x++) ver1 += fb[y * 240 + x] == LAND_GREEN;
+            CHECK(ver1 == ver0, "landing: TABLE BUILD FAILED cuts the version line (%d -> %d px)", ver0, ver1);
+            boot_landing_at(LAND_END);
+        }
+        {   /* rc24c (card #1490): the landing screen animates in and ends on the final screen */
+            int x, y, lit0, lit1, lit2, k;
+            boot_landing_at(0);
+            for (lit0 = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) lit0 += fb[y * 240 + x] != C_BLACK;
+            CHECK(lit0 == 0, "rc24c: the landing's first frame (power-on, while the tables build) is not black (%d px lit)", lit0);
+            boot_landing_at(700);
+            for (lit1 = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) lit1 += fb[y * 240 + x] != C_BLACK;
+            CHECK(lit1 > 30000, "rc24c: at 700 ms the field is not showing (%d px lit)", lit1);
+            boot_landing_at(LAND_END - 1);
+            for (lit2 = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) lit2 += fb[y * 240 + x] != C_BLACK;
+            { uint16_t last[240 * 240]; memcpy(last, fb, sizeof last);
+              boot_landing_at(LAND_END);
+              for (k = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) k += last[y * 240 + x] != fb[y * 240 + x];
+              CHECK(k < 120, "rc24c: the frame just before the end differs from the final screen in %d px", k); }
+            wui.splash = 1; wui.splash_t = fm1_ms; fm1_ms = wui.splash_t + 100u; wui_draw();
+            CHECK(wui.anim, "rc24c: the landing is animating but the screen is not redrawn every frame");
+            fm1_ms = wui.splash_t + LAND_END + 50u; wui_draw();
+            CHECK(!wui.anim, "rc24c: the landing is final but still asks for frames");
+        }
         CHECK(wui.splash, "landing dismissed during its first draw");
         press(B_HOME);
     }
 #endif
 #if WT_W2
-    {   /* rc9: every page uses true black, independent of theme; white landing tested above. */
+    {   /* rc9: every page uses true black, independent of theme; the landing screen (black since rc20) is tested above. */
         int saved_page = wui.page;
         CHECK(C_BG == C_BLACK && C_BG == 0x0000, "WT-2 page ground is not RGB565 black");
         cv_begin(240, 60, C_BG);
@@ -351,7 +522,7 @@ int main(int argc, char **argv)
         palette_set(5);
         for (int page = 0; page < NPAGE; page++) {
             wui.page = (int8_t)page; wui_draw();
-            CHECK(fb[239 * 240 + 239] == C_BLACK, "page %s bottom ground is not black", PAGES[page].title);
+            CHECK(fb[239 * 240 + 239] == C_BLACK || fb[239 * 240 + 239] == RGB(24, 24, 24), "page %s bottom ground is not black (or the knob strip's end, rc24)", PAGES[page].title);
         }
         wui.page = (int8_t)saved_page; wui.dirty = 1;
     }
@@ -372,14 +543,14 @@ int main(int argc, char **argv)
         static const struct { int b; const char *t, *t2; } W[] = {
             {B_SEL, "SAVE", "SAVE"}, {B_EDIT, "OSC A", "A WARP"}, {B_HOME, "FILTER", "F1 SETUP"}, {B_LFO, "LFO 1", "MOD 1"},
             {B_ENV, "AMP ENV", "ENV 2"}, {B_ARP, "ARP", "ARP 2"}, {B_FX, "SYNTH FX", "SYNTH FX 2"}, {B_SEQ, "STEPS", "PATTERN"},
-            {B_GLO, "PERFORM", "VOICE"} };
+            {B_GLO, "PERFORM", "MOD MATRIX"} };      /* rc18 (card #1408): the matrix is GLOBAL's second page */
         for (p = 0; p < 9; p++) {
             wui.page = (int8_t)page_named("SAVE");
             press(W[p].b); CHECK(!strcmp(PAGES[wui.page].title, W[p].t), "W2 button %d opens %s", W[p].b, PAGES[wui.page].title);
             press(W[p].b); CHECK(!strcmp(PAGES[wui.page].title, W[p].t2), "W2 button %d again opens %s", W[p].b, PAGES[wui.page].title);
         }
         CHECK(!wui.sel_down && !wui.sel_latched, "SEL started a mode");
-        {   /* SEL is shift: held + EDIT opens OSC B and steps the B pages. ALGORITHM still loads patches. */
+        {   /* SEL is shift: held + EDIT opens OSC B and steps the B pages. ALGORITHM steps the screen's pages (card #2184). */
             int patch;
             wui.page = (int8_t)page_named("SAVE");
             sim_buttons |= 1u << B_SEL; frame();
@@ -393,31 +564,14 @@ int main(int argc, char **argv)
             sim_buttons &= ~(1u << B_SEL); frame();
             CHECK(!wui.sel_down && !strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL left %s", PAGES[wui.page].title);
             press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "EDIT from OSC B opens %s", PAGES[wui.page].title);
-            {   /* hold SEL: its shortcut list (8 oscillator pages, 7 rows shown). SELECT moves the cursor and the list scrolls with it */
-                int ni = nav_index(B_SEL), n = nav_count(ni), r, scrolled = 0, k;
+            {   /* rc17 (card #1187): SEL held opens no list (it is only a shift); SELECT with it held does what SELECT does there */
+                int ni, n, r, k;
                 wui.page = (int8_t)page_named("OSC A");
                 sim_buttons |= 1u << B_SEL; for (k = 0; k < 15; k++) frame();
-                CHECK(n == 8 && n > NAV_ROWS, "SEL list has %d rows", n);
-                {   /* rc13 review: the header band's right-aligned text (the CPU %, the list's n/8) ends at x 224, clear of the low-battery dot */
-                    int x, y, ok = 1; uint16_t fill = fb[42 * 240 + 225];
-                    for (y = 26; y < 38; y++) for (x = 225; x < 240; x++) if (fb[y * 240 + x] != C_BG) ok = 0;
-                    for (y = 42; y < 59; y++) for (x = 225; x < 240; x++) if (fb[y * 240 + x] != (x < 232 ? fill : C_BG)) ok = 0;
-                    CHECK(ok, "CPU %% and the list's n/8 end at x 224");
-                    for (y = 26, ok = 0; y < 38; y++) for (x = 200; x < 225; x++) if (fb[y * 240 + x] != C_BG) ok = 1;
-                    CHECK(ok, "the CPU %% is still there");
-                }
-                for (r = 1; r <= n + 2; r++) {
-                    int sl, top;
-                    turn(EN_SELECT, 1);
-                    sl = nav_sel(ni); top = nav_top(ni);
-                    CHECK(sl == r % n, "SELECT turn %d: cursor on row %d (%s)", r, sl, PAGES[wui.page].title);
-                    CHECK(sl >= top && sl < top + NAV_ROWS, "SELECT turn %d: cursor row %d off screen (rows %d..%d)", r, sl, top, top + NAV_ROWS - 1);
-                    if (top > 0) scrolled = 1;
-                }
-                CHECK(scrolled, "the SEL list never scrolled");
-                turn(EN_SELECT, -1); CHECK(nav_sel(ni) == 1, "SELECT back: row %d", nav_sel(ni));
+                CHECK(nav_index(B_SEL) < 0 && wui.navbtn < 0 && !wui.jl && !pop_showing, "rc17: SEL held opened a list (navbtn %d, jump list %d, pop-up %d)", wui.navbtn, wui.jl, pop_showing);
+                turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B") && !pop_showing, "rc17: SEL + SELECT on OSC A opens %s", PAGES[wui.page].title);
                 sim_buttons &= ~(1u << B_SEL); frame();
-                CHECK(!strcmp(PAGES[wui.page].title, "A WARP"), "releasing SEL after the list moved the page to %s", PAGES[wui.page].title);
+                CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL moved the page to %s", PAGES[wui.page].title);
                 ni = nav_index(B_LFO); n = nav_count(ni);           /* the 9-row LFO list fits too now */
                 wui.page = (int8_t)page_named("LFO 1");
                 sim_buttons |= 1u << B_LFO; for (k = 0; k < 15; k++) frame();
@@ -434,9 +588,9 @@ int main(int argc, char **argv)
             wui.page = (int8_t)page_named("OSC A"); patch = wui.patch;
             sim_buttons |= 1u << B_SEL; frame();
             turn(EN_ALGO, 1);
-            CHECK(wui.patch != patch && !strcmp(PAGES[wui.page].title, "OSC A"), "SEL+ALGORITHM changed the page or not the patch");
+            CHECK(wui.patch == patch && !strcmp(PAGES[wui.page].title, "A WARP"), "SEL+ALGORITHM on OSC A: page %s patch %d -> %d", PAGES[wui.page].title, patch, wui.patch);
             sim_buttons &= ~(1u << B_SEL); frame();
-            CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "releasing SEL after a knob left %s", PAGES[wui.page].title);
+            CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && wui.patch == patch, "releasing SEL after ALGORITHM left %s (patch %d)", PAGES[wui.page].title, wui.patch);
             /* SELECT on an oscillator page: A, B, then the other oscillator pages, then wrap */
             wui.page = (int8_t)page_named("OSC A");
             turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SELECT from OSC A opens %s", PAGES[wui.page].title);
@@ -474,8 +628,8 @@ int main(int argc, char **argv)
             lfoed_key(8); CHECK(ui_p[P_LFO(1, 0)] == 7, "LFO 2 assigned the shape");
             {   /* the LFO page's shape dial reaches the drawn shapes, and the matrix routes it to the cutoff */
                 int v; wui.page = (int8_t)page_named("LFO 1"); ui_p[P_LFO(0, 0)] = 0;
-                for (v = 0; v < 20; v++) turn(EN_K1, 1);
-                CHECK(ui_p[P_LFO(0, 0)] == 14, "LFO 1 shape dial reaches %d", ui_p[P_LFO(0, 0)]);
+                for (v = 0; v < 30; v++) turn(EN_K1, 1);
+                CHECK(ui_p[P_LFO(0, 0)] == WT_FIXSHAPE0 + WT_NFIXSHAPE - 1, "LFO 1 shape dial reaches %d", ui_p[P_LFO(0, 0)]);   /* rc38: past the drawn ones to the built-in shapes, 24 */
                 CHECK(strcmp(wt_lfoshape_name(7), "BLANK") == 0, "name");
             }
         CHECK(page_named("MASTER FX") < 0, "MASTER FX page present");
@@ -488,24 +642,218 @@ int main(int argc, char **argv)
             CHECK(strcmp(t, "SIDECHAIN") && strcmp(t, "DRUMS") && strcmp(t, "DRUM KIT") && strcmp(t, "DRUM FX") && strcmp(t, "MIXER") && strncmp(t, "DRUM", 4) && strncmp(t, "SOUND ", 6), "drum page present: %s", t);
             for (k = 0; k < 4; k++) if (PAGES[p].l[k]) CHECK(strcmp(PAGES[p].l[k], "DRUM CHANNEL"), "drum channel knob on %s", t);
         }
-        CHECK(P_COUNT == 206, "parameter count %d", P_COUNT);
+        CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206), "parameter count %d", P_COUNT);
         CHECK(page_named("COMPRESS") >= 0 && page_named("UNISON") >= 0, "compress and unison pages");
         CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6 && wt_param_desc[P_OSC(1, O_WARPMODE)].max == 6, "warp mode range %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
         CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST && wt_param_find("DR_KIT") < 0, "UNI_TOP / HYPER names");
-        CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_COUNT && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
+        CHECK(D_SUBLVL > D_SUBPW && D_MASTER + 1 == D_SYN_DRIVE && D_COUNT == D_CLIP_OUT + 1 && !strcmp(wt_dst_names[D_SUBLVL], "SUB_LVL") && !strcmp(wt_dst_names[D_MASTER], "MASTER"), "matrix destinations appended");
+        {   /* rc31 (cards #1649, #1650, #1652): every effects destination has a knob; the ring is drawn on its dial, in the knob's own units (rc32: SEL + turn is not a gesture on the WT-2) */
+            int k, n = 0;
+            for (k = 0; k < NMODMAP; k++) {
+                int id = wt_param_find(MODMAP[k].name);
+                if (MODMAP[k].dest < D_FXM0) continue;
+                CHECK(id >= 0 && dest_of[id] == MODMAP[k].dest, "%s: no destination on its knob", MODMAP[k].name);
+                if (id >= 0) CHECK(dnum[id] == wt_dst_span(MODMAP[k].dest) && dden[id] == 1000, "%s: ring scale %d/%d", MODMAP[k].name, dnum[id], dden[id]);
+                n++;
+            }
+            CHECK(n == 29, "29 effects knobs ring (the reverb hi cut, pre-delay and low cut ride the packed words: matrix only) (%d)", n);
+        }
+        {   /* rc32 (#1652 QA round 1): the REAL gesture on the WT-2 keyboard for a modulator on an effects knob. SEL is only a shift here (no SEL + turn), so a route is made on a MOD page:
+             * SOURCE (K1), DEST (K2, walks 0..62), AMOUNT (K3). The dials that exist on a page show the green ring for it. Which destinations have a dial is counted and pinned. */
+            int mp = page_named("MOD 1"), k, n_dial = 0, n_ring = 0, n_nodial = 0, nd_dial[D_COUNT];
+            static char nodial_names[256];
+            char *nn = nodial_names;
+            CHECK(mp >= 0 && pid[mp][0] == P_MX(0, 0) && pid[mp][1] == P_MX(0, 1) && pid[mp][2] == P_MX(0, 2), "MOD 1 is SOURCE, DEST, AMOUNT");
+            for (k = 0; k < D_COUNT; k++) nd_dial[k] = -1;
+            for (k = D_FXM0; k < D_COUNT; k++) {
+                int pg, ki, want_id = -1, found_pg = -1, found_k = -1, j;
+                /* the knob a destination moves: the parameter of the same name (the three reverb ones ride packed words and have virtual dials) */
+                for (j = 0; j < NMODMAP; j++) if (MODMAP[j].dest == k) want_id = wt_param_find(MODMAP[j].name);
+                if (want_id < 0 && k == D_RV_PREDLY) want_id = VP_RV_PREDLY;
+                if (want_id < 0 && k == D_RV_HICUT) want_id = VP_RV_HICUT;
+                for (pg = 0; pg < NPAGE && want_id >= 0; pg++) for (ki = 0; ki < 4; ki++) if (pid[pg][ki] == want_id && found_pg < 0) { found_pg = pg; found_k = ki; }
+                nd_dial[k] = found_pg;
+                if (found_pg >= 0) { n_dial++; if (dest_of[want_id] == k) n_ring++; }
+                else { n_nodial++; nn += snprintf(nn, 24, "%s ", wt_dst_names[k]); }
+                /* the gesture: MOD 1 page, K1 up to MAC1, K2 up to the destination (it must stop on it), K3 the amount */
+                wui.page = (int8_t)mp; frame();
+                wq_put(WC_PARAM, (uint8_t)P_MX(0, 0), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 1), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync(); frame();
+                { int t; for (t = 0; t < S_MAC1; t++) turn(EN_K1, 1); for (t = 0; t < k; t++) turn(EN_K2, 1); for (t = 0; t < 5; t++) turn(EN_K3, 1); }      /* a detent at a time, as a hand turns it (a fast turn counts double) */
+                drain();
+                CHECK(synth.p[P_MX(0, 0)] == S_MAC1 && synth.p[P_MX(0, 1)] == k && synth.p[P_MX(0, 2)] > 0, "%s: the MOD 1 dials made source %d dest %d amount %d", wt_dst_names[k], synth.p[P_MX(0, 0)], synth.p[P_MX(0, 1)], synth.p[P_MX(0, 2)]);
+                {   char b[16]; wui_value(b, P_MX(0, 1), ui_p[P_MX(0, 1)]); CHECK(!strcmp(b, wt_dst_names[k]), "the DEST dial reads %s for %s", b, wt_dst_names[k]); }
+                {   int j2, moved = 0;                                     /* and the engine follows it: the macro up, a few blocks, the destination is aimed away from 0 */
+                    wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 800); wq_put(WC_PARAM, (uint8_t)P_MAC0, 1000); drain();
+                    for (j2 = 0; j2 < 8; j2++) { int16_t bb[128]; wt_synth_render(&synth, bb, 64); }
+                    moved = synth.fxm_tgt[k - D_FXM0] != 0.0f;
+                    CHECK(moved, "%s: a route made on the MOD page does not reach the engine", wt_dst_names[k]);
+                    wq_put(WC_PARAM, (uint8_t)P_MAC0, 0); drain();
+                }
+                if (found_pg >= 0 && want_id < P_COUNT && dest_of[want_id] == k) {    /* the dial's ring appears: the page drawn with the route and with amount 0 differ */
+                    uint32_t h1 = 2166136261u, h0 = 2166136261u;
+                    int i2;
+                    wui.page = (int8_t)found_pg; ui_p[want_id] = (int16_t)((pmin(want_id) + pmax(want_id)) / 2); frame(); frame();
+                    for (i2 = 0; i2 < 240 * 240; i2++) h1 = (h1 ^ fb[i2]) * 16777619u;
+                    wui.page = (int8_t)mp; wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync(); frame();
+                    wui.page = (int8_t)found_pg; ui_p[want_id] = (int16_t)((pmin(want_id) + pmax(want_id)) / 2); frame(); frame();
+                    for (i2 = 0; i2 < 240 * 240; i2++) h0 = (h0 ^ fb[i2]) * 16777619u;
+                    CHECK(h1 != h0, "%s: the dial on page %s shows no ring for the route", wt_dst_names[k], PAGES[found_pg].title);
+                }
+            }
+            wq_put(WC_PARAM, (uint8_t)P_MX(0, 0), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 1), 0); wq_put(WC_PARAM, (uint8_t)P_MX(0, 2), 0); drain(); wui_sync();
+            printf("  keyboard: of the 31 effects destinations %d have a dial on a WT-2 page (%d with a ring), %d have none: %s\n", n_dial, n_ring, n_nodial, nodial_names);
+            CHECK(n_dial == 30 && n_ring == 28 && n_nodial == 1, "dials: %d, rings: %d, without a dial: %d", n_dial, n_ring, n_nodial);   /* rc33: 30 of 31 have a dial (only FX_DRIVE has none: no master distortion page); 28 ring (the reverb HI CUT and PRE-DELAY dials are virtual) */
+            CHECK(!strcmp(nodial_names, "FX_DRIVE "), "the destinations without a dial: %s (FX_DRIVE, the master distortion's drive, has no page on the keyboard: no master distortion page)", nodial_names);
+            /* SEL held and a dial turned makes no route on WT-2 (the claim of rc31 was wrong) */
+            {   int pg = page_named("COMPRESS"), nr0 = 0, nr = 0, i2;
+                int16_t before[24];
+                for (i2 = 0; i2 < 24; i2++) before[i2] = synth.p[P_MX0 + i2];
+                for (i2 = 0; i2 < 8; i2++) if (synth.p[P_MX(i2, 1)]) nr0++;
+                wui.page = (int8_t)pg; wui.sel_down = 1; turn(EN_K1, 3); wui.sel_down = 0; drain();
+                for (i2 = 0; i2 < 8; i2++) if (synth.p[P_MX(i2, 1)]) nr++;
+                CHECK(nr == nr0 && !memcmp(before, &synth.p[P_MX0], sizeof before), "SEL + turn changed the matrix (%d routes before, %d after)", nr0, nr);
+            }
+        }
+        {   /* rc33 (Manish: "Yes, build the Clipper and FX_VOL pages"): CLIPPER, FX LEVELS and REVERB 3 give the dial-less effects destinations a dial. Appended after ABOUT, so no existing page changes its number
+             * (only the total in "n/NPAGE" does); in the FX button's jump list after FX RESET, so no existing key changes. */
+            int cp = page_named("CLIPPER"), fl = page_named("FX LEVELS"), r3 = page_named("REVERB 3"), ab = page_named("ABOUT"), k, ni = nav_index(B_FX), n;
+            static const int ROLE[4] = {EN_K1, EN_K2, EN_K3, EN_K4};
+            char b[16];
+            CHECK(cp >= 0 && fl >= 0 && r3 >= 0 && ab >= 0 && cp == ab + 1 && fl == ab + 2 && r3 == ab + 3 && r3 == NPAGE - 1, "the new pages are the last three, after ABOUT (%d %d %d, about %d, %d pages)", cp, fl, r3, ab, NPAGE);
+            CHECK(PAGES[cp].btn == B_FX && PAGES[fl].btn == B_FX && PAGES[r3].btn == B_FX && PAGES[cp].kind == K_DIALS, "they belong to the FX button");
+            CHECK(pid[cp][0] == P_CLIP_DRIVE && pid[cp][1] == P_CLIP_THR && pid[cp][2] == P_CLIP_MIX && pid[cp][3] == P_CLIP_OUT, "CLIPPER: DRIVE, THRESHOLD, MIX, OUTPUT");
+            CHECK(pid[fl][0] == P_SYN_LEVEL && pid[fl][1] == P_FX0 + FX_VOLUME && pid[fl][2] < 0 && pid[fl][3] < 0, "FX LEVELS: SYNTH LEVEL, FX OUTPUT");
+            CHECK(pid[r3][0] == P_RV_LCUT && pid[r3][1] < 0, "REVERB 3: RETURN LO CUT");
+            CHECK(!strcmp(PAGES[cp].l[0], "DRIVE") && !strcmp(PAGES[cp].l[1], "THRESHOLD") && !strcmp(PAGES[cp].l[2], "MIX") && !strcmp(PAGES[cp].l[3], "OUTPUT") && !strcmp(PAGES[fl].l[0], "SYNTH LEVEL") && !strcmp(PAGES[fl].l[1], "FX OUTPUT") && !strcmp(PAGES[r3].l[0], "RETURN LO CUT"), "the dial labels");
+            n = nav_count(ni);
+            CHECK(n == 10 && !strcmp(NAV[ni].t[6], "FX RESET") && !strcmp(NAV[ni].t[7], "CLIPPER") && !strcmp(NAV[ni].t[8], "FX LEVELS") && !strcmp(NAV[ni].t[9], "REVERB 3"), "the FX jump list keeps its rows and ends with the three new pages (%d rows)", n);
+            CHECK(ab == 71 && NPAGE == 75, "ABOUT is page 72 (index %d; rc36: ENV DELAY is before it), the total is 75 (%d)", ab, NPAGE);
+            /* each dial: one detent up, one down; the value and its text */
+            {   static const struct { int pg, k, id; int from; int step; const char *t0, *t1; } D[] = {
+                    {0, 0, P_CLIP_DRIVE, 40 + 12, 1, "+6.0 DB", "+6.5 DB"}, {0, 1, P_CLIP_THR, 127 - 12, 1, "-6.0 DB", "-5.5 DB"}, {0, 2, P_CLIP_MIX, 155 + 50, 1, "50%", "51%"},
+                    {0, 3, P_CLIP_OUT, 25 + 6, 1, "+3.0 DB", "+3.5 DB"}, {1, 0, P_SYN_LEVEL, 500, 10, "50%", "51%"}, {1, 1, P_FX0 + FX_VOLUME, 64, 1, "50%", "51%"}, {2, 0, P_RV_LCUT, WT_RV_LCUT_OFF + 40, 1, "66Hz", "69Hz"}};
+                int j, pgs[3] = {cp, fl, r3};
+                for (j = 0; j < 7; j++) {
+                    int id = D[j].id, pg = pgs[D[j].pg];
+                    wq_put(WC_PARAM, (uint8_t)id, (int16_t)D[j].from); drain(); wui_sync(); wui.page = (int8_t)pg; frame();
+                    wui_value(b, id, ui_p[id]);
+                    CHECK(ui_p[id] == D[j].from && !strcmp(b, D[j].t0), "%s reads '%s' at %d (want '%s')", pname(id), b, ui_p[id], D[j].t0);
+                    turn(ROLE[D[j].k], 1); drain();
+                    wui_value(b, id, ui_p[id]);
+                    CHECK(synth.p[id] == D[j].from + D[j].step && ui_p[id] == D[j].from + D[j].step && !strcmp(b, D[j].t1), "%s: a detent up gives %d '%s' (want %d '%s')", pname(id), synth.p[id], b, D[j].from + D[j].step, D[j].t1);
+                    turn(ROLE[D[j].k], -1); drain();
+                    CHECK(synth.p[id] == D[j].from, "%s: a detent down comes back to %d", pname(id), synth.p[id]);
+                }
+            }
+            /* CLIPPER's header pill is the clipper's switch (CLIP_TYPE, negative = bypassed): clockwise ON, counter-clockwise OFF, the type kept */
+            wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 3); drain(); wui_sync(); wui.page = (int8_t)cp; frame();
+            CHECK(fx_flag_id(cp) == P_CLIP_TYPE && fx_flag_on(P_CLIP_TYPE), "CLIPPER's pill is the clipper (ON at type 3)");
+            turn_sel(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF keeps the type (%d)", synth.p[P_CLIP_TYPE]);
+            turn_sel(EN_ALGO, -1); drain(); CHECK(synth.p[P_CLIP_TYPE] == -3, "OFF twice is still OFF (%d)", synth.p[P_CLIP_TYPE]);
+            turn_sel(EN_ALGO, 1); drain(); CHECK(synth.p[P_CLIP_TYPE] == 3, "ON again, the type is back (%d)", synth.p[P_CLIP_TYPE]);
+            wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 1); drain(); wui_sync();
+            CHECK(fx_flag_id(r3) == P_FX_RVSEND && fx_flag_id(fl) < 0, "REVERB 3's pill is the reverb (as REVERB and REVERB 2); FX LEVELS has none");
+            /* a route on every one of the new dials gets the ring; the Mix dials stay without one */
+            for (k = 0; k < 7; k++) {
+                static const int DST[7] = {D_CLIP_DRIVE, D_CLIP_THR, D_CLIP_MIX, D_CLIP_OUT, D_SYN_LEVEL, D_FX_VOL, D_RV_LCUT};
+                CHECK(dest_of[ui_find(k == 0 ? "CLIP_DRIVE" : k == 1 ? "CLIP_THR" : k == 2 ? "CLIP_MIX" : k == 3 ? "CLIP_OUT" : k == 4 ? "SYN_LEVEL" : k == 5 ? "FX_VOL" : "RV_LCUT")] == DST[k], "dial %d: no modulation destination", k);
+            }
+            CHECK(dest_of[VP_SYN_MIX] == 0 && dest_of[VP_COMP_MIX] == 0, "the Mix dials stay non-modulatable");
+        }
+        {   /* rc32 QA round (#1689, MAJOR): the keyboard's SAVE keeps the Mix. SAVE writes the patch from the UI's mirror, which holds the KNOBS of SYN_DRIVE, FX_DRIVE and FX_COMP; the playing words
+             * (knob | mix << 8) must be what reaches the flash, through every save path that writes a user patch (PATCH, ALL), and what a reload plays. Random knobs, Mixes and bypass states. */
+            static const int ID3[3] = {P_SYN_DRIVE, P_FX0 + FX_DRIVE, P_FX0 + FX_COMP};
+            uint32_t rs = 4242u;
+            int it, w, bad = 0, nsave = 0;
+            for (it = 0; it < 60; it++) {
+                int slot = it % 4, what = it & 1 ? W_ALL : W_PATCH, words[3];
+                int16_t back[P_COUNT];
+                for (w = 0; w < 3; w++) {
+                    int knob, dry, neg;
+                    rs = rs * 1664525u + 1013904223u; knob = (int)((rs >> 8) % 128);
+                    rs = rs * 1664525u + 1013904223u; dry = (int)((rs >> 8) % 101);
+                    rs = rs * 1664525u + 1013904223u; neg = w == 2 && ((rs >> 8) & 1);
+                    words[w] = wt_xm_pack(neg ? -knob : knob, dry);
+                    if (neg && !knob && dry) words[w] = -(dry << 8);               /* a bypassed amount of 0 with a Mix: the sign is on the whole magnitude */
+                    wt_synth_set_param(&synth, ID3[w], words[w]);
+                }
+                wui_sync();
+                CHECK(synth.p[ID3[0]] == words[0] && synth.p[ID3[2]] == words[2], "the words were set (%d %d)", synth.p[ID3[0]], synth.p[ID3[2]]);
+                wui.page = (int8_t)page_named("SAVE"); wui.what = (uint8_t)what; wui.slot = (uint8_t)slot; wui.armed = 0; wui.msg = 0; frame();
+                press(B_SAVE); press(B_SAVE); drain();
+                CHECK(wui.msg == 1, "the save said saved (%d)", wui.msg);
+                nsave++;
+                memset(back, 0, sizeof back);
+                CHECK(user_read(slot, back) == 0, "the slot reads back");
+                for (w = 0; w < 3; w++) if (back[ID3[w]] != words[w]) { bad++; printf("  FAIL: save %d (what %d): word %d stored as %d, was playing %d\n", it, what, w, back[ID3[w]], words[w]); }
+                /* a reload plays the same words */
+                for (w = 0; w < 3; w++) wt_synth_set_param(&synth, ID3[w], 40);
+                wui_sync();
+                wui_load_patch(WT_NPATCHES + slot); drain(); wui_sync();
+                for (w = 0; w < 3; w++) if (synth.p[ID3[w]] != words[w]) { bad++; printf("  FAIL: reload %d: word %d plays %d, was saved %d\n", it, w, synth.p[ID3[w]], words[w]); }
+            }
+            CHECK(bad == 0 && nsave == 60, "%d words lost or changed over 60 saves", bad);
+            {   /* a Mix set from the dials, then saved and reloaded */
+                int sx = page_named("SYNTH FX 2"), dialmix;
+                wq_put(WC_PARAM, (uint8_t)P_SYN_DRIVE, 55); drain(); wui_sync();
+                wui.page = (int8_t)sx; frame(); for (it = 0; it < 7; it++) turn(EN_K2, -1); drain();
+                dialmix = ui_p[VP_SYN_MIX];
+                CHECK(dialmix < 100 && dialmix > 0 && wt_xm_dry(synth.p[P_SYN_DRIVE]) == 100 - dialmix && wt_xm_knob(synth.p[P_SYN_DRIVE]) == 55, "a Mix turned on the dial (%d, word %d)", dialmix, synth.p[P_SYN_DRIVE]);
+                wui.page = (int8_t)page_named("SAVE"); wui.what = W_PATCH; wui.slot = 1; wui.armed = 0; wui.msg = 0; frame(); press(B_SAVE); press(B_SAVE); drain();
+                wq_put(WC_PARAM, (uint8_t)P_SYN_DRIVE, 5); drain(); wui_sync();
+                wui_load_patch(WT_NPATCHES + 1); drain(); wui_sync();
+                CHECK(synth.p[P_SYN_DRIVE] == wt_xm_pack(55, 100 - dialmix) && ui_p[VP_SYN_MIX] == dialmix, "the dial's Mix survives a save and a reload (%d, dial %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
+            }
+            {   /* a drive turned between the playing word and the save is saved with its Mix (the queue was drained, the mirror and the synth agree) */
+                wt_synth_set_param(&synth, P_FX0 + FX_COMP, wt_xm_pack(40, 25)); wui_sync();
+                wui.page = (int8_t)page_named("COMPRESS"); frame(); turn(EN_K1, 1); drain();
+                wui.page = (int8_t)page_named("SAVE"); wui.what = W_PATCH; wui.slot = 2; wui.armed = 0; wui.msg = 0; frame(); press(B_SAVE); press(B_SAVE); drain();
+                { int16_t bk[P_COUNT]; user_read(2, bk); CHECK(wt_xm_dry(bk[P_FX0 + FX_COMP]) == 25 && wt_xm_knob(bk[P_FX0 + FX_COMP]) == synth.p[P_FX0 + FX_COMP] % 256, "the compressor's new amount is saved with its Mix (%d, playing %d)", bk[P_FX0 + FX_COMP], synth.p[P_FX0 + FX_COMP]); }
+            }
+        }
+        {   /* rc32 (card #1689): the Mix of the synth's distortion and of the compressor is a dial on their pages; it lives in the high bits of SYN_DRIVE / FX_COMP, ui_p keeps the knobs */
+            int sx = page_named("SYNTH FX 2"), sf = page_named("SYNTH FX"), cp = page_named("COMPRESS"), id, k;
+            char b[16];
+            CHECK(sx >= 0 && pid[sx][0] == P_DIST_THR && pid[sx][1] == VP_SYN_MIX && cp >= 0 && pid[cp][0] == P_FX0 + FX_COMP && pid[cp][1] == VP_COMP_MIX, "the Mix dials are on SYNTH FX 2 and COMPRESS (K2)");
+            CHECK(dest_of[VP_SYN_MIX] == 0 && dest_of[VP_COMP_MIX] == 0, "the Mix is not a modulation destination: no ring");
+            CHECK(pmax(P_SYN_DRIVE) == 127 && pmax(P_FX0 + FX_DRIVE) == 127 && pmax(P_FX0 + FX_COMP) == 127 && pmin(P_FX0 + FX_COMP) == 0 && pmax(VP_SYN_MIX) == 100 && pmin(VP_SYN_MIX) == 0, "the dials' ranges are the knobs' (127), the Mix's 0..100");
+            wt_synth_set_param(&synth, P_SYN_DRIVE, wt_xm_pack(60, 30)); wt_synth_set_param(&synth, P_FX0 + FX_COMP, wt_xm_pack(-40, 20)); wui_sync();
+            CHECK(ui_p[P_SYN_DRIVE] == 60 && ui_p[P_FX0 + FX_COMP] == -40 && ui_p[VP_SYN_MIX] == 70 && ui_p[VP_COMP_MIX] == 80, "wui_sync: the knobs %d %d, the Mixes %d %d", ui_p[P_SYN_DRIVE], ui_p[P_FX0 + FX_COMP], ui_p[VP_SYN_MIX], ui_p[VP_COMP_MIX]);
+            wui_value(b, P_SYN_DRIVE, ui_p[P_SYN_DRIVE]); CHECK(!strcmp(b, "47%"), "the drive reads %s", b);
+            wui_value(b, P_FX0 + FX_COMP, 100); CHECK(!strcmp(b, "78%"), "the compressor reads %s", b);
+            wui_value(b, VP_SYN_MIX, 70); CHECK(!strcmp(b, "70%"), "the Mix reads %s", b);
+            wui.page = (int8_t)sf; frame(); turn(EN_K2, 1); drain();
+            CHECK(ui_p[P_SYN_DRIVE] > 60 && wt_xm_knob(synth.p[P_SYN_DRIVE]) == ui_p[P_SYN_DRIVE] && wt_xm_dry(synth.p[P_SYN_DRIVE]) == 30, "turning the drive keeps the Mix (word %d, knob %d)", synth.p[P_SYN_DRIVE], ui_p[P_SYN_DRIVE]);
+            wui.page = (int8_t)sx; frame(); turn(EN_K2, -1); drain();
+            CHECK(wt_xm_dry(synth.p[P_SYN_DRIVE]) == 31 && wt_xm_knob(synth.p[P_SYN_DRIVE]) == ui_p[P_SYN_DRIVE] && ui_p[VP_SYN_MIX] == 69, "turning the Mix keeps the drive (word %d, mix dial %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
+            wui.page = (int8_t)cp; frame(); turn(EN_K2, 1); drain();
+            /* card #2402 (Manish 2026-12-04): the Mix turned up switches the bypassed compressor back on, its amount kept (rc32 to rc37: it stayed bypassed) */
+            CHECK(wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19 && wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == 40, "#2402: the compressor's Mix up, ON with its amount kept (word %d)", synth.p[P_FX0 + FX_COMP]);
+            turn(EN_K1, 1); drain();
+            CHECK(wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == 41 && wt_xm_dry(synth.p[P_FX0 + FX_COMP]) == 19, "turning the compressor's amount changes it and keeps its Mix (word %d)", synth.p[P_FX0 + FX_COMP]);
+            {   int16_t want = synth.p[P_FX0 + FX_COMP];                      /* a patch change brings the words of the patch, the dials follow */
+                for (k = 0; k < P_COUNT; k++) wpatch[k] = synth.p[k];
+                wpatch[P_SYN_DRIVE] = (int16_t)wt_xm_pack(33, 90); wpatch[P_FX0 + FX_DRIVE] = (int16_t)wt_xm_pack(44, 55);
+                wq_put(WC_PATCH, 0, 0); drain(); wui_sync();
+                CHECK(synth.p[P_SYN_DRIVE] == wt_xm_pack(33, 90) && synth.p[P_FX0 + FX_COMP] == want && ui_p[P_SYN_DRIVE] == 33 && ui_p[VP_SYN_MIX] == 10 && wt_synth_get_xmix(&synth, WT_XMIX_FX_DIST) == 450, "a patch load carries the Mixes (%d %d)", synth.p[P_SYN_DRIVE], ui_p[VP_SYN_MIX]);
+            }
+            fx_reset_init(); drain(); wui_sync();
+            for (id = 0; id < WT_XMIX_COUNT; id++) CHECK(wt_synth_get_xmix(&synth, id) == 1000, "FX RESET: Mix %d back to 100 %%", id);
+            CHECK(ui_p[VP_SYN_MIX] == 100 && ui_p[VP_COMP_MIX] == 100, "FX RESET: the dials say 100%%");
+        }
         {   int ci = page_named("CHORUS"), ui = page_named("UNISON"), co = page_named("COMPRESS");
             CHECK(ci >= 0 && pid[ci][3] == P_DR_DIST, "chorus HYPER knob");
             CHECK(ui >= 0 && pid[ui][0] == P_DR_KIT, "unison UNI_TOP knob");
             CHECK(co >= 0 && pid[co][0] == wt_param_find("FX_COMP"), "compress FX_COMP knob");
             wui.page = (int8_t)page_named("SAVE"); press(B_FX); press(B_FX); press(B_FX);
             CHECK(!strcmp(PAGES[wui.page].title, "CHORUS"), "FX third press is %s", PAGES[wui.page].title);
-            wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO);
-            CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL third press is %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("SAVE"); press(B_GLO); press(B_GLO); press(B_GLO); press(B_GLO);      /* rc18: PERFORM, MOD MATRIX, VOICE, UNISON */
+            CHECK(!strcmp(PAGES[wui.page].title, "UNISON"), "GLOBAL fourth press is %s", PAGES[wui.page].title);
         }
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 68, "page count %d", NPAGE);   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone */
+            CHECK(NPAGE == 75, "page count %d", NPAGE);   /* rc36: ENV DELAY; rc33: CLIPPER, FX LEVELS, REVERB 3 */   /* FX RESET is the extra page on this branch; rc13 BATTERY; rc15: AMP ENV 2 gone; rc17: ENV HOLD; rc18: MOD MATRIX, METRONOME */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -517,10 +865,14 @@ int main(int argc, char **argv)
 #ifdef X0X_VERSION
             CHECK(!strcmp(ABOUT_LINE[2], X0X_VERSION), "version %s", ABOUT_LINE[2]);
 #else
+#if WT_W2                                       /* rc20 (card #1447): the build's name (the landing screen shows the same string) */
+            CHECK(!strcmp(ABOUT_LINE[2], WT2_VERSION) && !strcmp(WT_FW_VER, WT2_VERSION) && strlen(WT2_VERSION) >= 3, "version %s", ABOUT_LINE[2]);
+#else
             CHECK(!strcmp(ABOUT_LINE[2], "dev"), "version %s", ABOUT_LINE[2]);
 #endif
+#endif
             CHECK(!strcmp(ABOUT_LINE[3], FELUCCA_ID), "identity %s", ABOUT_LINE[3]);
-            CHECK(P_COUNT == 206, "still 206 parameters");
+            CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206), "still 206 parameters");
             wui.toast_t = 0;
             wui.page = (int8_t)ai; snap("w2_about");
         }
@@ -530,7 +882,7 @@ int main(int argc, char **argv)
             wt_patch_values("init", params);
             for (int i = 0; i < P_COUNT; i++) ui_p[i] = params[i];
             wui_vsync();
-            CHECK(P_COUNT == 206 && NID < 256, "patch/virtual parameter bounds");
+            CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206) && P_COUNT <= 255 && VP_USBOUT == NID - 1, "patch/virtual parameter bounds");   /* rc38: WT-2 208 (A_INTERP, B_INTERP); every id that reaches the queue's byte or a lock is a patch parameter (< 255, 255 = a lock off); the virtual ids past it go through wui_vset only */   /* rc32: ids 0..255 fit a byte (the two Mix dials); rc37: USB OUT is id 256, the only one past it: a device setting that goes through wui_vset only, never the queue's byte or a lock */
             CHECK(f2 >= 0 && setup >= 0 && route >= 0 && pid[f2][0] == VP_F2_TYPE && pid[setup][3] == VP_F2_F1OUT, "F2 pages and controls");
             CHECK(ui_p[VP_F2_TYPE] == 0 && ui_p[VP_F2_CUTOFF] == 1000 && ui_p[VP_F2_F1OUT] == 0, "old patches default to F2 bypass/F1 out");
             wui.page = (int8_t)f2; wui.popup = 0; wui.sel_down = 0;
@@ -545,7 +897,11 @@ int main(int argc, char **argv)
             CHECK(!strcmp(wui_enum(P_OSC(0, O_FLT), 2), "F2") && !strcmp(wui_enum(P_SUB_FLT, 3), "F1 + F2") && !strcmp(wui_enum(VP_F2_F1OUT, 2), "OUT + F2"), "four-way routing labels");
             ui_p[VP_F2_TYPE] = 6; wui_value(b, VP_F2_CUTOFF, 0); CHECK(!strcmp(b, "A>E 0%"), "F2 vowel cutoff %s", b);
             ui_p[VP_F2_TYPE] = 1; wui_value(b, VP_F2_CUTOFF, 1000); CHECK(!strcmp(b, "100%"), "F2 normal cutoff %s", b);
-            CHECK(nav_count(nav_index(B_HOME)) == 5, "all filter and routing pages reachable from HOME (rc15: no SUB / NOISE)");
+            {   int r, ok = nav_index(B_HOME) < 0;                 /* rc17: HOME's list is the jump list; the filter and routing pages are its first five rows */
+                static const char *const FR[5] = {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE"};
+                for (r = 0; r < 5; r++) ok &= !strcmp(HOME_SCREENS[0].row[r], FR[r]);
+                CHECK(ok, "rc17: all filter and routing pages first on HOME's list");
+            }
             wui_sync();
         }
         {   /* reverb SPACE (rc15: K2 of REVERB), and the per-source filter switches on FLT ROUTE */
@@ -595,20 +951,20 @@ int main(int argc, char **argv)
                 press(B_EDIT); press(B_EDIT); press(B_EDIT); CHECK(!strcmp(PAGES[wui.page].title, "NOISE 2"), "rc15: EDIT ring reaches %s", PAGES[wui.page].title);
                 CHECK(nav_count(nav_index(B_EDIT)) == 8 && !strcmp(NAV[nav_index(B_EDIT)].t[4], "SUB") && !strcmp(NAV[nav_index(B_EDIT)].t[7], "NOISE 2"), "rc15: EDIT's list has SUB .. NOISE 2");
                 CHECK(page_named("AMP ENV 2") < 0, "rc15: AMP ENV 2 is gone");
-                /* #1050: ALGORITHM = DELAY, SEL + ALGORITHM = HOLD on every envelope page; PRESETS still loads */
+                /* #1050: ALGORITHM = DELAY on every envelope page; PRESETS still loads. rc17 (#1187): SEL + ALGORITHM opens the jump list, HOLD untouched */
                 for (e = 0; e < 3; e++) {
                     static const char *const EN[3] = {"AMP ENV", "ENV 2", "ENV 3"};
                     int dl = P_ENV(e, E_DLY), hl = P_ENV(e, E_HLD), p0;
                     pg = page_named(EN[e]);
                     CHECK(pg >= 0 && PAGES[pg].kind == K_ENV && pid[pg][0] == P_ENV(e, E_ATK) && pid[pg][3] == P_ENV(e, E_REL), "rc15: %s is an envelope page", EN[e]);
                     wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0; p0 = wui.patch; frame();
-                    turn(EN_ALGO, 1); CHECK(ui_p[dl] == 10 && wui.patch == p0 && wui.eseg == 1, "rc15: %s ALGORITHM delay %d (patch %d)", EN[e], ui_p[dl], wui.patch);
-                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s ALGORITHM back %d", EN[e], ui_p[dl]);
-                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0, "rc15: %s delay below 0 (%d)", EN[e], ui_p[dl]);
-                    sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1); sim_buttons = 0; frame();
-                    CHECK(ui_p[hl] == 20 && ui_p[dl] == 0 && wui.eseg == 3, "rc15: %s SEL + ALGORITHM hold %d", EN[e], ui_p[hl]);
-                    CHECK(wui.page == pg, "rc15: SEL + ALGORITHM changed the page");
-                    CHECK(synth.p[hl] == 20, "rc15: hold reached the synth (%d)", synth.p[hl]);
+                    /* rc36 (card #2389): ALGORITHM alone steps the ENV ring (DELAY is the ENV DELAY page now) and leaves DELAY and the patch alone */
+                    turn(EN_ALGO, 1); CHECK(ui_p[dl] == 0 && wui.patch == p0 && wui.page == pg + 1, "rc36: %s ALGORITHM pages to %s (delay %d, patch %d)", EN[e], PAGES[wui.page].title, ui_p[dl], wui.patch);
+                    turn(EN_ALGO, -1); CHECK(ui_p[dl] == 0 && wui.page == pg, "rc36: %s ALGORITHM back %d (%s)", EN[e], ui_p[dl], PAGES[wui.page].title);
+                    sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1);
+                    CHECK(ui_p[hl] == 0 && ui_p[dl] == 0 && wui.jl == JL_ENV && wui.jl_r == 1 && wui.page == pg, "rc17: %s SEL + ALGORITHM: hold %d delay %d list %d row %d", EN[e], ui_p[hl], ui_p[dl], wui.jl, wui.jl_r);
+                    sim_buttons = 0; frame();
+                    CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && !wui.jl && synth.p[hl] == 0, "rc17: letting SEL go opened %s", PAGES[wui.page].title);
                     turn(EN_PRESET, 1); CHECK(wui.patch != p0, "rc15: PRESETS on %s still loads", EN[e]); turn(EN_PRESET, -1);
                     wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0;
                 }
@@ -640,24 +996,89 @@ int main(int argc, char **argv)
                         if (pg < 0 || id < 0) continue;
                         wui.page = (int8_t)pg; p0 = wui.patch;
                         ui_p[id] = id == P_EQ_ON ? 1 : id == P_SYN_DIST ? 3 : 70; frame();
-                        turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && wui.patch == p0, "rc15: %s clockwise stays ON", FP[k]);
-                        turn(EN_ALGO, -1); CHECK(!fx_flag_on(id) && (id == P_EQ_ON ? ui_p[id] == 0 : ui_p[id] < 0), "rc15: %s OFF (%d)", FP[k], ui_p[id]);
-                        CHECK(synth.p[id] == ui_p[id], "rc15: %s OFF reached the synth (%d)", FP[k], synth.p[id]);
-                        turn(EN_ALGO, -1); CHECK(!fx_flag_on(id), "rc15: %s counter-clockwise twice is still OFF", FP[k]);
-                        turn(EN_ALGO, 1); CHECK(fx_flag_on(id) && (id == P_EQ_ON || ui_p[id] == (id == P_SYN_DIST ? 3 : 70)), "rc15: %s ON keeps the amount (%d)", FP[k], ui_p[id]);
+                        turn_sel(EN_ALGO, 1); CHECK(fx_flag_on(id) && wui.patch == p0, "rc15: %s clockwise stays ON", FP[k]);
+                        turn_sel(EN_ALGO, -1); CHECK(!fx_flag_on(id) && (id == P_EQ_ON ? ui_p[id] == 0 : ui_p[id] < 0), "rc15: %s OFF (%d)", FP[k], ui_p[id]);
+                        CHECK(wt_xmix_which(id) >= 0 ? wt_xm_knob(synth.p[id]) == ui_p[id] : synth.p[id] == ui_p[id], "rc15: %s OFF reached the synth (%d)", FP[k], synth.p[id]);   /* rc32: the three words carry a Mix above the knob */
+                        turn_sel(EN_ALGO, -1); CHECK(!fx_flag_on(id), "rc15: %s counter-clockwise twice is still OFF", FP[k]);
+                        turn_sel(EN_ALGO, 1); CHECK(fx_flag_on(id) && (id == P_EQ_ON || ui_p[id] == (id == P_SYN_DIST ? 3 : 70)), "rc15: %s ON keeps the amount (%d)", FP[k], ui_p[id]);
                         CHECK(wui.patch == p0, "rc15: ALGORITHM on %s loaded a preset", FP[k]);
                     }
                     CHECK(fx_flag_id(page_named("FX RESET")) < 0 && fx_flag_id(page_named("FILTER")) < 0 && fx_flag_id(amp) < 0, "rc15: a pill on a page without an effect");
                     CHECK(fx_flag_id(page_named("DELAY")) == fx_flag_id(page_named("DELAY 2")) && fx_flag_id(page_named("REVERB")) == fx_flag_id(page_named("REVERB 2")), "rc15: one flag per effect");
-                    /* a knob turned while OFF changes the amount and stays OFF */
-                    wui.page = (int8_t)page_named("REVERB"); ui_p[P_FX_RVSEND] = -40; frame();
-                    turn(EN_K1, 1); CHECK(ui_p[P_FX_RVSEND] < 0 && ui_p[P_FX_RVSEND] != -40, "rc15: SYNTH SEND while OFF %d", ui_p[P_FX_RVSEND]);
+                    /* card #2402 (Manish 2026-12-04): the effect's own knob turned while OFF switches it back on from the kept amount (rc15 to rc37 kept it OFF) */
+                    {   static const char *const WP[] = {"SYNTH FX", "CHORUS", "COMPRESS", "DELAY", "REVERB"};
+                        static const int16_t WV[] = {-3, -400, -60, -40, -40};
+                        for (k = 0; k < 5; k++) {
+                            pg = page_named(WP[k]); id = fx_flag_id(pg);
+                            CHECK(pg >= 0 && pid[pg][0] == id, "#2402: %s K1 is its switch", WP[k]);
+                            if (pg < 0 || id < 0) continue;
+                            wui.page = (int8_t)pg; ui_p[id] = WV[k]; frame(); drain();
+                            CHECK(!fx_flag_on(id), "#2402: %s starts OFF", WP[k]);
+                            turn(EN_K1, 1); drain();
+                            CHECK(fx_flag_on(id) && ui_p[id] > -WV[k] - 1, "#2402: %s K1 up from OFF is ON (%d)", WP[k], ui_p[id]);
+                            CHECK(wt_xmix_which(id) >= 0 ? wt_xm_knob(synth.p[id]) == ui_p[id] : synth.p[id] == ui_p[id], "#2402: %s ON reached the synth (%d)", WP[k], synth.p[id]);
+                            ui_p[id] = WV[k]; frame(); turn(EN_K1, -1); drain();
+                            CHECK(ui_p[id] >= 0, "#2402: %s K1 down from OFF is not bypassed (%d)", WP[k], ui_p[id]);
+                        }
+                        /* SYNTH SEND on DELAY at 1 % turned to 0 is 0, not OFF; it stays a plain 0 */
+                        pg = page_named("DELAY"); wui.page = (int8_t)pg; ui_p[P_FX_DLSEND] = 1; frame(); turn(EN_K1, -1); drain();
+                        CHECK(ui_p[P_FX_DLSEND] == 0 && synth.p[P_FX_DLSEND] == 0, "#2402: SYNTH SEND to 0 is 0 (%d)", ui_p[P_FX_DLSEND]);
+                        /* the same send on SYNTH FX (K3, not the page's switch) did it already; it still does */
+                        wui.page = (int8_t)page_named("SYNTH FX"); ui_p[P_FX_DLSEND] = -50; frame(); turn(EN_K3, 1); drain();
+                        CHECK(ui_p[P_FX_DLSEND] > 0, "#2402: DELAY SEND on SYNTH FX from OFF %d", ui_p[P_FX_DLSEND]);
+                        /* a Mix turned up switches its effect on with the kept type / amount; turned down it does not */
+                        wui.page = (int8_t)page_named("SYNTH FX 2"); ui_p[P_SYN_DIST] = -3; ui_p[VP_SYN_MIX] = 50; frame();
+                        turn(EN_K2, -1); drain(); CHECK(ui_p[P_SYN_DIST] == -3, "#2402: distortion MIX down leaves it OFF (%d)", ui_p[P_SYN_DIST]);
+                        turn(EN_K2, 1); drain(); CHECK(ui_p[P_SYN_DIST] == 3 && synth.p[P_SYN_DIST] == 3, "#2402: distortion MIX up is ON, the type kept (%d)", ui_p[P_SYN_DIST]);
+                        wui.page = (int8_t)page_named("COMPRESS"); ui_p[P_FX0 + FX_COMP] = -60; ui_p[VP_COMP_MIX] = 50; frame();
+                        turn(EN_K2, 1); drain(); CHECK(ui_p[P_FX0 + FX_COMP] == 60 && wt_xm_knob(synth.p[P_FX0 + FX_COMP]) == 60, "#2402: compressor MIX up is ON (%d)", ui_p[P_FX0 + FX_COMP]);
+                        {   int cp2 = page_named("CLIPPER");
+                            wui.page = (int8_t)cp2; ui_p[P_CLIP_TYPE] = -3; ui_p[P_CLIP_MIX] = 200; frame();
+                            CHECK(pid[cp2][2] == P_CLIP_MIX, "#2402: CLIPPER K3 is MIX");
+                            turn(EN_K3, 1); drain(); CHECK(ui_p[P_CLIP_TYPE] == 3 && synth.p[P_CLIP_TYPE] == 3, "#2402: clipper MIX up is ON, the type kept (%d)", ui_p[P_CLIP_TYPE]);
+                            ui_p[P_CLIP_TYPE] = 1; wq_put(WC_PARAM, (uint8_t)P_CLIP_TYPE, 1);
+                        }
+                        /* the EQ has no send: a band's gain away from 0 sets EQ ON (and brings back that band); back to 0 leaves EQ ON */
+                        {   static const int GI[3] = {P_EQ_LOW, P_EQ_MID, P_EQ_HIGH}, FI[3] = {P_EQ_LOWF, P_EQ_MIDF, P_EQ_HIGHF};
+                            int e2 = page_named("EQ"), f0;
+                            for (k = 0; k < 3; k++) {
+                                wui.page = (int8_t)e2; ui_p[P_EQ_ON] = 0; ui_p[GI[k]] = 0; f0 = ui_p[FI[k]] < 0 ? -ui_p[FI[k]] : ui_p[FI[k]]; ui_p[FI[k]] = (int16_t)-f0;
+                                wq_put(WC_PARAM, (uint8_t)P_EQ_ON, 0); frame(); drain();
+                                turn(k == 0 ? EN_K1 : k == 1 ? EN_K2 : EN_K3, k == 1 ? -1 : 1); drain();
+                                CHECK(ui_p[P_EQ_ON] == 1 && synth.p[P_EQ_ON] == 1, "#2402: EQ gain %d moved sets EQ ON (%d)", k, ui_p[P_EQ_ON]);
+                                CHECK(ui_p[FI[k]] == f0 && synth.p[FI[k]] == f0, "#2402: EQ band %d back (freq %d)", k, ui_p[FI[k]]);
+                                turn(k == 0 ? EN_K1 : k == 1 ? EN_K2 : EN_K3, k == 1 ? 1 : -1); drain();
+                                CHECK(ui_p[GI[k]] == 0 && ui_p[P_EQ_ON] == 1, "#2402: EQ gain %d back to 0 leaves EQ ON (gain %d on %d)", k, ui_p[GI[k]], ui_p[P_EQ_ON]);
+                            }
+                            /* the EQ's pill still switches it off and on */
+                            turn_sel(EN_ALGO, -1); CHECK(ui_p[P_EQ_ON] == 0, "#2402: SEL + ALGORITHM still turns EQ OFF");
+                            turn_sel(EN_ALGO, 1); CHECK(ui_p[P_EQ_ON] == 1, "#2402: SEL + ALGORITHM still turns EQ ON");
+                        }
+                        /* audible: the delay bypassed is silent after the note; SYNTH SEND turned up on DELAY brings the echoes */
+                        {   static int16_t ab[2 * 4096]; double eo = 0, en = 0; int m, r;
+                            pg = page_named("DELAY"); wui.page = (int8_t)pg;
+                            for (r = 0; r < 2; r++) {
+                                double *e = r ? &en : &eo;
+                                if (!r) { ui_p[P_FX_DLSEND] = -90; wq_put(WC_PARAM, (uint8_t)P_FX_DLSEND, -90); }
+                                else turn(EN_K1, 1);
+                                drain(); wt_synth_all_off(&synth);
+                                for (m = 0; m < 600; m++) wt_synth_render(&synth, ab, 64);
+                                wt_synth_note_on(&synth, 60, 110); wt_synth_render(&synth, ab, 1024); wt_synth_note_off(&synth, 60);
+                                for (m = 0; m < 3; m++) wt_synth_render(&synth, ab, 4096);
+                                wt_synth_render(&synth, ab, 4096);
+                                for (m = 0; m < 2 * 4096; m++) *e += (double)ab[m] * ab[m];
+                            }
+                            CHECK(ui_p[P_FX_DLSEND] > 0 && en > eo * 4 + 1000, "#2402: the delay heard after SYNTH SEND up (bypassed %.0f, on %.0f)", eo, en);
+                            ui_p[P_FX_DLSEND] = 0; wq_put(WC_PARAM, (uint8_t)P_FX_DLSEND, 0); drain(); wt_synth_all_off(&synth);
+                        }
+                    }
+                    wui.page = (int8_t)page_named("REVERB"); frame();
                     wui_value(b, P_FX_RVSEND, 40); CHECK(strcmp(b, "BYPASSED"), "rc15: knob text");
                     CHECK(strcmp(wui_enum(P_FX_RVSEND, -40) ? wui_enum(P_FX_RVSEND, -40) : "", "BYPASSED"), "rc15: the pill's own knob does not read BYPASSED");
                     /* ON from nothing kept: a usable amount */
-                    wui.page = (int8_t)page_named("CHORUS"); ui_p[P_CH_MIX] = 0; frame(); turn(EN_ALGO, 1); CHECK(ui_p[P_CH_MIX] == 500, "rc15: chorus ON from 0 %d", ui_p[P_CH_MIX]);
+                    wui.page = (int8_t)page_named("CHORUS"); ui_p[P_CH_MIX] = 0; frame(); turn_sel(EN_ALGO, 1); CHECK(ui_p[P_CH_MIX] == 500, "rc15: chorus ON from 0 %d", ui_p[P_CH_MIX]);
                     wui.page = (int8_t)page_named("SYNTH FX"); ui_p[P_SYN_DIST] = 0; frame(); CHECK(!fx_flag_on(P_SYN_DIST), "rc15: DISTORT Off reads OFF");
-                    turn(EN_ALGO, 1); CHECK(ui_p[P_SYN_DIST] == 1, "rc15: SYNTH FX ON from Off is %d", ui_p[P_SYN_DIST]);
+                    turn_sel(EN_ALGO, 1); CHECK(ui_p[P_SYN_DIST] == 1, "rc15: SYNTH FX ON from Off is %d", ui_p[P_SYN_DIST]);
                     ui_p[P_SYN_DIST] = 0; ui_p[P_CH_MIX] = 0; ui_p[P_FX_RVSEND] = 0;
                     CHECK(pid[page_named("EQ")][3] < 0, "rc15: EQ K4 is free");
                 }
@@ -761,15 +1182,15 @@ int main(int argc, char **argv)
                 got = fs_len[OBJ_SET];
                 wui.batt_thr = 10; CHECK(drums_load() == 1 && wui.batt_thr == 25, "threshold back %d", wui.batt_thr);
                 CHECK(lfs_load() == 1, "the shapes footer still loads after BAT1");
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 99;            /* out of range: back to the default */
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 99;            /* out of range: back to the default */
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "bad threshold %d", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 12;            /* rc13: OFF or 5..30 in steps of 5 only */
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 12;            /* rc13: OFF or 5..30 in steps of 5 only */
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "threshold 12 is not a step (%d)", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 35;
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 35;
                 CHECK(drums_load() == 1 && wui.batt_thr == 10, "threshold 35 is past 30 (%d)", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 0;
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 0;
                 CHECK(drums_load() == 1 && wui.batt_thr == 0, "OFF loads (%d)", wui.batt_thr);
-                fs_obj[OBJ_SET][got - LFS_BYTES - 1] = 30;
+                fs_obj[OBJ_SET][got - LFS_BYTES - 6] = 30;
                 CHECK(drums_load() == 1 && wui.batt_thr == 30, "30 loads (%d)", wui.batt_thr);
                 {   /* rc13: low is AT or below the threshold; OFF never warns */
                     int at = -1;
@@ -877,14 +1298,74 @@ int main(int argc, char **argv)
         }
         {   /* MIDI page: in, out, USB audio. The setup and a drawn shape come back from the store with no drum payload. */
             int mi = page_named("MIDI");
-            CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] < 0, "MIDI knobs");
+            CHECK(mi >= 0 && pid[mi][0] == P_MIDI_CH && pid[mi][1] == P_MIDI_OUTCH && pid[mi][2] == P_USB_AUDIO && pid[mi][3] == VP_USBOUT, "MIDI knobs");   /* rc37: K4 USB OUT */
             ui_p[P_MIDI_CH] = 4; wq_put(WC_PARAM, (uint8_t)P_MIDI_CH, 4); drain();
             ushp[3].y[0] = 40;
-            wui.what = 2; wui.armed = 1; wui_save_press();
+            wui.what = W_SETUP; wui.armed = 1; wui_save_press();
             CHECK(wui.msg == 1, "setup not saved (msg %d)", wui.msg);
             wt_synth_set_param(&synth, P_MIDI_CH, 1); ushp[3].y[0] = 0;
             CHECK(drums_load() == 1 && synth.p[P_MIDI_CH] == 4, "setup midi channel %d", synth.p[P_MIDI_CH]);
             CHECK(lfs_load() == 1 && ushp[3].y[0] == 40, "shape did not come back (%d)", ushp[3].y[0]);
+        }
+        {   /* rc37 (card #2390): the speaker and USB audio split. USB gets the block before the MASTER pot, at USB OUT; the pot scales the speaker's copy only */
+            static int16_t r[2 * 256];
+            static int32_t spk[2 * 256], oldb[2 * 256];
+            int mi = page_named("MIDI"), k, ok, z, ofs, n0;
+            for (k = 0; k < 2 * 256; k++) r[k] = (int16_t)(k == 0 ? 32767 : k == 1 ? -32768 : ((k * 7919) % 65536) - 32768);
+            CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206) && VP_USBOUT >= P_COUNT, "USB OUT is not a patch parameter (P_COUNT %d, id %d)", P_COUNT, VP_USBOUT);
+            CHECK(wt_usbout_q12(0) == 0 && wt_usbout_q12(WT_USBOUT_DEF) == 2048 && wt_usbout_q12(100) == WT_USBOUT_Q12_MAX && wt_usbout_q12(101) == WT_USBOUT_Q12_MAX, "USB OUT curve %d %d %d", (int)wt_usbout_q12(0), (int)wt_usbout_q12(50), (int)wt_usbout_q12(100));
+            for (k = 1, ok = 1; k <= 100; k++) ok &= wt_usbout_q12(k) >= wt_usbout_q12(k - 1);
+            CHECK(ok, "USB OUT curve not monotonic");
+            CHECK(wui.usb_out == WT_USBOUT_DEF && wt_usb_q12 == 2048, "USB OUT power-on default %d (gain %d)", wui.usb_out, (int)wt_usb_q12);
+            /* the old output stage, for reference: o = r * pot >> 5, and USB copied o. At the pot's power-on place (2048) and the default USB OUT, USB is the same, sample for sample */
+            for (k = 0; k < 2 * 256; k++) oldb[k] = ((int32_t)r[k] * 2048) >> 5;
+            tap_n = 0; wt_out_block(spk, r, 256, 1, 2048, host_tap);
+            CHECK(tap_n == 1 && !memcmp(tap_buf, oldb, sizeof oldb) && !memcmp(spk, oldb, sizeof oldb), "the default USB level is not the old one at pot 2048");
+            /* pot at 0: the speaker silent, USB unchanged */
+            tap_n = 0; wt_out_block(spk, r, 256, 1, 0, host_tap);
+            for (k = 0, z = 1; k < 2 * 256; k++) z &= spk[k] == 0;
+            CHECK(z && tap_n == 1 && !memcmp(tap_buf, oldb, sizeof oldb), "pot 0: speaker silent %d, USB the default level", z);
+            /* pot full: the speaker as before (r * 4096 >> 5), USB still the default */
+            tap_n = 0; wt_out_block(spk, r, 256, 1, 4096, host_tap);
+            for (k = 0, ok = 1; k < 2 * 256; k++) ok &= spk[k] == ((int32_t)r[k] * 4096) >> 5;
+            CHECK(ok && !memcmp(tap_buf, oldb, sizeof oldb), "pot 4096 moved USB or not the speaker");
+            /* USB OUT 0: USB silent, the speaker unchanged */
+            usbout_set(0); tap_n = 0; wt_out_block(spk, r, 256, 1, 2048, host_tap);
+            for (k = 0, z = 1; k < 2 * 256; k++) z &= tap_buf[k] == 0;
+            CHECK(z && tap_n == 1 && !memcmp(spk, oldb, sizeof oldb), "USB OUT 0: USB silent %d, speaker unchanged", z);
+            /* USB OUT 100: the synth's int16 sample itself after uac_tap's >> 8; within the codec's 24 bits (no clipping added) */
+            usbout_set(100); tap_n = 0; wt_out_block(spk, r, 256, 1, 2048, host_tap);
+            for (k = 0, ok = 1; k < 2 * 256; k++) ok &= (tap_buf[k] >> 8) == r[k] && tap_buf[k] <= 8388607 && tap_buf[k] >= -8388608;
+            CHECK(ok && !memcmp(spk, oldb, sizeof oldb), "USB OUT 100 is not the int16 sample, or moved the speaker");
+            /* the USB AUDIO switch off: no USB copy at all, the speaker as ever */
+            usbout_set(WT_USBOUT_DEF); tap_n = 0; wt_out_block(spk, r, 256, 0, 2048, host_tap);
+            CHECK(tap_n == 0 && !memcmp(spk, oldb, sizeof oldb), "USB AUDIO off still tapped (%d)", tap_n);
+            /* the dial: GLOBAL > MIDI K4, 1 % a detent, the big readout names it */
+            wui.sel_down = 0; wui.sel_latched = 0; wui.toast_t = 0;
+            wui.page = (int8_t)mi; frame();
+            turn(EN_K4, -1);
+            CHECK(wui.usb_out == 49 && ui_p[VP_USBOUT] == 49 && wt_usb_q12 == wt_usbout_q12(49), "K4 one detent down: %d (gain %d)", wui.usb_out, (int)wt_usb_q12);
+            CHECK(ui_kt == 3 && ui_kt_page == wui.page, "the readout is not K4 (%d)", ui_kt);
+            { char b[16]; wui_value(b, VP_USBOUT, 49); CHECK(!strcmp(b, "49%"), "USB OUT text %s", b); }
+            for (k = 0; k < 60; k++) turn(EN_K4, -1);
+            CHECK(wui.usb_out == 0 && wt_usb_q12 == 0, "K4 to the bottom: %d", wui.usb_out);
+            for (k = 0; k < 130; k++) turn(EN_K4, 1);
+            CHECK(wui.usb_out == 100 && wt_usb_q12 == WT_USBOUT_Q12_MAX, "K4 to the top: %d", wui.usb_out);
+            CHECK(synth.p[P_USB_AUDIO] == 1 && synth.p[P_MASTER] == ui_p[P_MASTER], "USB OUT moved USB AUDIO or MASTER");
+            /* the setup object: USBO after BAT1, before the shapes; round trip; an old object (no USBO) and a bad byte load the default */
+            usbout_set(20); CHECK(drums_save() == 0, "setup save failed");
+            n0 = fs_len[OBJ_SET];
+            ofs = (int)sizeof(st_head_t) + NSETUP + 7 + 5;      /* MTR1 (7) and BAT1 (5) by place, as older firmware reads them */
+            CHECK(fs_obj[OBJ_SET][ofs] == 'U' && fs_obj[OBJ_SET][ofs + 3] == 'O' && fs_obj[OBJ_SET][ofs + 4] == 20 && ofs + 5 == n0 - LFS_BYTES, "USBO is not between BAT1 and the shapes");
+            usbout_set(70);
+            CHECK(drums_load() == 1 && wui.usb_out == 20 && wt_usb_q12 == wt_usbout_q12(20), "USB OUT round trip %d", wui.usb_out);
+            CHECK(lfs_load() == 1 && ushp[3].y[0] == 40, "the shapes footer after USBO");
+            fs_obj[OBJ_SET][ofs + 4] = 150;
+            CHECK(drums_load() == 1 && wui.usb_out == WT_USBOUT_DEF, "USB OUT 150 loads %d", wui.usb_out);
+            memmove(&fs_obj[OBJ_SET][ofs], &fs_obj[OBJ_SET][ofs + 5], (size_t)(n0 - ofs - 5)); fs_len[OBJ_SET] = n0 - 5;   /* the rc36 object: no USBO */
+            usbout_set(70);
+            CHECK(drums_load() == 1 && wui.usb_out == WT_USBOUT_DEF && wt_usb_q12 == 2048 && lfs_load() == 1 && ushp[3].y[0] == 40, "an rc36 setup: USB OUT %d, shapes", wui.usb_out);
+            usbout_set(WT_USBOUT_DEF); wui_sync();
         }
     }
     {   /* rc6: shifted SEQ owns only its modal; normal pages and knobs remain untouched. */
@@ -996,12 +1477,14 @@ int main(int argc, char **argv)
             CHECK(lit, "STEP EDIT header line 2 ends with the knob page");
             memcpy(hl, fb + 18 * 240, sizeof hl);
             press(B_SEL); frame();
-            CHECK(memcmp(hl, fb + 18 * 240, sizeof hl), "header line 2 shows 1/2 after 2/2");
+            CHECK(memcmp(hl, fb + 18 * 240, sizeof hl), "header line 2 shows 3/3 after 2/3");
+            CHECK(wui.kpage == 2, "rc18: a SEL tap on 2/3 is 3/3 (%d)", wui.kpage);
+            press(B_SEL); frame(); CHECK(wui.kpage == 0, "rc18: and on 3/3 it is 1/3 again (%d)", wui.kpage);
             press(B_SEL); frame(); CHECK(wui.kpage == 1, "back on page 2 (%d)", wui.kpage);
         }
         sim_buttons |= 1u << B_SEL; frame(); turn(EN_K1, 1); sim_buttons &= ~(1u << B_SEL); frame();
         CHECK(wui.kpage == 1, "SEL used with a knob is not a tap (%d)", wui.kpage);
-        press(B_SEL); CHECK(wui.kpage == 0, "SEL tap back to page 1");
+        press(B_OCTDN); CHECK(wui.kpage == 0, "rc18: OCT- back to page 1 (%d)", wui.kpage);
         sim_buttons |= 1u << B_SEL; frame(); turn(EN_K3, -1); sim_buttons &= ~(1u << B_SEL); frame();
         CHECK(!(st->flags & SF_SLIDE) && wui.kpage == 0 && st->gate == 55, "SEL+K3 turns slide off, not the gate (%02x gate %d)", st->flags, st->gate);
         /* LEDs: the cursor bright, the other notes dim */
@@ -1047,10 +1530,14 @@ int main(int argc, char **argv)
         CHECK(seq_cur() == 0 && cur_pat()->step[14].vel == KEYVEL(slot_key[1]), "ENTRY wraps (cursor %d) and PLAY takes the key's velocity", seq_cur());
         wui.e_inc = 0;
         snap("rc10_step_entry");
-        press(B_REC); CHECK(wui.smode == SM_GRID && !wui.rec, "REC leaves STEP ENTRY");
+        {   int c0 = seq_cur(); wt_step_t was = cur_pat()->step[c0];     /* rc18 (card #1406): REC in STEP ENTRY is the next step, nothing written; SEQ leaves */
+            press(B_REC);
+            CHECK(wui.smode == SM_ENTRY && !wui.rec && seq_cur() == (c0 + 1) % seq_len() && !memcmp(&was, &cur_pat()->step[c0], sizeof was), "rc18: REC in STEP ENTRY moves on one step (mode %d cursor %d)", wui.smode, seq_cur());
+        }
+        press(B_SEQ); CHECK(wui.smode == SM_GRID && !wui.rec && on_steps_page(), "SEQ leaves STEP ENTRY");
         /* REC from STEP EDIT: entry at the cursor; REC while playing stays live record */
         press(B_EDIT); turn(EN_SELECT, 5); press(B_REC); CHECK(wui.smode == SM_ENTRY && seq_cur() == 5, "REC from STEP EDIT enters at the cursor (%d)", seq_cur());
-        press(B_REC);
+        press(B_SEQ);
         wui.play_t = 0; press(B_PLAY); CHECK(synth.seq.run, "playing");
         press(B_REC); CHECK(wui.rec && wui.smode == SM_GRID, "REC while playing is live record (rec %d mode %d)", wui.rec, wui.smode);
         snap("rc10_grid_rec");
@@ -1211,7 +1698,7 @@ int main(int argc, char **argv)
         sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
         CHECK(!lk_on_step(p, 3) && cur_pat()->step[3].note[0] == 60 && (cur_pat()->step[3].flags & SF_ON) && !strcmp(wui.toast, "LOCKS CLEARED"), "SEL+REC on 2/2 clears the locks, keeps the note (%d, note %d)", lk_on_step(p, 3), cur_pat()->step[3].note[0]);
         snap("rc12_locks_cleared"); wui.toast_t = 0;
-        turn(EN_K4, 2); press(B_SEL); CHECK(wui.kpage == 0 && lk_on_step(p, 3) == 1, "lock back, page 1/2 (page %d, %d locks, sel %d, cur %d)", wui.kpage, lk_on_step(p, 3), wui.lk_sel, seq_cur());
+        turn(EN_K4, 2); press(B_OCTDN); CHECK(wui.kpage == 0 && lk_on_step(p, 3) == 1, "lock back, page 1/3 (page %d, %d locks, sel %d, cur %d)", wui.kpage, lk_on_step(p, 3), wui.lk_sel, seq_cur());
         sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
         CHECK(!lk_on_step(p, 3) && !cur_pat()->step[3].note[0], "SEL+REC on 1/2 clears the step and its locks");
         /* full: 64 a pattern */
@@ -1270,7 +1757,7 @@ int main(int argc, char **argv)
             CHECK(pat_load() == 16 && ui_px[0].nlock == 0, "a short trailer: no locks");
             /* through the SAVE page */
             lk_set(0, 3, cut, 640);
-            wui.page = (int8_t)page_named("SAVE"); wui.what = 1; wui.armed = 0; press(B_SAVE); press(B_SAVE);
+            wui.page = (int8_t)page_named("SAVE"); wui.what = W_PATS; wui.armed = 0; press(B_SAVE); press(B_SAVE);
             CHECK(wui.msg == 1, "SAVE PATTERNS with locks (msg %d)", wui.msg);
             lk_clear_pat(0); pat_load(); li = lk_find(0, 3, cut);
             CHECK(li >= 0 && ui_lk[0][li].value == 640, "SAVE PATTERNS keeps the locks");
@@ -1299,7 +1786,7 @@ int main(int argc, char **argv)
         int s4;
         for (s4 = 0; s4 < 3; s4++) {
             wt_step_t was = cur_pat()->step[0];
-            wui.rec = 0; wui.popup = 0; wui.navbtn = -1; sim_keys = 0; sim_buttons = 0;
+            wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.jl = 0; sim_keys = 0; sim_buttons = 0;
             wui.page = (int8_t)page_named("STEPS"); wui.sp = 0; frame(); press(B_EDIT);
             CHECK(wui.smode == SM_EDIT, "STEP EDIT before HOME");
             sim_buttons = 1u << B_HOME; frame();
@@ -1323,6 +1810,1099 @@ int main(int argc, char **argv)
         CHECK(NUSER == 18 && wui.slot == NUSER - 1 && ui_p[VP_SLOT] == NUSER, "SAVE slot knob reaches slot %d (NUSER %d)", wui.slot + 1, NUSER);
         wui_value(b, VP_SLOT, ui_p[VP_SLOT]); CHECK(!strcmp(b, "U18"), "last SAVE slot reads %s", b);
         turn(EN_K1, -40); CHECK(wui.slot == 0, "SAVE slot knob back to U1 (%d)", wui.slot + 1);
+    }
+    {   /* rc17 (card #1187): SEL only a shift, the HOME jump list, SEL + ALGORITHM pages the envelope jump list, ENV HOLD, the key lights */
+        static const char *const HR[13] = {"FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE", "OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE"};
+        static const char *const ER[17] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "B TUNE", "OSC B", "B WARP", "B TABLE", "SUB", "SUB 2", "NOISE", "NOISE 2", "FILTER", "F1 SETUP", "FILTER 2", "F2 SETUP", "FLT ROUTE"};
+        static const int ES[17] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4}, EW[17] = {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 0, 1, 0, 1, 2, 3, 4};
+        static const char *const EN[3] = {"AMP ENV", "ENV 2", "ENV 3"}, *const SP[5] = {"OSC A", "AMP ENV", "FILTER", "LFO 1", "SYNTH FX"};
+        static int16_t before[NID];
+        uint32_t want;
+        int k, r, e, pg, p0, ok, i, sv, n;
+        wui.rec = 0; wui.popup = 0; wui.navbtn = -1; wui.jl = 0; sim_keys = 0; sim_buttons = 0; wui.smode = 0; wui.held = -1; frame();
+        /* the tables: HOME one screen of 13, filters first; the envelope list 5 screens, 17 rows, keys per screen (16 white keys) */
+        CHECK(JLISTS[JL_HOME].ns == 1 && jl_n(&HOME_SCREENS[0]) == 13 && JLISTS[JL_HOME].abs_keys && !strcmp(HOME_SCREENS[0].name, "HOME"), "rc17: HOME list %d screen(s), %d rows", JLISTS[JL_HOME].ns, jl_n(&HOME_SCREENS[0]));
+        for (r = 0, ok = 1; r < 13; r++) ok &= !strcmp(HOME_SCREENS[0].row[r], HR[r]) && title_page(HR[r]) >= 0;
+        CHECK(ok, "rc17: HOME rows are FILTER .. FLT ROUTE, then OSC A .. B TUNE");
+        CHECK(JLISTS[JL_ENV].ns == 5 && jl_base(JL_ENV, 5) == 17 && !JLISTS[JL_ENV].abs_keys, "rc17: envelope list %d screens, %d rows", JLISTS[JL_ENV].ns, jl_base(JL_ENV, 5));
+        CHECK(!strcmp(ENV_SCREENS[0].name, "OSC A") && !strcmp(ENV_SCREENS[1].name, "OSC B TUNE") && !strcmp(ENV_SCREENS[2].name, "SUB") && !strcmp(ENV_SCREENS[3].name, "NOISE") && !strcmp(ENV_SCREENS[4].name, "FILTER"), "rc17: envelope screen names");
+        for (i = 0, ok = 1; i < 17; i++) ok &= !strcmp(ENV_SCREENS[ES[i]].row[EW[i]], ER[i]) && title_page(ER[i]) >= 0;
+        CHECK(ok, "rc17: envelope rows");
+        for (k = 0, n = 0; k < NKEYS; k++) n += white_slot[k] >= 0;
+        CHECK(NKEYS == 27 && n == 16, "rc17: the FM-1 has %d white keys (%d keys)", n, NKEYS);
+        CHECK(jl_pitch(JL_HOME) == 14 && jl_pitch(JL_ENV) == 20 && JL_Y0 + 13 * jl_pitch(JL_HOME) <= JL_Y1, "rc17: row pitch HOME %d, envelope %d (rows end at %d of %d)", jl_pitch(JL_HOME), jl_pitch(JL_ENV), JL_Y0 + 13 * jl_pitch(JL_HOME), JL_Y1);
+        /* SEL held anywhere: no list, no key lights, a white key plays, the page stays */
+        for (i = 0; i < 5; i++) {
+            pg = page_named(SP[i]); wui.page = (int8_t)pg;
+            sim_buttons = 1u << B_SEL; for (k = 0; k < 20; k++) frame();
+            CHECK(!wui.jl && wui.navbtn < 0 && !pop_showing && last_keys == 0, "rc17: SEL held on %s: list %d/%d pop-up %d keys %x", SP[i], wui.jl, wui.navbtn, pop_showing, last_keys);
+            sim_keys = 1u << slot_key[0]; frame();
+            CHECK(wui.keynote[slot_key[0]] && wui.page == pg, "rc17: SEL + a white key on %s did not play", SP[i]);
+            sim_keys = 0; frame(); sim_buttons = 0; frame();
+            CHECK(wui.page == pg, "rc17: SEL on %s changed the page", SP[i]);
+        }
+        /* HOME held: screen 1 row 1 (from OSC B as well: Manish), shown after 200 ms, keys 1..13 lit */
+        for (want = 0, r = 0; r < 13; r++) want |= 1u << slot_key[r];
+        wui.page = (int8_t)page_named("OSC B");
+        sim_buttons = 1u << B_HOME; frame();
+        CHECK(wui.jl == JL_HOME && wui.jl_s == 0 && wui.jl_r == 0 && !pop_showing, "rc17: HOME press: list %d %d/%d, pop-up %d", wui.jl, wui.jl_s, wui.jl_r, pop_showing);
+        for (k = 0; k < 13; k++) frame();             /* 13 x 17 ms */
+        CHECK(pop_showing == 4 && last_keys == want, "rc17: HOME held: pop-up %d, keys %x (want %x)", pop_showing, last_keys, want);
+        /* ALGORITHM and SELECT move it, row by row, and stop at 1 and 13; nothing else changes */
+        pg = wui.page; p0 = wui.patch; memcpy(before, ui_p, sizeof before);
+        for (r = 1, ok = 1; r <= 14; r++) { turn(EN_ALGO, 1); ok &= wui.jl_r == (r < 13 ? r : 12) && wui.jl_s == 0; }
+        CHECK(ok, "rc17: HOME list, ALGORITHM down: row %d", wui.jl_r + 1);
+        turn(EN_SELECT, -1); CHECK(wui.jl_r == 11, "rc17: HOME list, SELECT up: row %d", wui.jl_r + 1);
+        for (r = 0; r < 20; r++) turn(r & 1 ? EN_SELECT : EN_ALGO, -1);
+        CHECK(wui.jl_r == 0, "rc17: HOME list stops at row 1 (%d)", wui.jl_r + 1);
+        turn(EN_ALGO, 3); turn(EN_ALGO, -8); turn(EN_ALGO, 12); turn(EN_ALGO, 1);
+        CHECK(wui.jl_r == 12, "rc17: HOME list fast turns: row %d", wui.jl_r + 1);
+        CHECK(wui.page == pg && wui.patch == p0 && !memcmp(before, ui_p, sizeof before), "rc17: ALGORITHM / SELECT with HOME held changed the page, patch or a parameter");
+        turn(EN_ALGO, -9);                                          /* row 4: F2 SETUP */
+        sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "F2 SETUP") && !wui.jl && !pop_showing, "rc17: letting HOME go opened %s", PAGES[wui.page].title);
+        /* on an effect page and an envelope page too: ALGORITHM is the list's only */
+        for (i = 0; i < 2; i++) {
+            wui.page = (int8_t)page_named(i ? "AMP ENV" : "DELAY"); sim_buttons = 1u << B_HOME; frame();
+            pg = wui.page; p0 = wui.patch; memcpy(before, ui_p, sizeof before);
+            turn(EN_ALGO, 2); turn(EN_ALGO, -1); turn(EN_ALGO, -3);
+            CHECK(wui.page == pg && wui.patch == p0 && !memcmp(before, ui_p, sizeof before), "rc17: ALGORITHM with HOME held (from %s) edited something", i ? "AMP ENV" : "DELAY");
+            sim_buttons = 0; frame();
+        }
+        /* let go without turning: HOME's own page; a white key: at once, the list hides; keys past 13 do nothing */
+        wui.page = (int8_t)page_named("SAVE"); sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame(); sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && !wui.jl, "rc17: HOME held and let go opened %s", PAGES[wui.page].title);
+        wui.page = (int8_t)page_named("SAVE"); sim_buttons = 1u << B_HOME; frame();
+        sim_keys = 1u << slot_key[12]; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "B TUNE") && !wui.keynote[slot_key[12]], "rc17: HOME + white 13 opened %s", PAGES[wui.page].title);
+        sim_keys = 0; for (k = 0; k < 15; k++) frame();
+        CHECK(!pop_showing, "rc17: the HOME list still shows after a key");
+        sim_keys = 1u << slot_key[13]; frame(); sim_keys = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "rc17: HOME + white 14 opened %s", PAGES[wui.page].title);
+        sim_keys = 1u << slot_key[0]; frame(); sim_keys = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "rc17: HOME + white 1 opened %s", PAGES[wui.page].title);
+        sim_buttons = 0; frame();
+        CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && !wui.jl, "rc17: letting HOME go after a key moved to %s", PAGES[wui.page].title);
+        /* HOME on BATTERY still goes back, no list */
+        wui.page = (int8_t)page_named("FILTER"); frame(); wui.batt_back = (int8_t)wui.page; wui.page = (int8_t)page_named("BATTERY"); frame();
+        press(B_HOME); CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && !wui.jl, "rc17: HOME on BATTERY went to %s (list %d)", PAGES[wui.page].title, wui.jl);
+        /* the envelope pages: SEL + ALGORITHM opens 1/5 row 1, then steps all 17 rows across the 5 screens, stops, and back */
+        for (e = 0; e < 3; e++) {
+            int dl = P_ENV(e, E_DLY), hl = P_ENV(e, E_HLD), at = P_ENV(e, E_ATK);
+            pg = page_named(EN[e]); wui.page = (int8_t)pg; ui_p[dl] = 0; ui_p[hl] = 0; frame();
+            p0 = wui.patch; memcpy(before, ui_p, sizeof before);
+            sim_buttons = 1u << B_SEL; frame();
+            CHECK(!wui.jl && !pop_showing, "rc17: %s SEL alone opened the list", EN[e]);
+            turn(EN_ALGO, 1);
+            CHECK(wui.jl == JL_ENV && wui.jl_s == 0 && wui.jl_r == 0 && pop_showing == 4 && wui.page == pg, "rc17: %s SEL + ALGORITHM: list %d at %d/%d, pop-up %d", EN[e], wui.jl, wui.jl_s, wui.jl_r, pop_showing);
+            for (want = 0, r = 0; r < 4; r++) want |= 1u << slot_key[r];
+            CHECK(last_keys == want, "rc17: %s 1/5 keys %x (want %x)", EN[e], last_keys, want);
+            for (i = 1, ok = 1; i < 17; i++) {
+                turn(EN_ALGO, 1);
+                ok &= wui.jl_s == ES[i] && wui.jl_r == EW[i];
+                for (want = 0, r = 0; r < jl_n(&ENV_SCREENS[ES[i]]); r++) want |= 1u << slot_key[r];
+                ok &= last_keys == want;
+            }
+            CHECK(ok, "rc17: %s forward through the 17 rows (at %d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            turn(EN_ALGO, 1); turn(EN_ALGO, 3);
+            CHECK(wui.jl_s == 4 && wui.jl_r == 4, "rc17: %s stops at 5/5 row 5 (%d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            for (i = 15, ok = 1; i >= 0; i--) { turn(EN_ALGO, -1); ok &= wui.jl_s == ES[i] && wui.jl_r == EW[i]; }
+            CHECK(ok, "rc17: %s backwards past row 1 to the previous screen's last row (at %d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            turn(EN_ALGO, -1); turn(EN_SELECT, -2);
+            CHECK(wui.jl_s == 0 && wui.jl_r == 0 && wui.page == pg, "rc17: %s stops at 1/5 row 1 (%d/%d)", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            CHECK(wui.patch == p0 && !memcmp(before, ui_p, sizeof before), "rc17: %s SEL + ALGORITHM edited something (HOLD %d, DELAY %d)", EN[e], ui_p[hl], ui_p[dl]);
+            sv = ui_p[at]; turn(EN_K1, 2);
+            CHECK(ui_p[at] > sv && wui.jl == JL_ENV, "rc17: %s K1 with SEL held: attack %d -> %d", EN[e], sv, ui_p[at]);
+            ui_p[at] = (int16_t)sv; wq_put(WC_PARAM, (uint8_t)at, (int16_t)sv);
+            turn(EN_ALGO, 5);                                       /* 2/5 row 2: OSC B */
+            sim_buttons = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC B") && !wui.jl, "rc17: %s letting SEL go opened %s", EN[e], PAGES[wui.page].title);
+            /* hold again: back to 1/5 row 1 */
+            wui.page = (int8_t)pg; sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
+            CHECK(wui.jl_s == 0 && wui.jl_r == 0, "rc17: %s re-hold starts at %d/%d", EN[e], wui.jl_s + 1, wui.jl_r + 1);
+            /* keys count per screen: on SUB (3/5) white 2 is SUB 2; white 3 there is not lit and does nothing */
+            turn(EN_ALGO, 8);
+            CHECK(wui.jl_s == 2 && last_keys == ((1u << slot_key[0]) | (1u << slot_key[1])), "rc17: %s SUB screen keys %x", EN[e], last_keys);
+            sim_keys = 1u << slot_key[2]; frame(); sim_keys = 0; frame();
+            CHECK(wui.page == pg && wui.jl == JL_ENV, "rc17: %s an unlit key acted (%s)", EN[e], PAGES[wui.page].title);
+            sim_keys = 1u << slot_key[1]; frame(); sim_keys = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "SUB 2") && !wui.jl, "rc17: %s SUB screen white 2 opened %s", EN[e], PAGES[wui.page].title);
+            sim_buttons = 0; frame();
+            CHECK(!strcmp(PAGES[wui.page].title, "SUB 2"), "rc17: letting SEL go after a key moved to %s", PAGES[wui.page].title);
+            /* rc36: ALGORITHM alone steps the ENV ring, DELAY and HOLD untouched */
+            wui.page = (int8_t)pg; ui_p[dl] = 0; frame(); turn(EN_ALGO, 1); turn(EN_ALGO, 1);
+            CHECK(ui_p[dl] == 0 && ui_p[hl] == 0 && !wui.jl && wui.page == (e == 0 ? pg + 2 : e == 1 ? page_named("ENV HOLD") + 0 : page_named("ENV DELAY")), "rc36: %s ALGORITHM alone twice: page %s, delay %d hold %d", EN[e], PAGES[wui.page].title, ui_p[dl], ui_p[hl]);
+            ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+        }
+        /* SEL + ALGORITHM off the envelope pages: no list; it steps the screen's pages, not the patch (card #2184) */
+        wui.page = (int8_t)page_named("OSC A"); p0 = wui.patch; sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
+        CHECK(!wui.jl && wui.patch == p0 && !strcmp(PAGES[wui.page].title, "A WARP"), "rc17/rc34: SEL + ALGORITHM on OSC A: list %d, page %s, patch %d -> %d", wui.jl, PAGES[wui.page].title, p0, wui.patch);
+        sim_buttons = 0; frame(); turn(EN_ALGO, -1);
+        CHECK(!strcmp(PAGES[wui.page].title, "OSC A") && wui.patch == p0, "rc34: ALGORITHM back to OSC A left patch %d", wui.patch);
+        /* the metronome pop-up: no jump list under it */
+        wui.page = (int8_t)page_named("AMP ENV"); wui.popup = 1; sim_buttons = 1u << B_HOME; for (k = 0; k < 15; k++) frame();
+        CHECK(!wui.jl && pop_showing != 4, "rc17: HOME under the metronome pop-up opened the list");
+        sim_buttons = 0; frame(); wui.popup = 0; frame();
+        /* ENV HOLD: after ENV 3, in the ENV ring and list, K1..K3 the three HOLDs, K4 empty, 69 pages */
+        pg = page_named("ENV HOLD");
+        CHECK(pg >= 0 && pg == page_named("ENV 3") + 1 && PAGES[pg].kind == K_DIALS && PAGES[pg].btn == B_ENV, "rc17: ENV HOLD page");
+        CHECK(pg >= 0 && pid[pg][0] == P_ENV(0, E_HLD) && pid[pg][1] == P_ENV(1, E_HLD) && pid[pg][2] == P_ENV(2, E_HLD) && pid[pg][3] < 0, "rc17: ENV HOLD knobs");
+        CHECK(pg >= 0 && !strcmp(PAGES[pg].l[0], "AMP HOLD") && !strcmp(PAGES[pg].l[1], "ENV 2 HOLD") && !strcmp(PAGES[pg].l[2], "ENV 3 HOLD") && !PAGES[pg].l[3], "rc17: ENV HOLD labels");
+        CHECK(NPAGE == 75 && P_COUNT == (WT_NODRUMS ? 208 : 206), "rc18: %d pages (rc33: +3, rc36: ENV DELAY), %d parameters", NPAGE, P_COUNT);
+        {   static const char *const RG[7] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV DELAY", "ENV 2 GOES TO", "ENV 3 GOES TO"};
+            wui.page = (int8_t)page_named("SAVE");
+            for (r = 0, ok = 1; r < 7; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }
+            CHECK(ok, "rc17: ENV ring (stopped at %s)", PAGES[wui.page].title);
+            CHECK(!strcmp(NAV[nav_index(B_ENV)].t[3], "ENV HOLD") && !strcmp(NAV[nav_index(B_ENV)].t[4], "ENV DELAY") && !strcmp(NAV[nav_index(B_ENV)].t[5], "ENV 2 GOES TO") && nav_count(nav_index(B_ENV)) == 6, "rc36: ENV list (6 rows: ENV DELAY is key 5, ENV 2 GOES TO key 6)");
+        }
+        for (e = 0; e < 3; e++) {
+            int hl = P_ENV(e, E_HLD);
+            wui.page = (int8_t)pg; ui_p[hl] = 0; wq_put(WC_PARAM, (uint8_t)hl, 0); frame();
+            for (k = 0; k < 5; k++) turn(EN_K1 + e, 1);
+            CHECK(ui_p[hl] == 50 && synth.p[hl] == 50, "rc17: ENV HOLD K%d: hold %d (synth %d)", e + 1, ui_p[hl], synth.p[hl]);
+            { int32_t xs[7], ys[7]; env_shape(e, xs, ys); CHECK(xs[3] - xs[2] == 3, "rc17: the HLD segment of envelope %d is %d px", e + 1, xs[3] - xs[2]); }
+            ui_p[hl] = 0; wq_put(WC_PARAM, (uint8_t)hl, 0); frame();
+        }
+        { int16_t v4 = ui_p[P_MASTER]; wui.page = (int8_t)pg; turn(EN_K4, 3); CHECK(ui_p[P_MASTER] == v4 && wui.page == pg, "rc17: ENV HOLD K4 did something"); }
+        /* rc36 (card #2389, UI Designer): ENV DELAY, a copy of ENV HOLD: right after it, K1..K3 the three DELAYs, K4 empty, the graph still draws the delay */
+        {   int dp = page_named("ENV DELAY"), hp = page_named("ENV HOLD"), dd;
+            CHECK(dp >= 0 && dp == hp + 1 && dp + 1 == page_named("ENV 2 GOES TO") && PAGES[dp].kind == K_DIALS && PAGES[dp].btn == B_ENV, "rc36: ENV DELAY page, right after ENV HOLD");
+            CHECK(dp >= 0 && pid[dp][0] == P_ENV(0, E_DLY) && pid[dp][1] == P_ENV(1, E_DLY) && pid[dp][2] == P_ENV(2, E_DLY) && pid[dp][3] < 0, "rc36: ENV DELAY knobs");
+            CHECK(dp >= 0 && !strcmp(PAGES[dp].l[0], "AMP DELAY") && !strcmp(PAGES[dp].l[1], "ENV 2 DELAY") && !strcmp(PAGES[dp].l[2], "ENV 3 DELAY") && !PAGES[dp].l[3], "rc36: ENV DELAY labels");
+            CHECK(PAGES[dp].kind == PAGES[hp].kind && pid[dp][3] == pid[hp][3] && !PAGES[dp].l[3] == !PAGES[hp].l[3], "rc36: ENV DELAY has the shape of ENV HOLD");
+            for (e = 0; e < 3; e++) {
+                int dl = P_ENV(e, E_DLY);
+                wui.page = (int8_t)dp; ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+                for (k = 0; k < 5; k++) turn(EN_K1 + e, 1);
+                CHECK(ui_p[dl] == 50 && synth.p[dl] == 50, "rc36: ENV DELAY K%d: delay %d (synth %d)", e + 1, ui_p[dl], synth.p[dl]);
+                { int32_t xs[7], ys[7]; env_shape(e, xs, ys); CHECK(xs[1] - xs[0] == 3, "rc36: the DLY segment of envelope %d is %d px", e + 1, xs[1] - xs[0]); }
+                ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+            }
+            { int16_t v4 = ui_p[P_MASTER]; wui.page = (int8_t)dp; turn(EN_K4, 3); CHECK(ui_p[P_MASTER] == v4 && wui.page == dp, "rc36: ENV DELAY K4 did something"); }
+            /* ALGORITHM on ENV HOLD and ENV DELAY steps the ring; the ring is AMP ENV .. ENV 3 GOES TO, 7 pages, and wraps both ways */
+            wui.page = (int8_t)page_named("ENV 3 GOES TO"); frame(); turn(EN_ALGO, 1);
+            CHECK(wui.page == page_named("AMP ENV"), "rc36: ENV ring wraps forward to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, -1);
+            CHECK(wui.page == page_named("ENV 3 GOES TO"), "rc36: ENV ring wraps back to %s", PAGES[wui.page].title);
+            /* the hint rows of AMP ENV / ENV 2 / ENV 3: no "ALG DELAY n%" line (y 204..220 is the bare screen) and the [SEL] + ALG JUMP LIST line stays (y 222..) */
+            for (e = 0; e < 3; e++) {
+                int x, y, ink_top = 0, ink_bot = 0;
+                static const char *const EN3[3] = {"AMP ENV", "ENV 2", "ENV 3"};
+                wui.page = (int8_t)page_named(EN3[e]); ui_p[P_ENV(e, E_DLY)] = 200; wui.dirty = 1; frame(); if (e == 0) snap("rc36_amp_env");
+                for (y = 203; y < 220; y++) for (x = 0; x < 240; x++) ink_top += fb[y * 240 + x] != fb[203 * 240 + 239];
+                for (y = 221; y < 240; y++) for (x = 0; x < 240; x++) ink_bot += fb[y * 240 + x] != fb[239 * 240 + 239];
+                CHECK(ink_top == 0, "rc36: %s: the ALG DELAY hint row is gone (%d px)", EN3[e], ink_top);
+                CHECK(ink_bot > 0, "rc36: %s: [SEL] + ALG JUMP LIST stays", EN3[e]);
+                ui_p[P_ENV(e, E_DLY)] = 0;
+            }
+            wui.page = (int8_t)dp; snap("rc36_env_delay");
+            wui.page = (int8_t)page_named("AMP ENV"); frame();
+        }
+        wui.page = (int8_t)pg; snap("rc17_env_hold");
+        wui.page = (int8_t)page_named("AMP ENV"); snap("rc17_amp_env");
+        sim_buttons = 0; sim_keys = 0; wui.jl = 0; frame();
+    }
+    {   /* ---- rc18: the Nov 15 hardware-test cards (#1406 sequencer, #1407 LFO GOES TO, #1408 mod matrix, #1409 pattern save, #1414 metronome) ---- */
+        int i, cut = wt_param_find("F_CUTOFF"), reso = wt_param_find("F_RESO"), sp = page_named("STEPS");
+        wt_pat_t *q;
+        wt_step_t *st;
+        wui_load_patch(0); wt_seq_play(&synth, 0); drain();
+        wui.rec = 0; wui.popup = 0; wui.toast_t = 0; wui.oct = 0; sim_buttons = 0; sim_keys = 0;
+        for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+        for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); }
+        pat_saved = 0; synth.seq.cur = 0; synth.seq.next = 255; wui.sp = 0;
+        wui.page = (int8_t)sp; wui.smode = SM_GRID; wui.held = -1; frame();
+        q = cur_pat(); q->len = 16;
+        for (i = 0; i < 16; i += 2) { q->step[i].note[0] = (uint8_t)(48 + i); q->step[i].vel = 100; q->step[i].gate = 60; q->step[i].prob = 100; q->step[i].flags = SF_ON; }
+        frame();
+
+        /* #1406: on the grid, with no step held, K1 PAT LEN, K2 RATE, K3 BPM (1 a detent) */
+        CHECK(sp >= 0 && pid[sp][0] == VP_LEN && pid[sp][1] == VP_RATE && pid[sp][2] == P_BPM && pid[sp][3] < 0, "rc18: the grid's knobs are PAT LEN, RATE, BPM");
+        CHECK(!strcmp(PAGES[sp].l[0], "PAT LEN") && !strcmp(PAGES[sp].l[3], "METRONOME"), "rc18: the grid's labels (%s, %s)", PAGES[sp].l[0], PAGES[sp].l[3]);
+        turn(EN_K1, -1); CHECK(q->len == 15, "rc18: grid K1 sets the pattern length (%d)", q->len);
+        turn(EN_K1, 1); CHECK(q->len == 16, "rc18: grid K1 back to 16 (%d)", q->len);
+        turn(EN_K2, 1); CHECK(q->rate == 1, "rc18: grid K2 sets the rate (%d)", q->rate);
+        turn(EN_K2, -1); CHECK(q->rate == 0, "rc18: grid K2 back (%d)", q->rate);
+        {   int b0 = ui_p[P_BPM];
+            turn(EN_K3, 1); drain(); CHECK(ui_p[P_BPM] == b0 + 1 && synth.p[P_BPM] == b0 + 1, "rc18: grid K3 is the tempo, 1 BPM a detent (%d from %d)", ui_p[P_BPM], b0);
+            turn(EN_K3, -1); CHECK(ui_p[P_BPM] == b0, "rc18: grid K3 back");
+        }
+        snap("rc18_grid");
+
+        /* #1406: a tap switches a step on / off; a long press never does, it edits: K1 NOTE K2 VEL K3 NOTE LEN K4 GATE */
+        st = &q->step[2];
+        sim_keys = 1u << slot_key[2]; frame(); frame(); sim_keys = 0; frame();
+        CHECK(!(st->flags & SF_ON) && st->note[0] == 50, "rc18: a tap switches the step off and keeps its note (flags %02x note %d)", st->flags, st->note[0]);
+        sim_keys = 1u << slot_key[2]; frame(); frame(); sim_keys = 0; frame();
+        CHECK(st->flags & SF_ON, "rc18: a tap switches it on again");
+        sim_keys = 1u << slot_key[2]; for (i = 0; i < 24; i++) frame();          /* 400 ms: a long press, nothing turned */
+        CHECK(wui.held == 2, "rc18: the step is held (%d)", wui.held);
+        snap("rc18_grid_held");
+        sim_keys = 0; frame();
+        CHECK((st->flags & SF_ON) && st->note[0] == 50 && wui.held < 0, "rc18: letting go of a long press leaves the step as it was (flags %02x)", st->flags);
+        sim_keys = 1u << slot_key[2]; frame();
+        turn(EN_K3, 2); CHECK(step_len(2) == 3, "rc18: held K3 is the NOTE LEN (%d)", step_len(2));
+        { int g0 = st->gate; turn(EN_K4, -1); CHECK(st->gate == g0 - 5 && step_len(2) == 3, "rc18: held K4 is the gate (%d from %d)", st->gate, g0); turn(EN_K4, 1); }
+        { int v0 = st->vel; turn(EN_K2, -1); CHECK(st->vel == v0 - 3, "rc18: held K2 is the velocity (%d)", st->vel); turn(EN_K2, 1); }
+        turn(EN_K1, 1); CHECK(st->note[0] == 51, "rc18: held K1 is the note (%d)", st->note[0]); turn(EN_K1, -1);
+        turn(EN_K3, -2); sim_keys = 0; frame();
+        CHECK((st->flags & SF_ON) && step_len(2) == 1, "rc18: a step edited while held stays on");
+        /* an empty step: a tap puts a note there (as before) */
+        sim_keys = 1u << slot_key[3]; frame(); frame(); sim_keys = 0; frame();
+        CHECK((q->step[3].flags & SF_ON) && q->step[3].note[0], "rc18: a tap on an empty step writes a note");
+        q->step[3].note[0] = 0; q->step[3].flags = 0;
+
+        /* #1406: SEL + ALGORITHM shifts the pattern's notes a step a detent; locks go with their steps; the patch stays */
+        {   wt_pat_t was = *q; int pt = wui.patch, pg0 = wui.page, ok = 1;
+            lk_set(0, 2, cut, 500);
+            sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1);
+            for (i = 0; i < 16; i++) ok &= !memcmp(&q->step[(i + 1) % 16], &was.step[i], sizeof(wt_step_t));
+            CHECK(ok && wui.patch == pt && wui.page == pg0, "rc18: SEL + ALGORITHM right moves every step one later (patch %d page %d)", wui.patch, wui.page);
+            CHECK(lk_find(0, 3, cut) >= 0 && lk_find(0, 2, cut) < 0, "rc18: the lock moved with its step");
+            turn(EN_ALGO, 1); turn(EN_ALGO, -3);
+            for (ok = 1, i = 0; i < 16; i++) ok &= !memcmp(&q->step[i], &was.step[(i + 1) % 16], sizeof(wt_step_t));
+            CHECK(ok && lk_find(0, 1, cut) >= 0, "rc18: SEL + ALGORITHM left moves them earlier, around the pattern's end");
+            turn(EN_ALGO, 1); sim_buttons = 0; frame();
+            CHECK(!memcmp(q, &was, sizeof was) && lk_find(0, 2, cut) >= 0 && ui_px[0].nlock == 1, "rc18: shifted back, the pattern is what it was");
+            q->len = 8; sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, 1); sim_buttons = 0; frame();
+            for (ok = 1, i = 8; i < 16; i++) ok &= !memcmp(&q->step[i], &was.step[i], sizeof(wt_step_t));
+            CHECK(ok && !memcmp(&q->step[0], &was.step[7], sizeof(wt_step_t)), "rc18: only the steps inside the pattern's length move");
+            sim_buttons = 1u << B_SEL; frame(); turn(EN_ALGO, -1); sim_buttons = 0; frame(); q->len = 16;
+            CHECK(!memcmp(q, &was, sizeof was), "rc18: and back");
+            turn(EN_ALGO, 1); CHECK(wui.patch == pt && !strcmp(PAGES[wui.page].title, "PATTERN"), "rc34: ALGORITHM alone on STEPS opens %s (patch %d)", PAGES[wui.page].title, wui.patch);
+            wui.page = (int8_t)pg0; wui.dirty = 1; frame();
+            lk_clear_pat(0);
+        }
+
+        /* #1406: STEP EDIT: OCT- / OCT+ turn the knob pages 1/3 .. 3/3 (SEL + OCT is the keyboard octave); 3/3 is this step's CUTOFF, RESO, DRIVE, WT POS */
+        press(B_EDIT); turn(EN_SELECT, 2);
+        CHECK(wui.smode == SM_EDIT && seq_cur() == 2 && wui.kpage == 0, "rc18: STEP EDIT on step 3");
+        press(B_OCTUP); CHECK(wui.kpage == 1 && wui.oct == 0, "rc18: OCT+ is knob page 2/3 (%d, oct %d)", wui.kpage, wui.oct);
+        press(B_OCTUP); CHECK(wui.kpage == 2 && wui.oct == 0, "rc18: OCT+ again is 3/3");
+        press(B_OCTUP); CHECK(wui.kpage == 0, "rc18: and around to 1/3");
+        press(B_OCTDN); CHECK(wui.kpage == 2 && wui.oct == 0, "rc18: OCT- from 1/3 is 3/3");
+        sim_buttons = 1u << B_SEL; frame(); press(B_OCTUP); sim_buttons = 0; frame();
+        CHECK(wui.oct == 1 && wui.kpage == 2 && synth.seq.cur == 0, "rc18: SEL + OCT+ in STEP EDIT is the keyboard octave (oct %d page %d pattern %d)", wui.oct, wui.kpage, synth.seq.cur);
+        wui.oct = 0;
+        {   int stp = (pmax(cut) - pmin(cut)) / 100, li;
+            turn(EN_K1, 3); li = lk_find(0, 2, cut);
+            CHECK(li >= 0 && ui_lk[0][li].value == ui_p[cut] + 3 * stp, "rc18: 3/3 K1 locks this step's cutoff (%d)", li >= 0 ? ui_lk[0][li].value : -1);
+            turn(EN_K2, 2); li = lk_find(0, 2, reso);
+            CHECK(li >= 0 && lk_on_step(0, 2) == 2, "rc18: 3/3 K2 locks this step's resonance (%d locks)", lk_on_step(0, 2));
+            snap("rc18_step_edit_page3");
+            for (i = 0; i < 3; i++) turn(EN_K1, -200);
+            CHECK(lk_find(0, 2, cut) < 0 && lk_on_step(0, 2) == 1, "rc18: turned below the bottom, the cutoff lock is gone");
+            sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_REC; frame(); sim_buttons = 0; frame();
+            CHECK(!lk_on_step(0, 2) && q->step[2].note[0] == 50, "rc18: SEL + REC on 3/3 clears the step's locks, not its note");
+            wui.toast_t = 0;
+            turn(EN_SELECT, 1); turn(EN_K1, 2);            /* step 4 is empty */
+            CHECK(!lk_on_step(0, 3) && !strcmp(wui.toast, "LOCK NEEDS A NOTE"), "rc18: an empty step takes no cutoff");
+            wui.toast_t = 0;
+        }
+        press(B_SEQ); CHECK(wui.smode == SM_GRID, "SEQ back to the grid");
+        {   /* the new hint rows fit the screen */
+            const hint_t *R[] = {HG1, HG2, HH1, HH2, HE1, HE2, HL1, HL2, HK1, HN1, HN2, HR1, HR2, HM1, HM2, HP1};
+            const int NR[] = {NH(HG1), NH(HG2), NH(HH1), NH(HH2), NH(HE1), NH(HE2), NH(HL1), NH(HL2), NH(HK1), NH(HN1), NH(HN2), NH(HR1), NH(HR2), NH(HM1), NH(HM2), NH(HP1)};
+            for (i = 0; i < 16; i++) CHECK(hint_row(0, R[i], NR[i], 8, 0) <= 236, "rc18: hint row %d is %d px wide", i, (int)hint_row(0, R[i], NR[i], 8, 0));
+        }
+
+        /* #1414: the grid's K4 is the metronome; METRONOME is SEQ's last page; the pop-up is still there elsewhere */
+        wui.metro_on = 0; wq_put(WC_METRO, 0, 0); drain();
+        turn(EN_K4, 1); drain(); CHECK(wui.metro_on == 1 && synth.metro.on == 1, "rc18: grid K4 right turns the metronome on (%d / %d)", wui.metro_on, synth.metro.on);
+        wui.play_t = 0; press(B_PLAY); press(B_REC);
+        CHECK(wui.rec && synth.seq.run && wui.smode == SM_GRID, "recording live");
+        snap("rc18_grid_rec_live");
+        turn(EN_K4, -1); drain(); CHECK(wui.metro_on == 0 && synth.metro.on == 0, "rc18: and left off, while recording live");
+        press(B_REC); wt_seq_play(&synth, 0); wui.play_t = 0; wui.rec = 0;
+        {   int mp = page_named("METRONOME"), last = -1;
+            for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_SEQ) last = i;
+            CHECK(mp >= 0 && mp == last && PAGES[mp].kind == K_METRO, "rc18: METRONOME is SEQ's last page (%d, last %d)", mp, last);
+            int v0 = wui.metro_volume, c0 = wui.metro_countin;
+            wui.metro_countin = 0; wq_put(WC_METRO, 2, 0); drain();
+            wui.page = (int8_t)mp; frame();
+            turn(EN_K1, 1); turn(EN_K2, 5); turn(EN_K3, 1); drain();
+            CHECK(wui.metro_on == 1 && wui.metro_volume == v0 + 5 && wui.metro_countin == 1 && synth.metro.volume == v0 + 5 && synth.metro.countin == 1, "rc18: the METRONOME page's knobs (on %d vol %d count-in %d)", wui.metro_on, wui.metro_volume, wui.metro_countin);
+            snap("rc18_metronome_page");
+            turn(EN_K1, -1); turn(EN_K2, -5); turn(EN_K3, -1); drain();
+            CHECK(!wui.metro_on && wui.metro_volume == v0 && !wui.metro_countin && !synth.metro.on, "rc18: and back");
+            wui.metro_countin = (uint8_t)c0; wq_put(WC_METRO, 2, c0); drain();
+            wui.page = (int8_t)page_named("PATTERN"); frame();
+            sim_buttons = 1u << B_SEL; frame(); sim_buttons |= 1u << B_SEQ; frame(); sim_buttons = 0; frame();
+            CHECK(wui.popup == 1, "SEL + SEQ off the grid is still the metronome pop-up (%d)", wui.popup);
+            press(B_SEQ); CHECK(!wui.popup, "SEQ closes it");
+        }
+
+        /* #1407: LFO GOES TO with all eight matrix slots in use says so (it used to spring back to NONE); with room it stays */
+        wui_load_patch(6);                                   /* d-quantum: 8 of 8 slots in use, none from LFO 2 */
+        CHECK(!strcmp(wt_patch_names[6], "d-quantum") && mx_free() == 0, "d-quantum fills the matrix (%d free)", mx_free());
+        {   int16_t mx[24]; int same = 1;
+            for (i = 0; i < 24; i++) mx[i] = ui_p[P_MX0 + i];
+            wui.page = (int8_t)page_named("LFO 2 GOES TO"); wui.toast_t = 0; frame();
+            turn(EN_K1, 2);
+            for (i = 0; i < 24; i++) same &= mx[i] == ui_p[P_MX0 + i];
+            CHECK(ui_p[VP_MD1] == 0 && same && wui.toast_t && !strcmp(wui.toast, "MOD MATRIX IS FULL"), "rc18: a full matrix: the dial stays at NONE and says why (%d, toast %s)", ui_p[VP_MD1], wui.toast);
+            snap("rc18_goes_to_full");
+            wui.toast_t = 0; frame(); snap("rc18_goes_to_full_page");
+        }
+        wui_load_patch(1);                                   /* pad: room */
+        wui.page = (int8_t)page_named("LFO 2 GOES TO"); wui.toast_t = 0; frame();
+        turn(EN_K2, 3); CHECK(ui_p[VP_MA1] == 0 && !strcmp(wui.toast, "NOTHING TO MOVE YET"), "rc18: AMOUNT before GOES TO says so (%d)", ui_p[VP_MA1]);
+        wui.toast_t = 0;
+        turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1); for (i = 0; i < 40; i++) frame();
+        {   int sl = src_slot(S_LFO2, 0);
+            CHECK(ui_p[VP_MD1] == 3 && sl >= 0 && ui_p[P_MX(sl, 1)] == 3 && ui_p[P_MX(sl, 2)] == 500 && !wui.toast_t, "rc18: with room, LFO 2 GOES TO stays where it was put (%d, slot %d)", ui_p[VP_MD1], sl);
+            drain(); CHECK(sl >= 0 && synth.p[P_MX(sl, 0)] == S_LFO2 && synth.p[P_MX(sl, 1)] == 3, "rc18: and the synth has it");
+        }
+        snap("rc18_goes_to_slot");
+
+        /* #1408: MOD MATRIX (GLOBAL's second page): the eight slots, K1 the row, K2 / K3 / K4 source, destination, amount */
+        {   int mp = page_named("MOD MATRIX"), pp = page_named("PERFORM"), ni = nav_index(B_GLO), r, a0;
+            CHECK(mp >= 0 && mp == pp + 1 && PAGES[mp].kind == K_MATRIX && PAGES[mp].btn == B_GLO && PAGES[pp].kind == K_MACROS, "rc18: MOD MATRIX follows PERFORM (%d, %d)", mp, pp);
+            CHECK(ni >= 0 && nav_count(ni) == 10 && !strcmp(NAV[ni].t[1], "MOD MATRIX"), "rc18: GLOBAL's list has MOD MATRIX second (%d rows)", ni >= 0 ? nav_count(ni) : -1);
+            wui_load_patch(6); wui.page = (int8_t)mp; wui.mx_row = 0; frame();
+            turn(EN_K1, 1); turn(EN_K1, 1); CHECK(wui.mx_row == 2, "rc18: matrix K1 moves the cursor (%d)", wui.mx_row);
+            r = wui.mx_row; a0 = ui_p[P_MX(r, 2)];
+            turn(EN_K4, 1); drain(); CHECK(ui_p[P_MX(r, 2)] == a0 + 10 && synth.p[P_MX(r, 2)] == a0 + 10, "rc18: matrix K4 is that slot's amount, 1 %% a detent (%d from %d)", ui_p[P_MX(r, 2)], a0);
+            turn(EN_K4, -1);
+            { int s0 = ui_p[P_MX(r, 0)]; turn(EN_K2, 1); drain(); CHECK(ui_p[P_MX(r, 0)] == s0 + 1 && synth.p[P_MX(r, 0)] == s0 + 1, "rc18: matrix K2 is the source"); turn(EN_K2, -1); }
+            { int d0 = ui_p[P_MX(r, 1)]; turn(EN_K3, -1); drain(); CHECK(ui_p[P_MX(r, 1)] == d0 - 1 && synth.p[P_MX(r, 1)] == d0 - 1, "rc18: matrix K3 is the destination"); turn(EN_K3, 1); }
+            snap("rc18_mod_matrix");
+            wui.lfo_t = 0; press(B_LFO); CHECK(!strcmp(PAGES[wui.page].title, "LFO 1"), "rc18: LFO from MOD MATRIX opens LFO 1, not the MOD 1-8 ring (%s)", PAGES[wui.page].title);
+            fm1_ms += 1000; wui.lfo_t = 0; wui.page = (int8_t)mp; frame();
+            for (i = 0; i < 12; i++) turn(EN_K1, 1);
+            CHECK(wui.mx_row == 7, "rc18: the cursor stops on slot 8 (%d)", wui.mx_row);
+            turn(EN_K2, -200); CHECK(ui_p[P_MX(7, 0)] == 0 && mx_free() == 1, "rc18: a source turned down to NONE frees the slot (%d free)", mx_free());
+            /* the freed slot is what LFO 2 GOES TO takes */
+            wui.page = (int8_t)page_named("LFO 2 GOES TO"); wui.toast_t = 0; frame(); turn(EN_K1, 1); turn(EN_K1, 1); for (i = 0; i < 40; i++) frame();
+            CHECK(ui_p[VP_MD1] == 2 && src_slot(S_LFO2, 0) == 7 && !wui.toast_t, "rc18: with a slot freed, LFO 2 GOES TO takes it (%d, slot %d)", ui_p[VP_MD1], src_slot(S_LFO2, 0));
+            /* PERFORM: the macros, each with what it moves; K4 still turns MACRO 4 */
+            wui_load_patch(6); wui.page = (int8_t)pp; frame();
+            { int mid = pid[pp][3], m0 = ui_p[mid]; turn(EN_K4, 1); CHECK(mid == wt_param_find("MACRO4") && ui_p[mid] != m0, "rc18: PERFORM K4 still turns MACRO 4"); turn(EN_K4, -1); }
+            snap("rc18_perform_macros");
+            /* a modulated dial names its source in green under the value (FILTER > CUTOFF on d-quantum: ENV2+) */
+            {   int x, y, g = 0, g0 = 0;
+                wui.toast_t = 0;
+                wui.page = (int8_t)page_named("FILTER"); snap("rc18_dial_source");
+                for (y = 220; y < 238; y++) for (x = 62; x < 118; x++) g += fb[y * 240 + x] == C_KRANGE;       /* rc24: CUTOFF is the second of a row of four, the value line under its name */
+                wui_load_patch(0); wui.page = (int8_t)page_named("FILTER"); wui.dirty = 1; frame();
+                for (y = 220; y < 238; y++) for (x = 62; x < 118; x++) g0 += fb[y * 240 + x] == C_KRANGE;
+                CHECK(g > 20 && !g0, "rc18: the source tag under a modulated dial's value (%d green pixels, %d without modulation)", g, g0);
+            }
+        }
+
+        /* #1409: SAVE with WHAT = PATTERN: the pattern being edited into a pattern slot, named; only that slot goes to the flash */
+        {   int sv = page_named("SAVE"), saves, li;
+            wt_pat_t *fp = (wt_pat_t *)(fs_obj[OBJ_PAT0] + sizeof(st_head_t));
+            wui_load_patch(0); synth.seq.cur = 0; wui.page = (int8_t)sv; wui.what = W_PATCH; wui.armed = 0; wui.msg = 0; frame();
+            CHECK(W_N == 6 && VP_MAX[VP_WHAT - P_COUNT] == 5 && !strcmp(E_WHAT[W_PAT], "PATTERN") && !strcmp(E_WHAT[W_PATS], "ALL PATTERNS"), "rc18: WHAT has PATTERN and ALL PATTERNS");
+            turn(EN_K2, 1); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.what == W_PAT && wui.pslot == 0 && ui_p[VP_SLOT] == 1, "rc18: WHAT = PATTERN starts on the pattern being edited (what %d slot %d)", wui.what, wui.pslot);
+            turn(EN_K1, 60); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 15 && ui_p[VP_SLOT] == 16, "rc18: K1 stops at pattern slot 16 (%d)", wui.pslot);
+            turn(EN_K1, -200); turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 4, "rc18: pattern slot P05 (%d)", wui.pslot);
+            turn(EN_K4, 1); for (i = 0; i < 20; i++) frame();
+            turn(EN_K3, 1); for (i = 0; i < 20; i++) frame(); turn(EN_K4, 1); turn(EN_K4, 1); for (i = 0; i < 20; i++) frame();
+            CHECK(!strncmp(wui.qname, "AB      ", 8), "rc18: K3 / K4 type the pattern's name (%s)", wui.qname);
+            turn(EN_K3, 20); for (i = 0; i < 20; i++) frame(); CHECK(wui.npos == 7, "rc18: the name has 8 places (%d)", wui.npos);
+            snap("rc18_save_pattern");
+            saves = fs_saves;
+            press(B_SAVE); CHECK(wui.armed && fs_saves == saves, "rc18: the first SAVE asks");
+            snap("rc18_save_pattern_confirm");
+            CHECK(pop_showing == 2, "rc18: the confirm pop-up is up (%d)", pop_showing);
+            press(B_SAVE);
+            CHECK(wui.msg == 1 && fs_saves == saves + 1 && fs_len[OBJ_PAT0] > 0 && fs_len[OBJ_PAT1] < 0 && fs_len[OBJ_SOUND] < 0 && fs_len[OBJ_SET] < 0, "rc18: the second SAVE writes one object and nothing else (msg %d, %d saves)", wui.msg, fs_saves - saves);
+            CHECK(!memcmp(&synth.seq.pat[4], &synth.seq.pat[0], sizeof(wt_pat_t)) && !strcmp(pat_name[4], "AB") && ((pat_saved >> 4) & 1u) && synth.seq.cur == 0, "rc18: slot P05 is the pattern, named AB (%s)", pat_name[4]);
+            snap("rc18_save_pattern_saved");
+            /* an edit to another pattern of the same object is not saved by the way */
+            synth.seq.pat[2].step[7].note[0] = 77; synth.seq.pat[2].step[7].flags = SF_ON;
+            lk_set(0, 4, cut, 640);
+            wui.msg = 0; turn(EN_K1, 1); for (i = 0; i < 20; i++) frame();          /* P06 */
+            CHECK(wui.pslot == 5 && !strncmp(wui.qname, "        ", 8), "rc18: a new slot starts from its own (empty) name (%d, '%s')", wui.pslot, wui.qname);
+            saves = fs_saves; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && fs_saves == saves + 1, "rc18: saved into P06");
+            CHECK(fp[2].step[7].note[0] == 0 && !memcmp(&fp[5], &synth.seq.pat[0], sizeof(wt_pat_t)) && !memcmp(&fp[4], &synth.seq.pat[0], sizeof(wt_pat_t)), "rc18: the flash's other slots are as they were saved, not as they are in RAM (%d)", fp[2].step[7].note[0]);
+            li = lk_find(5, 4, cut);
+            CHECK(li >= 0 && ui_lk[5][li].value == 640, "rc18: the copy in P06 has the pattern's locks");
+            /* everything comes back from the flash: the two slots, the name, the lock; pattern 3's unsaved edit does not */
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); }
+            pat_saved = 0;
+            CHECK(pat_load() == 6, "rc18: one object of patterns in the flash");
+            li = lk_find(5, 4, cut);
+            CHECK(!strcmp(pat_name[4], "AB") && !pat_name[5][0] && !pat_name[0][0] && li >= 0 && ui_lk[5][li].value == 640 && !lk_on_step(4, 4) && synth.seq.pat[5].step[2].note[0] == 50 && !synth.seq.pat[2].step[7].note[0],
+                  "rc18: names and locks come back with their slots (%s, lock %d)", pat_name[4], li);
+            CHECK(pat_saved == ((1u << 0) | (1u << 4) | (1u << 5)), "rc18: the slots with notes in the flash (%04x)", pat_saved);
+            /* saving over a slot that has a pattern: the pop-up says REPLACES; a second name and lock set in the same object keep the first */
+            synth.seq.cur = 5; wui.page = (int8_t)sv; wui.what = W_PATCH; frame(); turn(EN_K2, 1); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.what == W_PAT && wui.pslot == 5, "rc18: editing P06, the slot starts there (%d)", wui.pslot);
+            turn(EN_K1, -1); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 4 && !strncmp(wui.qname, "AB      ", 8), "rc18: slot P05 shows its name to start from (%s)", wui.qname);
+            lk_set(5, 6, reso, 300);
+            press(B_SAVE); snap("rc18_save_pattern_replaces"); press(B_SAVE);
+            CHECK(wui.msg == 1 && lk_find(4, 6, reso) >= 0 && lk_find(4, 4, cut) >= 0, "rc18: saved over P05 with its locks");
+            for (i = 0; i < WT_NPAT; i++) { lk_clear_pat(i); pn_set(i, "", 0); }
+            pat_load();
+            CHECK(!strcmp(pat_name[4], "AB") && lk_find(4, 6, reso) >= 0 && lk_find(4, 4, cut) >= 0 && lk_find(5, 4, cut) >= 0 && lk_find(5, 6, reso) < 0 && ui_px[4].nlock == 2 && ui_px[5].nlock == 1,
+                  "rc18: P05 has both locks, P06 still only the one the flash had (%d / %d)", ui_px[4].nlock, ui_px[5].nlock);
+            /* ALL PATTERNS still stores all three objects, with the names; ALL and SETUP as before */
+            synth.seq.cur = 0; pn_set(9, "LEAD", 4); wui.what = W_PATS; wui.armed = 0; wui.msg = 0; saves = fs_saves;
+            press(B_SAVE); snap("rc18_save_all_patterns_confirm"); press(B_SAVE);
+            CHECK(wui.msg == 1 && fs_saves == saves + 3, "rc18: ALL PATTERNS writes the three pattern objects (%d)", fs_saves - saves);
+            for (i = 0; i < WT_NPAT; i++) pn_set(i, "", 0);
+            CHECK(pat_load() == 16 && !strcmp(pat_name[9], "LEAD") && !strcmp(pat_name[4], "AB"), "rc18: and the names come back (%s, %s)", pat_name[9], pat_name[4]);
+            /* an rc12..rc17 object (patterns, then exactly the lock trailer) still loads; one with names but no locks too */
+            for (i = 0; i < WT_NPAT; i++) { lk_clear_pat(i); pn_set(i, "", 0); }
+            lk_set(0, 3, cut, 111); pat_save();
+            lk_clear_pat(0); CHECK(pat_load() == 16 && lk_find(0, 3, cut) >= 0 && !pat_name[4][0], "rc18: locks without names (the rc17 layout) load");
+            lk_clear_pat(0); pn_set(1, "X", 1); pat_save(); pn_set(1, "", 0);
+            CHECK(pat_load() == 16 && !strcmp(pat_name[1], "X") && ui_px[0].nlock == 0, "rc18: names without locks load");
+            /* a flash write that fails says FAILED */
+            wui.what = W_PAT; wui.pslot = 1; wui.armed = 0; wui.msg = 0; fs_fail = 1; press(B_SAVE); press(B_SAVE); fs_fail = 0;
+            CHECK(wui.msg == 3, "rc18: a failed pattern save says so (%d)", wui.msg);
+            /* PATCH and ERASE still act on the patch slot */
+            wui.what = W_PATCH; wui.slot = 2; wui.armed = 0; wui.msg = 0; frame(); press(B_SAVE); snap("rc18_save_patch_confirm"); press(B_SAVE);
+            CHECK(wui.msg == 1 && uname[2][0], "rc18: PATCH saves the patch to U3 (%s)", uname[2]);
+            wui.what = W_ERASE; wui.armed = 0; wui.msg = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 2 && !uname[2][0], "rc18: ERASE empties it");
+            wui.what = W_PATCH; wui.slot = 0; wui.msg = 0; wui.armed = 0;
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { lk_clear_pat(i); pn_set(i, "", 0); }
+            pat_saved = 0; user_scan();
+        }
+        {   /* ---- rc18 QA round 1 (WT-2 QA, Nov 15): #1409 stale slot / partial saves / cancel, #1408 the + on small dials, #1414 REC stopped, #1438 stuck hold ---- */
+            int sv = page_named("SAVE"), sp2 = page_named("STEPS"), k2, p2;
+            wui_load_patch(0); wt_seq_play(&synth, 0); drain(); wui.rec = 0; wui.toast_t = 0;
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); synth.seq.pat[i].step[0].note[0] = (uint8_t)(40 + i); synth.seq.pat[i].step[0].flags = SF_ON; }
+            pat_saved = 0; synth.seq.cur = 0; synth.seq.next = 255;
+            /* #1409 (1): the slot follows the pattern being edited every time the SAVE page is opened */
+            wui.page = (int8_t)sp2; frame(); wui.what = W_PAT; wui.pslot = 0;
+            press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.page == sv && wui.pslot == 0, "QA1: SAVE opens on P01 (%d)", wui.pslot);
+            pn_set(0, "ONE", 3); press(B_SAVE); press(B_SAVE); CHECK(wui.msg == 1, "QA1: P01 saved");
+            wui.page = (int8_t)sp2; frame(); synth.seq.cur = 1; frame();
+            ui_toast("PATTERN", "2");
+            press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.page == sv && wui.what == W_PAT && wui.pslot == 1 && ui_p[VP_SLOT] == 2 && !strncmp(wui.qname, "        ", 8), "QA1: coming back to SAVE while editing P02, the slot is P02, not the last one (slot %d, name '%s')", wui.pslot, wui.qname);
+            ui_toast("PATTERN", "2"); press(B_SAVE);
+            CHECK(wui.armed && !wui.toast_t, "QA1: arming the confirm clears a toast over it");
+            /* #1409 (3): any knob cancels the confirm, K3 and a knob at its end stop included, and changes nothing */
+            { int np = wui.npos; turn(EN_K3, 1); CHECK(!wui.armed && wui.npos == np, "QA1: K3 cancels the confirm and does not move the place (%d)", wui.npos); }
+            press(B_SAVE); turn(EN_K1, -1); CHECK(!wui.armed && wui.pslot == 1, "QA1: K1 cancels and leaves the slot");
+            wui.what = W_PATCH; wui.slot = 0; for (i = 0; i < 20; i++) frame();
+            press(B_SAVE); CHECK(wui.armed, "QA1: PATCH armed"); turn(EN_K1, -1); CHECK(!wui.armed && wui.slot == 0, "QA1: K1 at its end stop (U1, turned left) cancels");
+            press(B_SAVE); turn(EN_K2, -1); CHECK(!wui.armed && wui.what == W_PATCH, "QA1: K2 at its end stop (PATCH, turned left) cancels");
+            press(B_SAVE); turn(EN_K4, 1); CHECK(!wui.armed, "QA1: K4 cancels");
+            /* #1409 (2a): copying into a group whose lock space is nearly full says how many locks were left out */
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 30); k2++) { lk_write(p2, k2, k2 & 63, cut, 100 + k2); } 
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 30);
+            for (k2 = 0; k2 < 20; k2++) lk_set(7, k2, cut, 200 + k2);
+            CHECK(lk_group_n(0) == 158 && ui_px[7].nlock == 20, "QA1: 158 locks in P01-P06, 20 on P08");
+            synth.seq.cur = 7; wui.page = (int8_t)sp2; frame(); wui.what = W_PAT; press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            turn(EN_K1, -1); turn(EN_K1, -1); turn(EN_K1, -1); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 4, "QA1: slot P05 (%d)", wui.pslot);
+            wui.toast_t = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && ui_px[4].nlock == 4 && wui.toast_t && !strcmp(wui.toast, "LOCK SPACE IS FULL") && !strcmp(wui.toast2, "16 LOCKS LEFT OUT"), "QA1: a copy that cannot take every lock says so (%d kept, '%s' / '%s')", ui_px[4].nlock, wui.toast, wui.toast2);
+            snap("rc18_save_locks_left_out"); wui.toast_t = 0;
+            /* #1409 (2b): the flash's other slots are fuller than RAM's: the trim is reported */
+            for (i = 0; i < WT_NPAT; i++) lk_clear_pat(i);
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 34); k2++) lk_write(p2, k2, k2 & 63, cut, 100 + k2);
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 34);
+            CHECK(!pat_save_group(0) && lk_group_n(0) == 162, "QA1: 162 locks of P01-P03 in the flash");
+            lk_clear_pat(0); lk_clear_pat(1);
+            for (k2 = 0; k2 < 60; k2++) lk_set(3, k2, cut, 300 + k2);
+            synth.seq.cur = 3; wui.page = (int8_t)sp2; frame(); press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            CHECK(wui.pslot == 3 && ui_px[3].nlock == 60, "QA1: P04 with 60 locks, saved in place");
+            wui.toast_t = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && wui.toast_t && !strcmp(wui.toast2, "47 LOCKS LEFT OUT"), "QA1: locks trimmed against the flash's other slots are reported ('%s')", wui.toast2);
+            for (i = 0; i < WT_NPAT; i++) lk_clear_pat(i);
+            pat_load(); CHECK(ui_px[3].nlock == 13 && ui_px[0].nlock == 64, "QA1: and the flash has what was said (%d, %d)", ui_px[3].nlock, ui_px[0].nlock);
+            wui.toast_t = 0;
+            /* #1409 (2c): a group with no room left for names: the name is not kept, and the page says so */
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { lk_clear_pat(i); pn_set(i, "", 0); }
+            for (p2 = 0; p2 < 3; p2++) for (k2 = 0; k2 < (p2 < 2 ? 64 : 47); k2++) lk_write(p2, k2, k2 & 63, cut, 100 + k2);
+            lk_count_put(0, 64); lk_count_put(1, 64); lk_count_put(2, 47);
+            CHECK(!pat_save_group(0) && fs_len[OBJ_PAT0] == (int)(LK_OFF + 4 + 6 + 4 * 175), "QA1: an rc17-size group, 175 locks (%d bytes)", fs_len[OBJ_PAT0]);
+            synth.seq.cur = 0; wui.page = (int8_t)sp2; frame(); press(B_SAVE); for (i = 0; i < 20; i++) frame();
+            wui.qname[0] = 'Z'; wui.toast_t = 0; press(B_SAVE); press(B_SAVE);
+            CHECK(wui.msg == 1 && wui.toast_t && !strcmp(wui.toast2, "NAME NOT KEPT"), "QA1: a name with no room is reported ('%s' / '%s')", wui.toast, wui.toast2);
+            pn_set(0, "", 0); pat_load(); CHECK(!pat_name[0][0] && ui_px[0].nlock == 64 && ui_px[2].nlock == 47, "QA1: the locks are all there, the name is not");
+            wui.toast_t = 0; wui.msg = 0;
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); synth.seq.pat[i].step[0].note[0] = (uint8_t)(40 + i); synth.seq.pat[i].step[0].flags = SF_ON; }
+            pat_saved = 0; synth.seq.cur = 0; synth.seq.next = 255;
+            /* #1409 (QA round 2): a queued pattern coming in while the SAVE page shows: the confirm drops and the slot goes with the edited pattern */
+            {   wt_pat_t p1 = synth.seq.pat[0]; int saves;
+                pn_set(0, "ONE", 3); pn_set(1, "TWO", 3);
+                wui.page = (int8_t)sp2; frame(); wui.what = W_PAT;
+                wui.play_t = 0; press(B_PLAY); CHECK(synth.seq.run && synth.seq.cur == 0, "QA2: playing P01");
+                wq_put(WC_QUEUE, 1, 0); drain(); CHECK(synth.seq.next == 1 && synth.seq.cur == 0, "QA2: P02 queued (%d / %d)", synth.seq.next, synth.seq.cur);
+                press(B_SAVE); for (i = 0; i < 5; i++) frame();
+                CHECK(wui.page == sv && wui.pslot == 0 && !strncmp(wui.qname, "ONE", 3), "QA2: SAVE opens on P01 while P02 waits (%d)", wui.pslot);
+                press(B_SAVE); CHECK(wui.armed, "QA2: armed for P01");
+                for (i = 0; i < 4000 && synth.seq.cur != 1; i++) { if (wui.armed) wui.armed_t = fm1_ms; frame(); }
+                frame();
+                CHECK(synth.seq.cur == 1 && !wui.armed && wui.pslot == 1 && !strncmp(wui.qname, "TWO", 3), "QA2: the queued pattern came in: the confirm is gone and the slot is P02 (armed %d slot %d cur %d)", wui.armed, wui.pslot, synth.seq.cur);
+                saves = fs_saves; press(B_SAVE); press(B_SAVE);
+                CHECK(wui.msg == 1 && fs_saves == saves + 1 && !memcmp(&synth.seq.pat[0], &p1, sizeof p1), "QA2: saving now stores P02 in place; P01 is untouched");
+                /* a slot picked by hand stays when the pattern changes, but the confirm still drops */
+                wui.msg = 0; turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1); for (i = 0; i < 20; i++) frame();
+                CHECK(wui.pslot == 4, "QA2: slot P05 picked (%d)", wui.pslot);
+                press(B_SAVE); CHECK(wui.armed, "QA2: armed");
+                wq_put(WC_QUEUE, 2, 0); drain();
+                for (i = 0; i < 4000 && synth.seq.cur != 2; i++) { if (wui.armed) wui.armed_t = fm1_ms; frame(); }
+                frame();
+                CHECK(synth.seq.cur == 2 && !wui.armed && wui.pslot == 4, "QA2: a hand-picked slot stays, the confirm drops (armed %d slot %d)", wui.armed, wui.pslot);
+                wt_seq_play(&synth, 0); wui.play_t = 0; drain(); synth.seq.cur = 0; synth.seq.next = 255; wui.msg = 0;
+                wui.page = (int8_t)sp2; frame();
+                /* QA round 3: SAVE pressed in the very frame after the queued pattern came in (before the page has seen the change) saves nothing */
+                {   wt_pat_t q1 = synth.seq.pat[0];
+                    wui.what = W_PAT; wui.play_t = 0; press(B_PLAY); wq_put(WC_QUEUE, 1, 0); drain();
+                    press(B_SAVE); for (i = 0; i < 5; i++) frame();
+                    press(B_SAVE); CHECK(wui.armed && wui.pslot == 0 && synth.seq.cur == 0, "QA3: armed for P01 with P02 queued");
+                    for (i = 0; i < 4000 && synth.seq.cur != 1; i++) { wui.armed_t = fm1_ms; frame(); }
+                    CHECK(synth.seq.cur == 1 && wui.armed, "QA3: the pattern changed in this frame's audio; the page has not seen it yet (armed %d)", wui.armed);
+                    saves = fs_saves; wui.msg = 0;
+                    sim_buttons |= 1u << B_SAVE; frame(); sim_buttons &= ~(1u << B_SAVE);
+                    CHECK(fs_saves == saves && !wui.msg && !wui.armed && !memcmp(&synth.seq.pat[0], &q1, sizeof q1), "QA3: SAVE in that frame saves nothing and drops the confirm (saves %d msg %d)", fs_saves - saves, wui.msg);
+                    frame(); CHECK(wui.pslot == 1 && !wui.armed, "QA3: and the slot follows to P02 (%d)", wui.pslot);
+                    press(B_SAVE); press(B_SAVE);
+                    CHECK(wui.msg == 1 && fs_saves == saves + 1 && !memcmp(&synth.seq.pat[0], &q1, sizeof q1), "QA3: a fresh confirm then saves P02 in place");
+                    wt_seq_play(&synth, 0); wui.play_t = 0; drain(); synth.seq.cur = 0; synth.seq.next = 255; wui.msg = 0;
+                    wui.page = (int8_t)sp2; frame();
+                }
+            }
+            for (i = 0; i < OBJ_NOBJ; i++) fs_len[i] = -1;
+            for (i = 0; i < WT_NPAT; i++) { wt_seq_clear(&synth.seq.pat[i]); lk_clear_pat(i); pn_set(i, "", 0); }
+            pat_saved = 0; synth.seq.cur = 0; wui.what = W_PATCH; user_scan();
+            /* #1408: on a small dial the whole source tag shows, + included (ENV2 and MAC4 both on OSC A's WT POS) */
+            {   int x, y, plus = 0, one = 0, pg = page_named("OSC A"), wp = wt_param_find("A_WTPOS");
+                wui_load_patch(6); wui.page = (int8_t)pg; wui.dirty = 1; frame();
+                for (y = 220; y < 238; y++) for (x = 0; x < 60; x++) one += fb[y * 240 + x] == C_KRANGE;       /* rc24: the value line */
+                ui_p[P_MX(7, 1)] = dest_of[wp]; wq_put(WC_PARAM, (uint8_t)P_MX(7, 1), dest_of[wp]); drain(); wui.dirty = 1; frame();
+                for (y = 220; y < 238; y++) for (x = 0; x < 60; x++) plus += fb[y * 240 + x] == C_KRANGE;
+                CHECK(pid[pg][0] == wp && one > 20 && plus >= one + 3, "QA1: the + of ENV2+ shows on a small dial (%d green pixels in the tag, %d with one source)", plus, one);
+                snap("rc18_dial_source_small_plus");
+                wui_load_patch(0);
+            }
+            /* #1414: REC on with the sequencer stopped is not LIVE (the keys write step by step); #1438: a hold ends when the page changes */
+            wui.page = (int8_t)sp2; wui.smode = SM_GRID; frame(); cur_pat()->len = 16;
+            wui.play_t = 0; press(B_PLAY); press(B_REC); CHECK(wui.rec && synth.seq.run, "QA1: recording live");
+            wui.play_t = 0; press(B_PLAY); drain(); frame();
+            CHECK(wui.rec && !synth.seq.run, "QA1: stopped with REC still on");
+            snap("rc18_grid_rec_stopped");
+            press(B_REC); wui.rec = 0; wui.play_t = 0;
+            cur_pat()->step[2].note[0] = 50; cur_pat()->step[2].flags = SF_ON;
+            sim_keys = 1u << slot_key[2]; frame(); CHECK(wui.held == 2, "QA1: step 3 held");
+            press(B_GLO); sim_keys = 0; frame();
+            CHECK(wui.held < 0 && !on_steps_page(), "QA1: a page button with a step held ends the hold (%d)", wui.held);
+            press(B_SEQ); frame();
+            { int l0 = cur_pat()->len; turn(EN_K1, -1); CHECK(on_steps_page() && cur_pat()->len == l0 - 1 && cur_pat()->step[2].note[0] == 50, "QA1: back on STEPS, K1 is PAT LEN again (%d)", cur_pat()->len); turn(EN_K1, 1); }
+            sim_keys = 1u << slot_key[4]; frame(); frame(); sim_keys = 0; frame();
+            CHECK(cur_pat()->step[2].note[0] == 50 && (cur_pat()->step[4].flags & SF_ON), "QA1: and a tap on another step toggles that step");
+            wt_seq_clear(cur_pat());
+        }
+        sim_buttons = 0; sim_keys = 0; wui.toast_t = 0; frame();
+    }
+    /* ---- rc23 (cards #1457 to #1459): the tables beyond the first three ---- */
+    {
+        int a = P_OSC(0, O_TABLE), a2 = P_OSC(0, O_TABLE2), k;
+        char b[16];
+        wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("A TABLE"); frame();
+        CHECK(ui_p[a] == 0, "rc23: the first patch does not start on table 0 (%d)", ui_p[a]);
+        turn(EN_K1, 1); turn(EN_K1, 1); turn(EN_K1, 1);
+        CHECK(ui_p[a] == 3 && synth.p[a] == 3, "rc23: three detents on TABLE do not reach table 3 (%d, synth %d)", ui_p[a], synth.p[a]);
+        wui_value(b, a, ui_p[a]);
+        CHECK(!strcmp(b, "PWM"), "rc23: table 3 is not shown as PWM (%s)", b);
+        CHECK(tab_ptr(3) == NULL, "rc23: table 3 was built before the knob had rested");
+        host_tabs_settle();
+        CHECK(tab_ptr(3) != NULL && synth.table[3] == tab_ptr(3), "rc23: table 3 is not built and playing after the knob rested");
+        for (k = 0; k < 40; k++) turn(EN_K1, 1);
+        CHECK(ui_p[a] == 31, "rc23: TABLE does not stop at the last table there is (%d)", ui_p[a]);
+        wui_value(b, a, ui_p[a]);
+        CHECK(!strcmp(b, "SCREECH"), "rc23: table 31 is not shown as SCREECH (%s)", b);
+        turn(EN_K1, -1); turn(EN_K1, -1); turn(EN_K1, -1);
+        CHECK(ui_p[a] == 28, "rc23: three detents back from 31 is not 28 (%d)", ui_p[a]);
+        for (k = 0; k < 40; k++) turn(EN_K1, -1);
+        CHECK(ui_p[a] == 0, "rc23: TABLE does not stop at table 0 (%d)", ui_p[a]);
+        for (k = 0; k < 7; k++) turn(EN_K2, 1);
+        CHECK(ui_p[a2] == 7, "rc23: MORPH TO does not step through the same list (%d)", ui_p[a2]);
+        wui_value(b, a2, 1); CHECK(!strcmp(b, "FOLD-SINE"), "rc23: table 1 is not FOLD-SINE any more (%s)", b);
+        /* a patch that names a number with no table: it plays table 0 and the screen says so */
+        ui_p[a] = 40; wq_put(WC_PARAM, (uint8_t)a, 40); drain(); host_tabs_settle(); frame();
+        CHECK(tab_ptr(40) == tab_ptr(0) && tab_ptr(0), "rc23: a number with no table does not play table 0");
+        CHECK(!strcmp(wui.toast, "NO SUCH TABLE"), "rc23: no notice for a number with no table (%s)", wui.toast);
+        wui_value(b, a, 40); CHECK(!strcmp(b, "NO TABLE"), "rc23: a number with no table is not shown as NO TABLE (%s)", b);
+        turn(EN_K1, -1);
+        CHECK(ui_p[a] == 31, "rc23: one detent down from a number with no table is not the last table (%d)", ui_p[a]);
+        /* no room: the three first tables named, and a fourth */
+        wui.toast[0] = 0;
+        ui_p[a] = 0; wq_put(WC_PARAM, (uint8_t)a, 0);
+        ui_p[a2] = 0; wq_put(WC_PARAM, (uint8_t)a2, 0);
+        ui_p[P_OSC(1, O_TABLE)] = 1; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE), 1);
+        ui_p[P_OSC(1, O_TABLE2)] = 2; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 2);
+        drain(); host_tabs_settle(); frame();
+        CHECK(tab_ptr(0) && tab_ptr(1) && tab_ptr(2) && tabs.full < 0, "rc23: the three first tables are not all in RAM when a patch names them (%d)", tabs.full);
+        ui_p[a] = 5; wq_put(WC_PARAM, (uint8_t)a, 5); drain(); host_tabs_settle(); frame();
+        CHECK(tabs.full == 5 && !tab_ptr(5), "rc23: the fourth table found room beside the three first ones (%d)", tabs.full);
+        CHECK(!strcmp(wui.toast, "TABLE MEMORY FULL"), "rc23: no notice when a fourth table has no room (%s)", wui.toast);
+        ui_p[P_OSC(1, O_TABLE2)] = 1; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 1); drain(); host_tabs_settle(); frame();
+        CHECK(tabs.full < 0 && tab_ptr(5), "rc23: the fourth table did not load once a first table was let go (%d)", tabs.full);
+        wui.toast_t = 0; wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
+    }
+#if WT_W2
+    /* ---- rc24e (card #1518, Manish: the name on its own line, CPU in the corner): on every page the patch name (orange) is on row 2 only, inside the screen
+     * and clear of the title row; the corner shows the CPU percentage; the counter is at the right of row 2 ---- */
+    {
+        int pg, bad = 0, nopct = 0, saved = wui.page, x, y;
+        char keep[16];
+        str_cpy(keep, wui.pname, 15);
+        str_cpy(wui.pname, "MMMMMMMMMMMM", 15);
+        for (pg = 0; pg < NPAGE; pg++) {
+            int top = 0, row2 = 0, right = 0, pct = 0;
+            if (PAGES[pg].kind == K_STEPS || PAGES[pg].kind == K_BATT) continue;      /* these draw their own headers */
+            wui.page = (int8_t)pg; wui.popup = 0; wui.dirty = 1; wui_draw();
+            for (y = 0; y < 22; y++) for (x = 0; x < 240; x++) top += fb[y * 240 + x] == C_KORANGE;
+            for (y = 22; y < 44; y++) for (x = 0; x < 240; x++) if (fb[y * 240 + x] == C_KORANGE) { row2++; if (x > right) right = x; }
+            for (y = 8; y < 22; y++) for (x = 150; x < 230; x++) pct += fb[y * 240 + x] == C_GRAY;
+            if (top || row2 < 60 || right > 226) { bad++; printf("   dbg header page %s: orange in row 1 %d, on row 2 %d, right edge %d\n", PAGES[pg].title, top, row2, right); }
+            if (!pct) nopct++;
+        }
+        CHECK(!bad, "rc24e: %d pages put the patch name off its own line or past x 226", bad);
+        CHECK(!nopct, "rc24e: %d pages have no CPU percentage in the corner", nopct);
+        {   /* a pop-up open (the metronome's): no part of the name above its sheet */
+            int top = 0;
+            wui.page = (int8_t)page_named("FILTER"); wui.popup = 1; wui.dirty = 1; wui_draw();
+            for (y = 0; y < 27; y++) for (x = 0; x < 240; x++) top += fb[y * 240 + x] == C_KORANGE;
+            CHECK(!top, "rc24f: a pop-up is open and %d orange pixels of the patch name show above its sheet", top);
+            wui.popup = 0;
+        }
+        str_cpy(wui.pname, keep, 15); wui.page = (int8_t)saved; wui.dirty = 1;
+    }
+    /* ---- rc25 (Manish: every knob in the UI in the Oscillator page's style): the knob art is on the PERFORM, METRONOME and STEPS pages and in the metronome pop-up ---- */
+    {
+        int pg, x, y, ptr, orange, saved = wui.page;
+        for (pg = 0; pg < 3; pg++) {
+            const char *nm = pg == 0 ? "PERFORM" : pg == 1 ? "METRONOME" : "STEPS";
+            int want = pg == 0 ? 12 : pg == 1 ? 30 : 0;
+            wui.page = (int8_t)page_named(nm); wui.popup = 0; wui.smode = 0; wui.dirty = 1; wui_draw();
+            for (ptr = 0, orange = 0, y = 0; y < 240; y++) for (x = 0; x < 240; x++) { ptr += fb[y * 240 + x] == RGB(247, 247, 247); orange += fb[y * 240 + x] == C_KORANGE; }
+            CHECK(ptr >= want, "rc25: the %s page has no knob pointers (%d white pixels)", nm, ptr);
+            CHECK(orange >= 20, "rc25: the %s page shows no orange arc (%d)", nm, orange);
+        }
+        wui.page = (int8_t)saved; wui.dirty = 1;
+    }
+    /* ---- rc24 (QA of the FILTER curve): fp_resp against the exact response of the synth's own two-pole filter, in floating point ---- */
+    {
+        int type, cut, res, p, bad = 0, n = 0;
+        double worst = 0;
+        for (type = 1; type <= 5; type++) for (cut = 50; cut <= 1300; cut += 50) for (res = 0; res <= 1000; res += 250) for (p = 155; p <= 1345; p += 17) {
+            double x = (double)wt_g_tbl[p] / (double)wt_g_tbl[cut], x2 = x * x, k = 2.0 - res * 1.96 / 1000.0, a = 1.0 - x2, den, num, db, got;
+            if (k < 2600 / 65536.0) k = 2600 / 65536.0;
+            den = a * a + k * k * x2;
+            num = type <= 2 ? 1.0 : type == 3 ? x2 * x2 : type == 4 ? k * k * x2 : a * a;
+            db = 10.0 * log10((num > 1e-30 ? num : 1e-30) / den);
+            if (type == 2) db *= 2;
+            got = fp_resp(type, cut, p, res) / 16.0;
+            n++;
+            if (db > -35 && db < 40) { double e = fabs(db - got); if (e > worst) worst = e; if (e > 0.6) bad++; }
+            else if (db <= -35 && got > -33.0) { bad++; if (bad < 8) printf("   dbg too high: type %d cut %d res %d p %d exact %.1f got %.1f\n", type, cut, res, p, db, got); }      /* a curve drawn far above a deep stopband or notch */
+        }
+        CHECK(!bad && n > 20000, "rc24: the FILTER curve is off the exact response by more than 0.6 dB (or far above a stopband) in %d of %d cases (worst %.2f dB)", bad, n, worst);
+    }
+    /* ---- rc23b (card #1458): the table list, EDIT held on A TABLE / B TABLE ---- */
+    {
+        int a = P_OSC(0, O_TABLE), bt = P_OSC(1, O_TABLE), k, pg;
+        wui.page = (int8_t)page_named("A TABLE"); frame();
+        pg = wui.page;
+        sim_buttons |= 1u << B_EDIT; frame();
+        CHECK(wui.page == pg && !tl.open && wui.navbtn < 0, "rc23b: EDIT down on A TABLE did something before it was held or let go (page %d)", wui.page);
+        for (k = 0; k < 14; k++) frame();
+        CHECK(tl.open && tl.osc == 0 && wui.page == pg, "rc23b: EDIT held 0.2 s on A TABLE does not open the table list (open %d)", tl.open);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        CHECK(tl.open && wui.page == pg, "rc23b: the table list closed when EDIT was let go");
+        turn(EN_ALGO, 1); CHECK(ui_p[a] == 1 && synth.p[a] == 1, "rc23b: ALGORITHM does not move the list to table 2 (%d)", ui_p[a]);
+        turn(EN_SELECT, 1); turn(EN_K1, 1); CHECK(ui_p[a] == 3, "rc23b: SELECT and K1 do not move the list (%d)", ui_p[a]);
+        turn(EN_K2, 1); turn(EN_K3, 1); turn(EN_PRESET, 1);
+        CHECK(ui_p[a] == 3 && ui_p[P_OSC(0, O_TABLE2)] == 0 && wui.page == pg, "rc23b: another knob did something while the list was open");
+        for (k = 0; k < 50; k++) turn(EN_ALGO, 1);
+        CHECK(ui_p[a] == 31, "rc23b: the list does not stop at the last table (%d)", ui_p[a]);
+        for (k = 0; k < 50; k++) turn(EN_ALGO, -1);
+        CHECK(ui_p[a] == 0, "rc23b: the list does not stop at the first table (%d)", ui_p[a]);
+        for (k = 0; k < 6; k++) turn(EN_ALGO, 1);
+        host_tabs_settle(); frame();
+        CHECK(ui_p[a] == 6 && tab_ptr(6) && synth.table[6] == tab_ptr(6), "rc23b: the highlighted table is not built and playing once the highlight rests");
+        press(B_FX);
+        CHECK(!tl.open && wui.page == pg, "rc23b: a button does not close the list, or did something else as well (page %d)", wui.page);
+        press(B_EDIT);
+        CHECK(!tl.open && wui.page != pg, "rc23b: a tap on EDIT on A TABLE is not EDIT any more (page %d)", wui.page);
+        wui.page = (int8_t)page_named("B TABLE"); frame(); pg = wui.page;
+        sim_buttons |= 1u << B_EDIT; for (k = 0; k < 15; k++) frame(); sim_buttons &= ~(1u << B_EDIT); frame();
+        CHECK(tl.open && tl.osc == 1, "rc23b: EDIT held on B TABLE does not open oscillator B's list");
+        turn(EN_ALGO, 1); turn(EN_ALGO, 1);
+        CHECK(ui_p[bt] == 2 && ui_p[a] == 6, "rc23b: B's list moved the wrong oscillator's table (A %d, B %d)", ui_p[a], ui_p[bt]);
+        press(B_HOME); CHECK(!tl.open && wui.page == pg, "rc23b: HOME does not just close the list");
+        /* rc24 (QA of rc23b): another button while EDIT is held on A TABLE: no table list (it opened on the new page); two detents in one frame move two tables */
+        wui.page = (int8_t)page_named("A TABLE"); wui_load_patch(0); drain(); wui_sync(); frame();
+        sim_buttons |= 1u << B_EDIT; frame(); sim_buttons |= 1u << B_LFO; frame(); sim_buttons &= ~(1u << B_LFO); for (k = 0; k < 15; k++) frame();
+        CHECK(!tl.open && wui.page == title_page("LFO 1"), "rc24: a button pressed while EDIT is held still opens the table list (open %d, page %d)", tl.open, wui.page);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        CHECK(!tl.open, "rc24: EDIT let go after a button opened the table list");
+        wui.page = (int8_t)page_named("A TABLE"); frame(); ui_p[P_OSC(0, O_TABLE)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_TABLE), 0); drain();
+        turn(EN_K1, 2); CHECK(ui_p[P_OSC(0, O_TABLE)] == 2, "rc24: two detents in one frame did not move two tables (%d)", ui_p[P_OSC(0, O_TABLE)]);
+        turn(EN_K1, 3); CHECK(ui_p[P_OSC(0, O_TABLE)] == 5, "rc24: three detents in one frame did not move three tables (%d)", ui_p[P_OSC(0, O_TABLE)]);
+        wui.page = (int8_t)page_named("OSC A"); frame();
+        sim_buttons |= 1u << B_EDIT; for (k = 0; k < 15; k++) frame();
+        CHECK(!tl.open && wui.navbtn == B_EDIT, "rc23b: EDIT held on OSC A is not its page list any more (navbtn %d)", wui.navbtn);
+        sim_buttons &= ~(1u << B_EDIT); frame(); frame();
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+    }
+#endif
+#if WT_LFOSHAPES
+    /* ---- rc38 (cards #2464, #2462): the LFO SHAPE page names the built-in shapes 15..24; SHAPE PUT / GET / SAVE (19 1A 1B) and LIVE (1C) ---- */
+    {
+        uint8_t o[480], q[160];
+        uint32_t rl;
+        int k, s0 = fs_saves;
+        wt_lfoshape_t keep = ushp[3], sh;
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+        CHECK(!strcmp(wui_enum(P_LFO(0, 0), 15), "SHARK FIN") && !strcmp(wui_enum(P_LFO(0, 0), 21), "STAIRS UP 4") && !strcmp(wui_enum(P_LFO(1, 0), 24), "PULSE 12"),
+              "rc38: built-in shape names (%s / %s / %s)", wui_enum(P_LFO(0, 0), 15), wui_enum(P_LFO(0, 0), 21), wui_enum(P_LFO(1, 0), 24));
+        CHECK(!strcmp(wui_enum(P_LFO(0, 0), 14), wt_lfoshape_name(7)) && !strcmp(wui_enum(P_LFO(0, 0), 6), "SAW DOWN"), "rc38: 0..14 named as before");
+        q[0] = 0x1A; q[1] = 3; rl = wui_sysex(q, 2, o);
+        CHECK(rl == 4 + 3 + 3 * 49 + 1 && o[4] == 0x1A && o[5] == 0 && o[6] == 3, "rc38: SHAPE GET (len %u, status %d)", rl, o[5]);
+        CHECK(sx_rd16(o + 7) == keep.n && sx_rd16(o + 10) == keep.x[0] && sx_rd16(o + 7 + 3 * 17) == keep.y[0], "rc38: SHAPE GET values");
+        wt_lfofix_points(5, &sh);                  /* PUMP into drawn slot 4 (LFO SHAPE 10) */
+        q[0] = 0x19; q[1] = 3; sx_wr16(q + 2, sh.n);
+        for (k = 0; k < 16; k++) { sx_wr16(q + 5 + 3 * k, sh.x[k]); sx_wr16(q + 53 + 3 * k, sh.y[k]); sx_wr16(q + 101 + 3 * k, sh.c[k]); }
+        rl = wui_sysex(q, 149, o);
+        CHECK(rl == 8 && o[4] == 0x19 && o[5] == 0 && o[6] == 3, "rc38: SHAPE PUT (len %u, status %d)", rl, o[5]);
+        CHECK(!memcmp(&ushp[3], &sh, sizeof sh), "rc38: SHAPE PUT set the slot");
+        CHECK(!memcmp(synth.lfo_tab[3], wt_lfofix_table(5), sizeof synth.lfo_tab[3]), "rc38: SHAPE PUT reached the LFO table");
+        CHECK(fs_saves == s0, "rc38: SHAPE PUT wrote the flash");
+        rl = wui_sysex(q, 148, o); CHECK(o[5] == 3, "rc38: a short SHAPE PUT was taken (%d)", o[5]);
+        q[1] = 8; rl = wui_sysex(q, 149, o); CHECK(o[5] == 4, "rc38: SHAPE PUT to slot 8 was taken (%d)", o[5]);
+        q[0] = 0x1A; q[1] = 9; rl = wui_sysex(q, 2, o); CHECK(o[5] == 4, "rc38: SHAPE GET slot 9 answered (%d)", o[5]);
+        q[0] = 0x1B; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 7 && o[4] == 0x1B && o[5] == 0 && fs_saves > s0, "rc38: SHAPE SAVE (len %u, status %d, saves %d)", rl, o[5], fs_saves - s0);
+        ushp[3] = keep; wt_synth_set_shape(&synth, 3, &ushp[3]);
+        CHECK(lfs_load() && !memcmp(&ushp[3], &sh, sizeof sh), "rc38: SHAPE SAVE stored the slot");
+        ushp[3] = keep; wt_synth_set_shape(&synth, 3, &ushp[3]);
+        q[0] = 0x1B; rl = wui_sysex(q, 1, o);
+        q[0] = 0x1C; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 4 + 2 + 3 * 7 + 1 && o[4] == 0x1C && o[5] == 0, "rc38: LIVE (len %u)", rl);
+        CHECK(sx_rd16(o + 6) == wt_synth_active_voices(&synth) && sx_rd16(o + 21) >= 0 && sx_rd16(o + 21) <= 1000 && sx_rd16(o + 24) >= 0 && sx_rd16(o + 24) <= 1000,
+              "rc38: LIVE values (%d voices, A %d, B %d)", sx_rd16(o + 6), sx_rd16(o + 21), sx_rd16(o + 24));
+        if (!wt_synth_active_voices(&synth)) CHECK(sx_rd16(o + 21) == ui_p[P_OSC(0, O_WTPOS)], "rc38: LIVE with no voice is the knob");
+        q[0] = 0x1D; rl = wui_sysex(q, 1, o); CHECK(rl == 7 && o[4] == 0x7F && o[5] == 0x1D, "rc38: 1D is still unknown");
+        q[0] = 0x20; rl = wui_sysex(q, 1, o); CHECK(rl == 7 && o[4] == 0x7F && o[5] == 0x20, "rc38: 20 (kept for the sequence spec) is still unknown");
+    }
+    /* ---- rc38 (card #2464, sketch 04 B): the starter-shape picker on SHAPE DRAW / SHAPE CURVE ---- */
+    {
+        int kb = -1, k, p0, i;
+        wt_lfoshape_t keep = ushp[2], want;
+        for (k = 0; k < NKEYS; k++) if (black_slot[k] == 2) { kb = k; break; }
+        wui_load_patch(0); drain(); wui_sync(); wui.toast_t = 0;
+        wui.page = (int8_t)page_named("SHAPE DRAW"); ed_slot = 2; frame();
+        p0 = wui.patch;
+        turn(EN_PRESET, 1);
+        CHECK(sp.open && sp.at == 0 && wui.patch == p0, "rc38: PRESETS on SHAPE DRAW opens the picker (open %d at %d, patch %d)", sp.open, sp.at, wui.patch);
+        CHECK(pop_showing == 6, "rc38: the picker is drawn (%d)", pop_showing);
+        turn(EN_PRESET, 1); turn(EN_PRESET, 1); CHECK(sp.at == 2, "rc38: PRESETS moves the highlight (%d)", sp.at);
+        turn(EN_PRESET, -3); CHECK(sp.at == WT_NFIXSHAPE - 1, "rc38: the highlight wraps (%d)", sp.at);
+        turn(EN_PRESET, 2); CHECK(sp.at == 1, "rc38: and back round (%d)", sp.at);
+        for (k = 0; k < NKEYS; k++) if (black_slot[k] == 0) break;
+        sim_keys = 1u << k; frame(); sim_keys = 0; frame();
+        CHECK(sp.open && !memcmp(&ushp[2], &keep, sizeof keep), "rc38: another black key does nothing while the picker is up");
+        CHECK(kb >= 0, "black key 3");
+        sim_keys = 1u << kb; frame(); sim_keys = 0; frame();
+        wt_lfofix_points(1, &want);
+        CHECK(!sp.open && !memcmp(&ushp[2], &want, sizeof want), "rc38: key 3 loads 2 FINS into USER 3 (open %d)", sp.open);
+        CHECK(!memcmp(synth.lfo_tab[2], wt_lfofix_table(1), sizeof synth.lfo_tab[2]), "rc38: the LFO plays it");
+        CHECK(wui.toast_t && !strcmp(wui.toast, "USER 3") && !strcmp(wui.toast2, "2 FINS"), "rc38: the toast (%s / %s)", wui.toast, wui.toast2);
+        wui.toast_t = 0;
+        turn(EN_PRESET, 1); CHECK(sp.open, "rc38: opens again");
+        press(B_LFO); CHECK(!sp.open && !memcmp(&ushp[2], &want, sizeof want) && !strcmp(PAGES[wui.page].title, "SHAPE DRAW"), "rc38: LFO closes it, nothing changes (%s)", PAGES[wui.page].title);
+        turn(EN_PRESET, 1); CHECK(sp.open, "rc38: opens again");
+        for (i = 0; i < 200; i++) frame();
+        CHECK(!sp.open, "rc38: 3 s without a turn closes it");
+        wui.page = (int8_t)page_named("SHAPE CURVE"); frame();
+        turn(EN_PRESET, 1); CHECK(sp.open && wui.patch == p0, "rc38: SHAPE CURVE has it too"); press(B_LFO);
+        wui.page = (int8_t)page_named("LFO 1"); frame();
+        turn(EN_PRESET, 1); CHECK(!sp.open && wui.patch != p0, "rc38: PRESETS elsewhere still steps the presets (%d)", wui.patch);
+        ushp[2] = keep; wt_synth_set_shape(&synth, 2, &ushp[2]);
+        wui_load_patch(0); drain(); wui_sync(); wui.toast_t = 0;
+    }
+    /* ---- rc38 (card #2463): A_INTERP / B_INTERP (WT-2's 207th and 208th): the store keeps 9 patches an object, the OIN1 footer, older objects and editors ---- */
+    {
+        int16_t v[P_COUNT], r[P_COUNT];
+        uint8_t o[480], q[8];
+        uint32_t rl;
+        int k, slot = 10;
+        CHECK(UPER == 9 && NUSER == 18, "rc38: still %d user patches (%d an object)", NUSER, UPER);
+        wt_patch_values("init", v);
+        CHECK(v[P_A_INTERP] == WT_INTERP_SPECTRAL && v[P_B_INTERP] == WT_INTERP_SPECTRAL, "rc38: the init patch is Spectral");
+        v[P_A_INTERP] = WT_INTERP_STEP; v[P_B_INTERP] = WT_INTERP_LINEAR; v[P_OSC(0, O_WTPOS)] = 333;
+        CHECK(!user_write(slot, "INTERP T", v), "rc38: save");
+        CHECK(!user_read(slot, r) && !memcmp(r, v, sizeof r), "rc38: read back (A %d B %d)", r[P_A_INTERP], r[P_B_INTERP]);
+        CHECK(fs_len[UOBJ[1]] == (int)(sizeof(st_head_t) + UPER * (12 + 2 * WT_PSTORE) + OIN_BYTES), "rc38: object length %d", fs_len[UOBJ[1]]);
+        CHECK(((st_head_t *)fs_obj[UOBJ[1]])->nparams == WT_PSTORE, "rc38: records stay 206 wide (an older firmware reads them)");
+        v[P_A_INTERP] = WT_INTERP_LINEAR; v[P_B_INTERP] = WT_INTERP_SPECTRAL;
+        CHECK(!user_write(slot + 1, "INTERP U", v) && !user_read(slot, r) && r[P_A_INTERP] == WT_INTERP_STEP && r[P_B_INTERP] == WT_INTERP_LINEAR, "rc38: a neighbour's save keeps the footer");
+        CHECK(!user_read(slot + 1, r) && r[P_A_INTERP] == WT_INTERP_LINEAR && r[P_B_INTERP] == WT_INTERP_SPECTRAL, "rc38: the neighbour's own");
+        fs_len[UOBJ[1]] -= OIN_BYTES;           /* an object as an older firmware writes it: no footer */
+        memset(fs_obj[UOBJ[1]] + fs_len[UOBJ[1]], 0, OIN_BYTES);
+        CHECK(!user_read(slot, r) && r[P_A_INTERP] == WT_INTERP_SPECTRAL && r[P_B_INTERP] == WT_INTERP_SPECTRAL && r[P_OSC(0, O_WTPOS)] == 333, "rc38: no footer: Spectral, the rest as stored");
+        CHECK(!user_write(slot, 0, 0), "rc38: erase"); user_write(slot + 1, 0, 0);
+        /* an older editor: PUT the first 206, COMMIT: the two are Spectral */
+        wt_patch_values("init", v); v[P_A_INTERP] = WT_INTERP_STEP;
+        for (k = 0; k < P_COUNT; k++) xstage[k] = (int16_t)(k < WT_PSTORE ? v[k] : WT_INTERP_STEP);
+        xstaged = WT_PSTORE;
+        {   uint8_t c[14] = {5, 4, 0, 'O', 'L', 'D', 0, 0, 0, 0, 0, 0, 0, 0};
+            rl = wui_sysex(c, 14, o);
+            CHECK(rl == 7 && o[5] == 0, "rc38: COMMIT after 206 (status %d)", o[5]);
+        }
+        CHECK(!user_read(4, r) && r[P_A_INTERP] == WT_INTERP_SPECTRAL && r[P_B_INTERP] == WT_INTERP_SPECTRAL, "rc38: an older editor's patch is Spectral (%d %d)", r[P_A_INTERP], r[P_B_INTERP]);
+        user_write(4, 0, 0);
+        q[0] = 1; rl = wui_sysex(q, 1, o);
+        CHECK(o[6] == (P_COUNT & 127) && o[7] == (P_COUNT >> 7), "rc38: HELLO says %d parameters", o[6] | (o[7] << 7));
+        user_scan();
+    }
+#endif
+    /* ---- rc25 (card #1462): your own tables, through the same message handler the keyboard uses (wui_sysex) ---- */
+    {
+        uint8_t o[480], q[8], d[140];
+        int a = P_OSC(0, O_TABLE), id = 35, k, st;
+        uint32_t rl, len;
+        char nm[12];
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle(); wui.toast_t = 0;
+        memset(host_uflash, 0xFF, sizeof host_uflash); ut_scan();
+        q[0] = 1;
+        rl = wui_sysex(q, 1, o);
+        CHECK(rl == 10 && o[4] == 1 && o[5] == 2 && o[8] == NUSER && o[rl - 1] == 0xF7, "rc25: the patch editor's HELLO answer changed (len %u)", rl);
+        q[0] = 2; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 4 + 2 + 11 * NUSER + 1 && o[4] == 2, "rc25: the patch editor's LIST answer changed (len %u)", rl);
+        CHECK(!tab_exists(id) && !strcmp(tl_group(id), "USER"), "rc25: table 35 exists before anything is sent, or is not in the USER group");
+        /* send packed table 5 as id 3 (number 35) */
+#define SYX(...) do { static const uint8_t _q[] = {__VA_ARGS__}; rl = wui_sysex(_q, sizeof _q, o); } while (0)
+        len = (uint32_t)host_plen[5];
+        q[0] = 0x12; q[1] = 3; usx_wr3(q + 2, len); usx_wr3(q + 5, wt_utab_sum(host_pack[5], (int)len));
+        rl = wui_sysex(q, 8, o);
+        CHECK(rl == 8 && o[4] == 0x12 && o[5] == 0 && o[6] == USX_CHUNK && o[rl - 1] == 0xF7 && host_alloffs > 0, "rc25: TBEGIN through wui_sysex (len %u, status %d)", rl, o[5]);
+        CHECK(!strcmp(wui.toast, "RECEIVING A TABLE"), "rc25: no 'receiving' notice while a table comes in (%s)", wui.toast);
+        for (k = 0, st = 0; (uint32_t)k * USX_CHUNK < len && !st; k++) {
+            uint32_t n2 = len - (uint32_t)k * USX_CHUNK > USX_CHUNK ? USX_CHUNK : len - (uint32_t)k * USX_CHUNK;
+            d[0] = 0x13; d[1] = (uint8_t)(k & 127);
+            rl = wui_sysex(d, 2 + usx_pack7(host_pack[5] + (uint32_t)k * USX_CHUNK, n2, d + 2), o);
+            st = o[5];
+        }
+        CHECK(!st, "rc25: a piece of the table was refused (%d)", st);
+        CHECK(!tab_exists(id), "rc25: the table is playable before it was finished");
+        q[0] = 0x14; rl = wui_sysex(q, 1, o);
+        CHECK(rl == 8 && o[5] == 0 && o[6] == 3, "rc25: TEND through wui_sysex (len %u, status %d)", rl, o[5]);
+        wt_pack_name(host_pack[5], nm);
+        CHECK(tab_exists(id) && !strcmp(wui.toast, "TABLE SAVED") && !strcmp(wui.toast2, nm), "rc25: no 'saved' notice with the table's name (%s / %s)", wui.toast, wui.toast2);
+        tab_name(id, nm);
+        CHECK(!memcmp(nm, host_pack[5] + 5, 11), "rc25: the user table has not got its own name in the list");
+        /* a patch that names it: built, and playing */
+        ui_p[a] = (int16_t)id; wq_put(WC_PARAM, (uint8_t)a, (int16_t)id); drain(); host_tabs_settle();
+        CHECK(tab_ptr(id) != NULL && synth.table[id] == tab_ptr(id), "rc25: a patch that names the user table does not get it built and playing");
+        { const wt_table_t *t1 = tab_ptr(id); int same = t1 && t1->nframes == wt_pack_frames(host_pack[5]); CHECK(same, "rc25: the built table has the wrong number of frames"); }
+        /* replace it with table 9 while the patch names it: the old copy goes, the new one is built */
+        len = (uint32_t)host_plen[9];
+        q[0] = 0x12; q[1] = 3; usx_wr3(q + 2, len); usx_wr3(q + 5, wt_utab_sum(host_pack[9], (int)len)); rl = wui_sysex(q, 8, o);
+        for (k = 0, st = 0; (uint32_t)k * USX_CHUNK < len && !st; k++) {
+            uint32_t n2 = len - (uint32_t)k * USX_CHUNK > USX_CHUNK ? USX_CHUNK : len - (uint32_t)k * USX_CHUNK;
+            d[0] = 0x13; d[1] = (uint8_t)(k & 127);
+            rl = wui_sysex(d, 2 + usx_pack7(host_pack[9] + (uint32_t)k * USX_CHUNK, n2, d + 2), o);
+            st = o[5];
+        }
+        CHECK(tab_ptr(id) != NULL, "rc25: the old copy was dropped before the new table was finished");
+        q[0] = 0x14; rl = wui_sysex(q, 1, o);
+        CHECK(o[5] == 0 && tab_find(id) == NULL && synth.table[id] == NULL, "rc25: the old copy is still playing after the table was replaced");
+        host_tabs_settle();
+        CHECK(tab_ptr(id) != NULL && tab_ptr(id)->nframes == wt_pack_frames(host_pack[9]) && synth.table[id] == tab_ptr(id), "rc25: the replacement was not built and playing (frames %d)", tab_ptr(id) ? tab_ptr(id)->nframes : -1);
+        /* delete it while named: silence at once, then the patch plays table 0 with the notice */
+        q[0] = 0x17; q[1] = 3; rl = wui_sysex(q, 2, o);
+        CHECK(o[5] == 0 && !tab_exists(id) && tab_find(id) == NULL && synth.table[id] == NULL, "rc25: the deleted table is still there");
+        host_tabs_settle();
+        CHECK(tabs.missing == 35 || ((tabs.alias[1] >> 3) & 1), "rc25: a patch naming a deleted table was not given table 0 (missing %d)", tabs.missing);
+        /* the power goes while a table is written: the flash model stops, the old table stays */
+        host_uflash_cut = -1; wt_utab_scan(host_uflash, sizeof host_uflash, &ut);
+        len = (uint32_t)host_plen[2];
+        q[0] = 0x12; q[1] = 4; usx_wr3(q + 2, len); usx_wr3(q + 5, wt_utab_sum(host_pack[2], (int)len)); rl = wui_sysex(q, 8, o);
+        host_uflash_cut = 3;
+        for (k = 0, st = 0; (uint32_t)k * USX_CHUNK < len && !st; k++) {
+            uint32_t n2 = len - (uint32_t)k * USX_CHUNK > USX_CHUNK ? USX_CHUNK : len - (uint32_t)k * USX_CHUNK;
+            d[0] = 0x13; d[1] = (uint8_t)(k & 127);
+            rl = wui_sysex(d, 2 + usx_pack7(host_pack[2] + (uint32_t)k * USX_CHUNK, n2, d + 2), o);
+            st = o[5];
+        }
+        CHECK(st == 6, "rc25: a flash that stops was not reported as 'flash failed' (%d)", st);
+        CHECK(!strcmp(wui.toast, "TABLE NOT SAVED"), "rc25: no notice for a table that could not be saved (%s)", wui.toast);
+        host_uflash_cut = -1; ut_scan();
+        CHECK(!ut.blob[4] && !ut.blob[3], "rc25: a table that was cut off is listed");
+        q[0] = 0x14; rl = wui_sysex(q, 1, o);
+        CHECK(o[5] == 3, "rc25: END after a failed piece was accepted (%d)", o[5]);
+        ui_p[a] = 0; wq_put(WC_PARAM, (uint8_t)a, 0); drain(); host_tabs_settle(); wui.toast_t = 0;
+
+        /* ---- rc34 (card #2184): ALGORITHM steps the current screen's pages and wraps; it no longer loads patches.
+         * DELAY, the FX ON/OFF pills, SEL+ALG on the envelopes and on the sequencer, and PRESETS stay as they were. ---- */
+        {   int p0, i, ok;
+            static const char *const EDIT[] = {"OSC A", "A WARP", "A TABLE", "A TUNE", "OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2"};
+            static const char *const SEQP[] = {"STEPS", "PATTERN", "GENERATE", "PATTERN LENGTH", "REMOVE BARS", "PATTERN 2", "PLAY SETUP", "METRONOME"};
+            p0 = wui.patch;
+            wui.page = (int8_t)page_named("OSC A"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && wui.patch == p0, "rc34: ALGORITHM from OSC A opens %s (patch %d)", PAGES[wui.page].title, wui.patch);
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC A") && wui.patch == p0, "rc34: ALGORITHM back to OSC A");
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "NOISE 2") && wui.patch == p0, "rc34: ALGORITHM wraps EDIT to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "rc34: ALGORITHM wraps EDIT forward to OSC A");
+            for (i = 0, ok = 1; i < 12; i++) {
+                turn(EN_ALGO, 1);
+                ok &= !strcmp(PAGES[wui.page].title, EDIT[(i + 1) % 12]) && wui.patch == p0;
+            }
+            CHECK(ok && !strcmp(PAGES[wui.page].title, "OSC A"), "rc34: ALGORITHM walks the 12 EDIT pages (%s)", PAGES[wui.page].title);
+
+            wui.page = (int8_t)page_named("FILTER"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "F1 SETUP") && wui.patch == p0, "rc34: ALGORITHM from FILTER opens %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("FLT ROUTE"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "FILTER") && wui.patch == p0, "rc34: ALGORITHM wraps the filter pages to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "FLT ROUTE"), "rc34: ALGORITHM wraps the filter pages back to %s", PAGES[wui.page].title);
+
+            wui.page = (int8_t)page_named("STEPS"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "PATTERN") && wui.patch == p0, "rc34: ALGORITHM from STEPS opens %s", PAGES[wui.page].title);
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "rc34: ALGORITHM back to STEPS");
+            turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "METRONOME") && wui.patch == p0, "rc34: ALGORITHM wraps SEQ to %s", PAGES[wui.page].title);
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "STEPS"), "rc34: ALGORITHM wraps SEQ forward to STEPS");
+            for (i = 0, ok = 1; i < 8; i++) {
+                turn(EN_ALGO, 1);
+                ok &= !strcmp(PAGES[wui.page].title, SEQP[(i + 1) % 8]) && wui.patch == p0;
+            }
+            CHECK(ok, "rc34: ALGORITHM walks the 8 SEQ pages (%s)", PAGES[wui.page].title);
+
+            wui.page = (int8_t)page_named("SAVE"); frame();
+            turn(EN_ALGO, 1); turn(EN_ALGO, -1);
+            CHECK(!strcmp(PAGES[wui.page].title, "SAVE") && wui.patch == p0, "rc34: ALGORITHM on SAVE stayed and left the patch");
+
+            wui.page = (int8_t)page_named("LFO 1"); frame();
+            turn(EN_ALGO, 1);
+            CHECK(!strcmp(PAGES[wui.page].title, "LFO 1 GOES TO") && wui.patch == p0, "rc34: ALGORITHM from LFO 1 opens %s", PAGES[wui.page].title);
+
+            {   int p1;
+                wui.page = (int8_t)page_named("OSC A"); frame();
+                p1 = wui.patch;
+                turn(EN_PRESET, 1);
+                CHECK(wui.patch != p1 && !strcmp(PAGES[wui.page].title, "OSC A"), "rc34: PRESETS still loads a patch");
+                turn(EN_PRESET, -1);
+                CHECK(wui.patch == p1, "rc34: PRESETS back");
+            }
+            {   int pg = page_named("AMP ENV"), dl = P_ENV(0, E_DLY);
+                wui.page = (int8_t)pg; ui_p[dl] = 0; frame();
+                turn(EN_ALGO, 1);
+                CHECK(ui_p[dl] == 0 && !strcmp(PAGES[wui.page].title, "ENV 2") && wui.patch == p0, "rc36: ALGORITHM on AMP ENV pages (to %s), DELAY stays", PAGES[wui.page].title);
+                turn(EN_ALGO, -1);
+                ui_p[dl] = 0; wq_put(WC_PARAM, (uint8_t)dl, 0); frame();
+            }
+            {   int id = P_CH_MIX;
+                wui.page = (int8_t)page_named("CHORUS"); ui_p[id] = 70; frame();
+                turn_sel(EN_ALGO, -1);
+                CHECK(!fx_flag_on(id) && !strcmp(PAGES[wui.page].title, "CHORUS") && wui.patch == p0, "rc35: SEL + ALGORITHM on CHORUS is the ON/OFF pill");
+                turn_sel(EN_ALGO, 1);
+                CHECK(fx_flag_on(id) && ui_p[id] == 70, "rc34: CHORUS ON again keeps the amount");
+            }
+        }
+
+        /* ---- rc35 (card #2389): every page, ALGORITHM turned one click each way, against what that page's own button does ----
+         * Expected: the next / previous page of the page's ring (EDIT's ring for the oscillator, Sub and Noise pages; the pages that share the
+         * button elsewhere), wrapping; no patch change, no parameter change. ALG_AUDIT=1 prints the table. */
+        {   static int16_t base[NID];
+            int pgi, n, pass = 0, bad = 0, p0 = wui.patch, verbose = getenv("ALG_AUDIT") != NULL;
+            int8_t save_pg = wui.page;
+            for (pgi = 0; pgi < NPAGE; pgi++) {
+                int dir, e[2], got[2], patch0, same;
+                char how[2][24];
+                /* expected next (the button's) and previous (the page whose next is this one) */
+                for (dir = 0; dir < 2; dir++) {
+                    int s = pgi, k;
+                    if (dir == 0) { wui.page = (int8_t)pgi; if (title_in_ring(EDIT_RING, EDIT_RING_N, pgi) >= 0) edit_step(); else wui_button(PAGES[pgi].btn); e[0] = wui.page; }
+                    else {
+                        int q = e[0];
+                        e[1] = pgi;
+                        for (k = 0; k < NPAGE && q != pgi; k++) {
+                            wui.page = (int8_t)q; if (title_in_ring(EDIT_RING, EDIT_RING_N, q) >= 0) edit_step(); else wui_button(PAGES[q].btn);
+                            if (wui.page == pgi) { e[1] = q; break; }
+                            q = wui.page;
+                        }
+                    }
+                    (void)s;
+                }
+                for (dir = 0; dir < 2; dir++) {
+                    wui.popup = 0; wui.jl = 0; tl.open = 0; tl.pend = 0; wui.smode = SM_GRID; wui.kpage = 0; wui.ch_step = -1; wui.held = -1; wui.rec = 0;
+                    sim_buttons = 0; sim_keys = 0; wui.toast_t = 0;
+                    wui.page = (int8_t)pgi; frame(); frame();
+                    memcpy(base, ui_p, sizeof base); patch0 = wui.patch;
+                    turn(EN_ALGO, dir ? -1 : 1);
+                    got[dir] = wui.page;
+                    same = !memcmp(base, ui_p, sizeof base);
+                    snprintf(how[dir], sizeof how[dir], "%s", wui.patch != patch0 ? "PATCH" : !same ? "PARAM" : wui.page != pgi ? "pages" : "nothing");
+                    wui_load_patch(p0); drain(); wui_sync();
+                    memcpy(ui_p, base, sizeof base); frame();
+                }
+                n = got[0] == e[0] && got[1] == e[1];
+                if (e[0] == pgi && e[1] == pgi) n = got[0] == pgi && got[1] == pgi && !strcmp(how[0], "nothing") && !strcmp(how[1], "nothing");   /* a one-page ring stays put */
+                else n = n && !strcmp(how[0], "pages") && !strcmp(how[1], "pages");
+                if (verbose) printf("ALGAUDIT %-3d %-18s +1: %-14s (%s) -1: %-14s (%s) expected %s / %s  %s\n", pgi, PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title, n ? "PASS" : "FAIL");
+                if (n) pass++; else { bad++; if (!verbose) CHECK(0, "rc35: ALGORITHM on %s: +1 -> %s (%s), -1 -> %s (%s); expected %s / %s", PAGES[pgi].title, PAGES[got[0]].title, how[0], PAGES[got[1]].title, how[1], PAGES[e[0]].title, PAGES[e[1]].title); }
+            }
+            if (verbose) printf("ALGAUDIT pages: %d pass, %d fail of %d\n", pass, bad, NPAGE);
+            else CHECK(bad == 0, "rc35: %d of %d pages did not page with ALGORITHM", bad, NPAGE);
+            /* the sequencer's own modes on STEPS: ALGORITHM pages out of every one of them, with a step held and with REC on */
+            {   int mode, v;
+                for (mode = 0; mode < 6; mode++) for (v = 0; v < 2; v++) {
+                    int pg = page_named("STEPS"), nx;
+                    wui.popup = 0; wui.jl = 0; tl.open = 0; sim_buttons = 0; sim_keys = 0; wui.rec = 0; wui.held = -1; wui.page = (int8_t)pg; frame();
+                    if (mode == 1) seq_mode(SM_EDIT, 0); else if (mode == 2) seq_mode(SM_ENTRY, 0); else if (mode == 3) seq_mode(SM_ACCENT, -1);
+                    else if (mode == 4) { seq_mode(SM_GRID, -1); wui.held = 2; }
+                    else if (mode == 5) { seq_mode(SM_GRID, -1); wui.rec = 1; }
+                    wui.page = (int8_t)pg; frame();
+                    nx = page_named("PATTERN");
+                    turn(EN_ALGO, v ? -1 : 1);
+                    if (verbose) printf("ALGAUDIT STEPS mode %d %s: -> %s\n", mode, v ? "-1" : "+1", PAGES[wui.page].title);
+                    CHECK(wui.page == (v ? page_named("METRONOME") : nx) && wui.patch == p0, "rc35: ALGORITHM on STEPS, mode %d, %s: %s", mode, v ? "-1" : "+1", PAGES[wui.page].title);
+                    wui.rec = 0; wui.held = -1; seq_mode(SM_GRID, -1); sim_buttons = 0; frame();
+                }
+            }
+            /* SEL held: ALGORITHM still pages on the pages where SEL has no job of its own (not STEPS: it shifts the notes; not the envelopes: the jump list;
+             * not the effect pages: the pill) */
+            {   int bad2 = 0;
+                for (pgi = 0; pgi < NPAGE; pgi++) {
+                    int exp;
+                    if (PAGES[pgi].kind == K_STEPS || PAGES[pgi].kind == K_ENV || fx_flag_id(pgi) >= 0) continue;
+                    wui.popup = 0; wui.jl = 0; tl.open = 0; wui.page = (int8_t)pgi; frame();
+                    if (title_in_ring(EDIT_RING, EDIT_RING_N, pgi) >= 0) edit_step(); else wui_button(PAGES[pgi].btn);
+                    exp = wui.page; wui.page = (int8_t)pgi; frame();
+                    turn_sel(EN_ALGO, 1);
+                    if (wui.page != exp || wui.patch != p0) { bad2++; if (verbose) printf("ALGAUDIT SEL+ALG on %s -> %s expected %s FAIL\n", PAGES[pgi].title, PAGES[wui.page].title, PAGES[exp].title); }
+                    wui_load_patch(p0); drain(); wui_sync(); frame();
+                }
+                CHECK(bad2 == 0, "rc35: SEL + ALGORITHM did not page on %d pages", bad2);
+            }
+            wui.page = save_pg; wui_load_patch(p0); drain(); wui_sync(); frame();
+        }
+        wui_load_patch(0); drain(); wui_sync(); host_tabs_settle();
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
@@ -1646,7 +3226,7 @@ int main(int argc, char **argv)
         int16_t v[P_COUNT];
         int j;
         for (j = 0; j < (int)sizeof sbuf; j++) sbuf[j] = 0;
-        h = (st_head_t *)sbuf; h->magic = WTP_MAGIC; h->nparams = P_COUNT - 10; h->n = UPER;
+        h = (st_head_t *)sbuf; h->magic = WTPF_MAGIC; h->nparams = P_COUNT - 10; h->n = UPER;
         { uint8_t *r0 = sbuf + sizeof *h; int16_t q = 777; bcopy_(r0, "OLD", 4); bcopy_(r0 + 12 + 2 * 5, &q, 2); }
         plat_store_save(OBJ_SOUND, sbuf, sizeof *h + UPER * (12u + 2u * (P_COUNT - 10)));
         user_scan();

@@ -150,10 +150,10 @@ int main(void)
     wt_gen_saw(&gtab);
     printf("sizeof wt_synth_t %zu  wt_voice_t %zu  (host, WT-2)\n", sizeof(wt_synth_t), sizeof(wt_voice_t));
     base(&synth);
-    CHECK(P_COUNT == 206, "param count %d", P_COUNT);
+    CHECK(P_COUNT == (WT_NODRUMS ? 208 : 206), "param count %d", P_COUNT);
     CHECK(wt_param_desc[P_OSC(0, O_WARPMODE)].max == 6, "warp max %d", wt_param_desc[P_OSC(0, O_WARPMODE)].max);
     CHECK(wt_param_find("UNI_TOP") == P_DR_KIT && wt_param_find("HYPER") == P_DR_DIST, "renamed slots");
-    CHECK(!strcmp(wt_dst_names[D_CHMIX], "CH_MIX") && D_MASTER + 1 == D_COUNT, "destinations");
+    CHECK(!strcmp(wt_dst_names[D_CHMIX], "CH_MIX") && D_MASTER + 1 == D_SYN_DRIVE && D_COUNT == D_CLIP_OUT + 1, "destinations (rc31: the effects destinations are appended after MASTER)");
     wt_synth_set_param(&synth, P_MASTER, 350);
     wt_synth_set_param(&synth, P_OSC(0, O_LEVEL), 1000);
     render_notes(&synth, &same, 1, 12000, 1000, &one_pk, &clips);

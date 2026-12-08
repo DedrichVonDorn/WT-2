@@ -43,7 +43,7 @@ export AC79_SDK=/path/to/fw-AC79_AIoT_SDK        # a checkout of the JieLi AC79 
 VARIANT=wt2 ./build-fw.sh                         # needs Docker (e.g. OrbStack) and Python 3 with Pillow
 ```
 
-The build writes an installable `.fwsc` package to `build/` (package identity `FM-1_7302`). Install it with M-VAVE's
+The build writes an installable `.fwsc` package to `build/` (package identity `FM-1_730`). Install it with M-VAVE's
 M-UPGRADE tool as described in section 2 of the manual; `tools/rename_pkg.py` gives a package a new identity when
 M-UPGRADE refuses one that matches the installed firmware, and `tools/fm1_rescue.py` is the recovery path.
 

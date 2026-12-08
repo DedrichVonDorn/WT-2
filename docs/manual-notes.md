@@ -4,6 +4,10 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Package identity FM-1_730 (rc40c, Dec 8, 2026, Manish picked FM-1_730)
+- **Why:** rc40b used `FM-1_7302`, but M-VAVE's M-UPGRADE refuses to load a package whose identity version has more than 3 digits ("File format error!"). `FM-1_730` is 3 digits and free on TheFirmwareHub (checked Dec 8, 2026).
+- **What changes:** the identity the keyboard answers the updater's handshake with, the identity in the `.fwsc` package, and the IDENTITY line on GLOBAL > ABOUT now read `FM-1_730` instead of `FM-1_7302`. Everything else in rc40b is unchanged. The rc40b entry below is history.
+
 ### Package identity FM-1_7302 (rc40b, Dec 8, 2026, Manish: "FM-1_7302 if it's free")
 - **Why:** TheFirmwareHub lists another firmware (Atl-Atl: The Atltuner) with identity `FM-1_922`, so WT-2 takes a free one: `FM-1_7302` (the hub's identity check shows it free, Dec 8, 2026).
 - **What changes:** the identity the keyboard answers the updater's handshake with, the identity in the `.fwsc` package, and the IDENTITY line on GLOBAL > ABOUT now read `FM-1_7302`. The USB MIDI port name stays WT-2. No parameter, patch, SysEx or sound change.

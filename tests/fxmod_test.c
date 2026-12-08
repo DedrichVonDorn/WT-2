@@ -12,6 +12,8 @@
  * Build (device path): cc -O2 -std=gnu99 -fno-builtin -ffp-contract=off -DWT_NODRUMS=1 -DWT_DEVICE=1 -Icore -Ibuild/gen_wt2 -o build/fxmod_test_dev \
  *                         tests/fxmod_test.c core/wt_synth.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_patch.c build/gen_wt2/wt_data.c
  *                      (no golden file there: the device path has its own tables; tests/cpu_bench.c --check holds its old-patch hashes)
+ * rc39 (cards #2468, #2494, Manish 2026-12-08): the golden file re-written by this core (fxmod_test --gen): the Clipper now runs before the
+ *   effects and a unipolar LFO retriggers at its lowest point, so 203 of the 313 lines changed on purpose (1 factory patch, sq-wub; 202 random).
  * -DFXMOD_BASE_ONLY builds only what the base core (before cards #1649 / #1650) can run, to write the golden file. */
 #include <math.h>
 #include <stdio.h>

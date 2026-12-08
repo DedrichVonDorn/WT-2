@@ -25,6 +25,14 @@
 #endif
 #define WT_MAXFRAMES 64
 #define WT_NTABLES 3
+#if WT_NODRUMS
+/* WT-2 from rc23 (cards #1457, #1459): the table numbers a patch can name. 0..2 are the first three tables (WT_NTABLES, as
+ * ever), 3..31 the packed factory tables, 32..63 user tables. A number with no table loaded plays silence and is noted in
+ * wt_synth_t.table_miss, so the keyboard can load it. */
+#define WT_TABLE_IDS 64
+#else
+#define WT_TABLE_IDS WT_NTABLES
+#endif
 #define WT_NVOICES 8
 #define WT_MAXUNI 5
 #define WT_CTL 16                   /* control block, samples */
@@ -65,6 +73,11 @@ int wt_table_build_levels(wt_table_t *t, const char *name, const int16_t *frames
 int wt_table_build(wt_table_t *t, const char *name, const int16_t *frames, int nframes);   /* uses wt_cfg.morph */
 int wt_table_build_ex(wt_table_t *t, const char *name, const int16_t *frames, int nframes, int morph);
 void wt_table_free(wt_table_t *t);
+/* rc38 (card #2463, Manish 2026-12-04: "blend = smooth spectral in-between frames"): the packer's / editor's Smooth. nsrc frames
+ * (WT_N int16 each) in, nout out, spaced evenly from the first frame to the last; a frame that lands on a source frame is that frame,
+ * the others are spectral blends of their two neighbours (the same blend and loudness match the factory tables' in-between frames use,
+ * so nout = (nsrc - 1) * E + 1 gives exactly those frames). Host / editor only (wt_tables.c, libm). 0 ok, -1 bad counts / memory. */
+int wt_smooth_frames(const int16_t *src, int nsrc, int nout, int16_t *out);
 int wt_table_bytes(const wt_table_t *t);    /* RAM used by the built levels */
 /* looping samples for the noise oscillator's sample layer (mono 44.1 kHz int16, at most 65535 samples) */
 #define WT_NSAMPLES 4
@@ -85,8 +98,21 @@ enum { D_NONE, D_WTPOS, D_WTPOS_B, D_WARP, D_WARP_B, D_DETUNE, D_DETUNE_B, D_LEV
        D_PITCH, D_PITCH_B, D_FM, D_FM_B, D_MORPH, D_MORPH_B, D_CUTOFF, D_RESO, D_DRIVE, D_SUBPW,
 #if WT_NODRUMS
        D_SUBLVL, D_NOILVL, D_AMPATK, D_AMPDEC, D_AMPREL, D_LFO1R, D_LFO2R, D_CHMIX, D_DLSEND, D_RVSEND, D_MASTER,
+       /* WT-2 (cards #1649 / #1650, 2026-11-21): every effects knob is a matrix destination. Appended after MASTER, so every id
+        * above keeps its number and every stored route its meaning. The effects are one chain for all voices: see wt2_fxm_targets. */
+       D_SYN_DRIVE, D_FX_DRIVE, D_FX_COMP, D_FX_VOL, D_SYN_LEVEL, D_DIST_THR,
+       D_CH_RATE, D_CH_DEPTH,
+       D_DL_FDBK, D_DL_TONE, D_DL_LEVEL, D_DL_HPF, D_DL_WEAR,
+       D_RV_DECAY, D_RV_TONE, D_RV_HPF, D_RV_LEVEL, D_RV_HICUT, D_RV_PREDLY, D_RV_LCUT,
+       D_EQ_LOW, D_EQ_MID, D_EQ_HIGH, D_EQ_LOWF, D_EQ_MIDF, D_EQ_HIGHF, D_EQ_Q,
+       D_CLIP_DRIVE, D_CLIP_THR, D_CLIP_MIX, D_CLIP_OUT,
 #endif
        D_COUNT };
+#if WT_NODRUMS
+#define D_FXM0 D_SYN_DRIVE                     /* the first effects destination */
+#define D_NFXM (D_COUNT - D_FXM0)
+int wt_dst_span(int d);                        /* an effects destination: the knob range a matrix sum of 1000 moves it by; 0 for the others */
+#endif
                                                /* osc dest = base + osc (0 = A, 1 = B) */
 extern const char *const wt_src_names[S_COUNT], *const wt_dst_names[D_COUNT];
 
@@ -142,8 +168,24 @@ enum {
     P_FDR7 = P_FDR0 + 7,                        /* WT-2 (FM-1 has no faders): this slot is RV_LCUT. See WT_RV_LCUT_OFF. */
     P_DR_ACCENT,                                /* the LOUD drum accent: -127..127 = relative to the step's velocity, 128..255 = fixed velocity (value - 128) */
     P_DR_SOFT,                                  /* the SOFT drum accent, the same coding */
+#if WT_NODRUMS
+    P_A_INTERP, P_B_INTERP,                     /* rc38 (card #2463): WT-2 only, the 207th and 208th: how an oscillator reads between its frames (WT_INTERP_*) */
+#endif
     P_COUNT
 };
+/* rc38 (card #2463, Manish 2026-12-04, widget t450s1736 "2b"): A_INTERP / B_INTERP, "Between frames": 0 Spectral (what every patch did before:
+ * the oscillator crossfades between the table's internal frames, which for a table built with spectral in-between frames are those),
+ * 1 Linear (a plain crossfade between the STORED frames, skipping the in-between ones), 2 Step (the nearest stored frame, no crossfade).
+ * 0 is the default and what a patch without the words loads as, so every older patch sounds exactly as before. For a table that has no
+ * in-between frames (every packed table on the keyboard but the first three factory ones) Spectral and Linear are the same.
+ * The keyboard's flash records stay WT_PSTORE (206) words wide (so 9 patches still fit each of the two objects: 208-word records would
+ * fit only 8); the two words ride in a per-object footer (wt_ui.c, "OIN1"). An older firmware ignores that footer and plays Spectral.
+ * The patch SysEx carries P_COUNT (HELLO says 208); a COMMIT of only the first 206 (an older editor) loads the two as Spectral. */
+#define WT_PSTORE 206
+enum { WT_INTERP_SPECTRAL, WT_INTERP_LINEAR, WT_INTERP_STEP, WT_INTERP_N };
+#if WT_NODRUMS
+#define P_OSC_INTERP(o) (P_A_INTERP + (o))
+#endif
 #if WT_NODRUMS
 /* WT-2 rc15 (card #1058): the reverb's PRE-DELAY rides in the drums' MIDI channel slot (WT-2 has no drum channel: wt_midi_in
  * sends every channel to the synth). Stored as ms + WT_RV_PRE0 (17), so every patch made before it, which holds a channel
@@ -174,7 +216,11 @@ static inline int wt_rv_pack(int ms, int hc)
 }
 #define P_RV_SPACE P_DR_RVSEND   /* WT-2: the reverb space rides in the drums' unused reverb send slot; still 206 parameters */
 #endif
-_Static_assert(P_COUNT == 206, "the patch store is 206 parameters");
+#if WT_NODRUMS
+_Static_assert(P_COUNT == 208, "WT-2: 208 parameters (rc38: + A_INTERP, B_INTERP)");
+#else
+_Static_assert(P_COUNT == 206, "WT-1: the patch store is 206 parameters");
+#endif
 /* WT-2 Clipper: the last stage before the output (after the gain rider). It reuses five drum slots WT-2 never plays,
  * stored with an offset so every patch made before it (which holds the drum defaults there) loads as the default:
  * Soft, Drive 0 dB, Threshold 0 dB, Mix 100 %, Output 0 dB, which is the same as the plain clamp at full scale.
@@ -213,6 +259,7 @@ typedef struct {
     int32_t fs[2][2][2];
     int type;
     int32_t a1, a2, a3, k, b1, b2, b3, kb, mix, drive;
+    uint32_t key;                              /* rc18 (card #1415): what the coefficients were made from (see wt_voice_t.fkey) */
 } wt_filter2_t;
 #endif
 
@@ -242,6 +289,16 @@ typedef struct { uint8_t n; uint8_t x[WT_SHP_PTS]; int8_t y[WT_SHP_PTS], c[WT_SH
 void wt_lfoshape_default(int k, wt_lfoshape_t *o);
 const char *wt_lfoshape_name(int k);
 void wt_lfoshape_table(const wt_lfoshape_t *sh, int16_t out[WT_LTAB]);
+/* rc38 (card #2464, Manish 2026-12-04): 10 built-in, read-only LFO shapes after the 8 drawn ones: LFO SHAPE 15..24 (WT_FIXSHAPE0 + k).
+ * Our own drawings of generic forms (core/wt_lfofix.h), kept as constant 128-entry tables (core/wt_lfofix_tab.inc, made from the points by
+ * tools/gen_lfofix.c with wt_lfoshape_table itself, so they are the same numbers a drawn shape of those points gives; tests/lfo_test.c checks it).
+ * Only the range of LFO1_SHAPE / LFO2_SHAPE grows (0..14 -> 0..24); still 206 parameters, nothing else in the patch changes. Firmware before rc38
+ * reads 15..24 as drawn slot (v - 7) & 7: a patch using one plays another shape there (accepted by Manish). */
+#define WT_NFIXSHAPE 10
+#define WT_FIXSHAPE0 (7 + WT_NUSHAPE)
+const char *wt_lfofix_name(int k);                       /* k 0..WT_NFIXSHAPE-1 */
+void wt_lfofix_points(int k, wt_lfoshape_t *o);          /* the points the table was made from (for editors: copy one into a drawn slot) */
+const int16_t *wt_lfofix_table(int k);                   /* the constant 128-entry table */
 #define P_OSC(o, f) (P_OSC0 + (o) * O_SIZE + (f))
 #define P_ENV(n, f) (P_ENV0 + (n) * E_SIZE + (f))
 #define P_LFO(n, f) (P_LFO0 + (n) * 2 + (f))
@@ -275,6 +332,10 @@ typedef struct {
         const int16_t *p0[WT_MAXUNI], *p1[WT_MAXUNI], *p2[WT_MAXUNI], *p3[WT_MAXUNI];
         int sh[WT_MAXUNI];
         int32_t ff, ff2, morph, rawnorm;
+        /* rc18 (card #1415): what inc[] and wl[] / wr[] were made from, so a block that asks for the same again keeps them: the pitch and
+         * (bit 31 set) detune spread and lane count; (bit 31 set) blend, level and spread, and pan with the lane count. 0 = nothing yet. */
+        int32_t kpitch;
+        uint32_t kdet, kgain, kpan;
     } o[2];
     int32_t subinc, sub_wl, sub_wr;
     int subw, subflt, noiflt;
@@ -290,6 +351,8 @@ typedef struct {
     int ftype;
     int32_t fa1, fa2, fa3, fk, fmix, fdrive;
     int32_t fb1, fb2, fb3, fkb;                /* VOWEL: the second formant's filter (the first is fa1..fk) */
+    uint32_t fkey;                             /* rc18 (card #1415): the cutoff step and resonance fa1..fkb were made from (bit 31 set, bit 30 =
+                                                  VOWEL; 0 = none yet): a block with the same two keeps them, and skips the 64-bit divide */
     int32_t velgain;
 #if WT_NODRUMS
     wt_filter2_t f2;
@@ -426,10 +489,14 @@ typedef struct {
 struct wt_drums;
 typedef struct {
     int16_t p[P_COUNT];
-    const wt_table_t *table[WT_NTABLES];
+    const wt_table_t *table[WT_TABLE_IDS];
+#if WT_NODRUMS
+    volatile uint32_t table_miss[2];        /* bit n: a voice asked for table n and found none (set by the audio side, cleared by the owner) */
+#endif
     wt_sample_t smp[WT_NSAMPLES];
     wt_voice_t v[WT_NVOICES];
     uint32_t lfo_ph[2], lfo_rnd[2][2];
+    uint8_t lfo_rst;                     /* rc39 (card #2468): bit l: LFO l was just retriggered unipolar, its next block reads the start point */
 #if WT_LFOSHAPES
     int16_t ch_buf[2][512];                    /* the chorus's delay lines (WT2) */
     uint32_t ch_ph; uint16_t ch_w;
@@ -485,10 +552,78 @@ typedef struct {
 #if WT_NODRUMS
     int32_t vc_g, lim_g;                   /* Q15: smoothed 1/sqrt(voices), and the output rider (32768 = unity) */
     int16_t hold_gd[6];                    /* global mods from the newest sounding voice */
+    float fxm_tgt[D_NFXM], fxm_cur[D_NFXM];   /* cards #1649 / #1650: the effects destinations' modulation in knob units, aimed at and glided */
+    float fxm_app[D_NFXM];                 /* what was last pushed into a stateful stage (-1 = nothing: the stage holds the knob's own value) */
+    uint8_t fxm_live, fxm_idle;            /* the effects destinations: work to do (a route, or a glide / restore not finished); the matrix had no route this chunk */
     int8_t lane_of[WT_NVOICES];            /* unison lanes (both oscillators together) this voice may run */
+    int16_t xdry[3];                       /* card #1689: the dry share of WT_XMIX_* in 0.1 % (what the words say; 0 = fully wet: the old path exactly) */
+    float xm_prv, xm_cur;                  /* rc32: the synth distortion's dry share at the start and the end of the control block (it glides to xdry[0] about 4 ms, so a Mix turned while a note sounds does not step) */
 #endif
 } wt_synth_t;
 
+#if WT_NODRUMS
+/* WT-2 (card #1689, rc32): a wet/dry Mix for the effects that had none: the synth's distortion and the master distortion and compressor (reverb, delay,
+ * chorus and the Clipper already have one). Manish chose to keep it inside the 206 words ("Pack into drive words"): the high bits of the effect's own amount
+ * word, SYN_DRIVE (synth distortion), FX_DRIVE (master distortion) and FX_COMP (master compressor):
+ *     word = knob | dry << 8      knob 0..127 in bits 0..7 (the value the word always had), dry 0..100 (% of the dry sound) in bits 8..14
+ * FX_COMP is negative while bypassed: the sign goes on the whole magnitude, the amount and the mix are kept. Every value written before rc32 is 0..127 (-127..127
+ * for the compressor), so its dry share is 0 = Mix 100 % = the sound as it was: old patches, presets and factory patches play bit for bit as before.
+ * The parameters' ranges (wt_param_desc) are the packed ones, 0..WT_XM_WMAX (FX_COMP -WT_XM_WMAX..WT_XM_WMAX); the knob's range is wt_param_kmax / kmin (0..127).
+ * Whoever writes one of the words as a KNOB (a dial, a slider, a parameter lock) calls wt_synth_set_param_knob, or builds the word with wt_xm_pack from the word it
+ * replaces, so the mix is kept; whoever writes a whole word (a patch load, the Mix itself) uses wt_synth_set_param.
+ * Firmware and editors from before rc32 clamp these words to 0..127: Mix 100 % reads as written, any other Mix reads as 127 (the top drive / compressor amount). */
+#define WT_XM_SHIFT 8
+#define WT_XM_KMAX 127
+#define WT_XM_DMAX 100
+#define WT_XM_WMAX (WT_XM_KMAX | (WT_XM_DMAX << WT_XM_SHIFT))      /* 25727 */
+enum { WT_XMIX_SYN_DIST = 0, WT_XMIX_FX_DIST = 1, WT_XMIX_FX_COMP = 2, WT_XMIX_COUNT = 3 };
+static inline int wt_xm_abs(int w) { return w < 0 ? (w < -65535 ? 65535 : -w) : (w > 65535 ? 65535 : w); }     /* the magnitude of a word (any int: no INT_MIN to negate) */
+static inline int wt_xm_knob(int w)            /* the knob's value in a word (the compressor's sign kept) */
+{
+    int m = wt_xm_abs(w) & 255;
+    if (m > WT_XM_KMAX) m = WT_XM_KMAX;
+    return w < 0 ? -m : m;
+}
+static inline int wt_xm_dry(int w)             /* the dry share of a word, 0..100 */
+{
+    int m = wt_xm_abs(w) >> WT_XM_SHIFT;
+    return m > WT_XM_DMAX ? WT_XM_DMAX : m;
+}
+static inline int wt_xm_pack(int knob, int dry)
+{
+    int m = wt_xm_abs(knob);
+    if (m > WT_XM_KMAX) m = WT_XM_KMAX;
+    if (dry < 0) dry = 0;
+    if (dry > WT_XM_DMAX) dry = WT_XM_DMAX;
+    m |= dry << WT_XM_SHIFT;
+    return knob < 0 ? -m : m;
+}
+/* a knob written over a word: the Mix is kept; a bypassed compressor stays bypassed when its amount is turned to 0 (the sign is on the whole magnitude, so -(dry << 8) is a bypassed amount of 0) */
+static inline int wt_xm_merge(int knob, int word)
+{
+    int d = wt_xm_dry(word);
+    if (knob == 0 && word < 0) return -(d << WT_XM_SHIFT);
+    return wt_xm_pack(knob, d);
+}
+/* a word with another dry share (the Mix set): the knob and the sign kept, also for a bypassed amount of 0 */
+static inline int wt_xm_with_dry(int word, int dry)
+{
+    int w = wt_xm_pack(wt_xm_knob(word), dry);
+    return word < 0 && w >= 0 ? -w : w;
+}
+/* a whole word made canonical: the knob 0..127, the Mix 0..100, the sign (FX_COMP bypassed) kept even for an amount of 0 */
+static inline int wt_xm_norm(int word)
+{
+    int w = wt_xm_pack(wt_xm_knob(word), wt_xm_dry(word));
+    return word < 0 && w > 0 ? -w : w;
+}
+int wt_xmix_pid(int which);                    /* the parameter that carries a Mix (SYN_DRIVE, FX_DRIVE, FX_COMP), -1 if no such Mix */
+int wt_xmix_which(int id);                     /* the Mix a parameter carries, -1 if none */
+int wt_param_kmax(int id);                     /* the highest value a knob gives it (127 for the three words, else the descriptor's max) */
+void wt_synth_set_param_knob(wt_synth_t *s, int id, int knob);   /* a knob, slider or lock: the three words keep their mix; any other parameter as wt_synth_set_param */
+void wt_synth_set_xmix(wt_synth_t *s, int which, int mix);       /* Mix 0..1000 in the word (whole percent: 1000 = fully wet), the knob kept */
+int wt_synth_get_xmix(const wt_synth_t *s, int which);           /* 0..1000 */
+#endif
 void wt_synth_init(wt_synth_t *s);
 void wt_synth_load(wt_synth_t *s, uint32_t pct);   /* the audio side tells the synth how busy the last block left the CPU: it sheds unison lanes when over, wins them back when idle */             /* default patch; no tables: call wt_synth_set_table */
 void wt_synth_set_table(wt_synth_t *s, int slot, const wt_table_t *t);

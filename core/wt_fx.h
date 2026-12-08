@@ -112,6 +112,12 @@ struct fxbus {
      * gd / gc fade the stage in and out (-1 = not yet known: snaps); dq counts silence for the distortion's onset fade */
     float gd, gc;
     int32_t byd, byc, dq;
+#if WT_NODRUMS
+    /* WT-2 (card #1689): the distortion's and the compressor's dry share, 0..1 (0 = fully wet, the old path exactly; set by
+     * wt_synth_set_xmix, not a pot, not in the patch's 206 values) */
+    float dist_dry, comp_dry;
+    float dist_dry_cur, comp_dry_cur;      /* rc32: what the last chunk ended with: a change of the dry share ramps over one chunk, so a Mix turned while a note sounds does not step */
+#endif
 };
 typedef struct fxbus fxbus_t;
 
@@ -153,5 +159,11 @@ void fxbus_process_st(fxbus_t *f, const float *dry_l, const float *dry_r, const 
 int fxbus_nparams(void);
 const wt_fxp_t *fxbus_param(int i);
 void fxbus_set(fxbus_t *f, int i, int value);
+/* WT-2 modulation (cards #1649 / #1650): a continuous pot at a fractional position (0..127) through the pot's own curve, the
+ * exponential ones read between their table steps. pots[] keeps the knob's value; fxbus_set(i, knob) puts the stage back exactly.
+ * Switches (DIST, DL_TIME, DL_TYPE, DL_PING) are not moved. */
+#if WT_NODRUMS
+void fxbus_mod(fxbus_t *f, int i, float pot);
+#endif
 int fxbus_get(const fxbus_t *f, int i);
 int fxbus_busy(const fxbus_t *f);   /* a bypassed stage still fading out */

@@ -163,8 +163,8 @@ static void lcd_init(void)
     }
     fm1_lcd_baud(LCD_BAUD);
 #if WT_NODRUMS && !WT_P37
-    /* Prime GRAM white with display and backlight still off. main_wt.c draws
-     * the complete landing frame before lcd_boot_present() reveals it. */
+    /* Prime GRAM (white: the landing screen was white until rc20; it now overwrites every pixel with its own black) with
+     * display and backlight still off. main_wt.c draws the complete landing frame before lcd_boot_present() reveals it. */
     lcd_fill(0, 0, 240, 240, 0xFFFFu);
     lcd_sync();
 #else
@@ -177,7 +177,7 @@ static void lcd_init(void)
 static void lcd_boot_present(void)
 {
     lcd_sync();                         /* all four landing bands must have reached GRAM */
-    lcd_cmd(0x29);                       /* DISPON only after a complete white frame */
+    lcd_cmd(0x29);                       /* DISPON only after a complete landing frame */
     lcd_spin(500000u);                  /* ~20 ms: allow one panel refresh before lighting it */
     fm1_lcd_backlight(1);
 }

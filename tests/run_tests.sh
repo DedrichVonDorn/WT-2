@@ -132,6 +132,8 @@ fi
 ./build-host.sh >/dev/null
 if [ "${WT_FIRMWARE_ONLY:-0}" = 1 ]; then
   echo "Firmware-only validation: editor/WASM rebuild and WASM suites explicitly skipped (WT_FIRMWARE_ONLY=1)."
+elif [ ! -d web ]; then
+  echo "Note: no web/ folder in this tree (firmware-only repo): the editor/WASM suites are skipped."
 elif command -v emcc >/dev/null 2>&1; then
   ./web/build.sh >/dev/null && node web/test_wasm.mjs && ./web/build-wt2.sh >/dev/null
   # rc26 (card #1460): the editor's 32 tables against the Mac build of the core

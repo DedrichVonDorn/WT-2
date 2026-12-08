@@ -120,6 +120,10 @@ def write_names(names):
     if k != 1:
         die("could not update wt_patch_names")
     PATCH_C.write_text(new)
+    if not APP_JS.is_file():
+        # the firmware-only repo has no web editor: nothing to keep in step there
+        print("factory_import: note: web/app.js not found (no web editor in this tree); skipped the editor's PATCHES list")
+        return
     js = APP_JS.read_text()
     js2, k = re.subn(
         r'(const PATCHES = \[)[^\]]+(\])',

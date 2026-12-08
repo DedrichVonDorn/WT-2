@@ -4,6 +4,10 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### Package identity FM-1_7302 (rc40b, Dec 8, 2026, Manish: "FM-1_7302 if it's free")
+- **Why:** TheFirmwareHub lists another firmware (Atl-Atl: The Atltuner) with identity `FM-1_922`, so WT-2 takes a free one: `FM-1_7302` (the hub's identity check shows it free, Dec 8, 2026).
+- **What changes:** the identity the keyboard answers the updater's handshake with, the identity in the `.fwsc` package, and the IDENTITY line on GLOBAL > ABOUT now read `FM-1_7302`. The USB MIDI port name stays WT-2. No parameter, patch, SysEx or sound change.
+
 ### Newer FM-1 flash chip (UC25HQ80) accepted (rc40, branch cursor/wt2-rc40-flash-id, on rc39, Dec 8, 2026)
 - **Why:** TheFirmwareHub.com's heads-up (Dec 8, 2026): FM-1 units sold since autumn 2026 carry a UC25HQ80 flash, JEDEC id 0xB36014, instead of the Puya P25Q80 (0x856014). Same size (1 MiB), the same plain SPI NOR commands. Up to rc39 our firmware took that chip for unknown, so patches and settings stayed in RAM ("flash error") and the unit could not start an update from the app.
 - **Now:** the boot check accepts both ids (856014 and B36014), so saves go to the flash and updates from the app work on both chips. The SMK-37 Pro build accepts B36014 as well. The rescue tool (`tools/fm1_rescue.py`) accepts both ids too; the chip key 980F and type 3 checks are unchanged.

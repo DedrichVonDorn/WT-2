@@ -68,11 +68,11 @@ Contents
 
 | File | What it is |
 |---|---|
-| `out/wt2.fwsc` | The WT-2 firmware package for the FM-1 (package identity `FM-1_922`). The screen and the USB MIDI port say WT-2. |
+| `out/wt2.fwsc` | The WT-2 firmware package for the FM-1 (package identity `FM-1_7302`). The screen and the USB MIDI port say WT-2. |
 | `out/wt2-editor.html` | The WT-2 browser editor. Separate from the WT-1 editor. |
 | `open-editor-wt2.command` | Mac: double-click to serve `out/` and open the WT-2 editor. |
 | `web/build-wt2.sh` | Rebuilds the WT-2 editor (`build/web/wt2.html`). |
-| `VARIANT=wt2 ./build-fw.sh` | Builds the firmware into `build/wt2.fwsc`, identity `FM-1_922` (needs Docker or OrbStack). |
+| `VARIANT=wt2 ./build-fw.sh` | Builds the firmware into `build/wt2.fwsc`, identity `FM-1_7302` (needs Docker or OrbStack). |
 | `tools/rename_pkg.py` | Gives a package another identity so M-UPGRADE accepts it. |
 
 ### 2.2 Installing with M-UPGRADE
@@ -83,7 +83,7 @@ M-UPGRADE only installs a package whose identity differs from the one in the key
 python3 tools/rename_pkg.py build/wt2.fwsc out/wt2.fwsc "FM-1_923"
 ```
 
-Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 manual section 2.2). At power-on the screen says **WT-2** (the crash screen and safe mode use the same name). Over USB the MIDI port is WT-2, and the updater's identity request is answered `FM-1_922`, which is also the identity written into `wt2.fwsc`. Power-on shortcuts, the crash-recovery path and going back to stock firmware are the same as WT-1 (FM-1 manual sections 2.4 and 2.5). Saved patches stay in the same format; the drum patterns of a WT-1 save are ignored.
+Then open M-UPGRADE, choose the package and install, exactly as for WT-1 (FM-1 manual section 2.2). At power-on the screen says **WT-2** (the crash screen and safe mode use the same name). Over USB the MIDI port is WT-2, and the updater's identity request is answered `FM-1_7302`, which is also the identity written into `wt2.fwsc`. Power-on shortcuts, the crash-recovery path and going back to stock firmware are the same as WT-1 (FM-1 manual sections 2.4 and 2.5). Saved patches stay in the same format; the drum patterns of a WT-1 save are ignored.
 
 ---
 
@@ -324,7 +324,7 @@ Signal order: voices, a level trim of about 1/sqrt(sounding notes), 6 dB of head
 - **SYNC**: CLOCK FROM (INTERNAL, MIDI IN, USB), START / STOP.
 - **PERFORMANCE**: a read-only page of where the audio time goes (bars for VOICES, 2ND CORE, EFFECTS + EQ and CONTROL). 2ND CORE is the time this core waits while the other core renders voices. The CPU % and its peak, the voices sounding, whether the 2ND CORE is on and the CPU MODE are along the bottom.
 - **LEVELS**: VELOCITY, MASTER, CPU MODE (FULL, AUTO, SAVE), 2ND CORE.
-- **ABOUT** (the last GLOBAL page): read only. It shows "WT-2 by Dedrich", "Web Editor at thatsoundshot.com", the firmware version, and the package identity. A normal build says version `dev` and identity `FM-1_922`. A `--release` build shows that release's version string and its `FM-1_9…` identity. The knobs do nothing here.
+- **ABOUT** (the last GLOBAL page): read only. It shows "WT-2 by Dedrich", "Web Editor at thatsoundshot.com", the firmware version, and the package identity. A normal build says version `dev` and identity `FM-1_7302`. A `--release` build shows that release's version string and its `FM-1_9…` identity. The knobs do nothing here.
 
 ### 5.10 SAVE
 

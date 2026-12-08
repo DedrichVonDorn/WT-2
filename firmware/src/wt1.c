@@ -49,7 +49,7 @@ static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ?
 #if BOARD_SMK37
 #define FELUCCA_ID "SMK-37 Pro_900"   /* package identity (tools/build.py) */
 #elif WT_NODRUMS
-#define FELUCCA_ID "FM-1_922"     /* WT-2: the handshake answer and the .fwsc marker (tools/build.py) */
+#define FELUCCA_ID "FM-1_7302"    /* WT-2: the handshake answer and the .fwsc marker (tools/build.py). Dec 8, 2026: FM-1_7302, was FM-1_922 (another hub firmware uses 922) */
 #else
 #define FELUCCA_ID "FM-1_900"     /* package identity (tools/build.py) */
 #endif

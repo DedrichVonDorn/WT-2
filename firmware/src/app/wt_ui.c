@@ -4879,7 +4879,7 @@ static void wui_perf(void)
 
 #if WT_NODRUMS
 #ifndef FELUCCA_ID
-#define FELUCCA_ID "FM-1_922"          /* the device build sets this from the package identity; a --release build passes the release form */
+#define FELUCCA_ID "FM-1_7302"         /* the device build sets this from the package identity; a --release build passes the release form. Dec 8, 2026: FM-1_7302, was FM-1_922 */
 #endif
 #ifdef X0X_VERSION
 #define WT_FW_VER X0X_VERSION

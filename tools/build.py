@@ -60,7 +60,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_900"                # WT-1 package identity; WT-2 (VARIANT=wt2) is FM-1_922. Release builds are FM-1_9XXYYZZ.
+PRODUCT = "FM-1_900"                # WT-1 package identity; WT-2 (VARIANT=wt2) is FM-1_7302 (Dec 8, 2026, was FM-1_922: another hub firmware uses 922). Release builds are FM-1_9XXYYZZ.
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
 BOARD_PREFIX = {"fm1": "FM-1_9", "smk37": "SMK-37 Pro_9"}   # identity of a release build: prefix + XXYYZZ
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}       # the FM-1 build gets no new flag (byte-identical)
@@ -394,12 +394,12 @@ def variant_plan(board, variant, stem, product):
     if variant != "wt2":
         return stem, product, "", False
     if board == "fm1":
-        return "wt2", "FM-1_922", "wt2", True
+        return "wt2", "FM-1_7302", "wt2", True
     return stem.replace("wt1", "wt2", 1), product, "wt2", True
 
 
 def _check_variant_plan():
-    assert variant_plan("fm1", "wt2", "wt1", "FM-1_900") == ("wt2", "FM-1_922", "wt2", True)
+    assert variant_plan("fm1", "wt2", "wt1", "FM-1_900") == ("wt2", "FM-1_7302", "wt2", True)
     assert variant_plan("fm1", "other", "wt1", "FM-1_900") == ("wt1", "FM-1_900", "", False)
     assert variant_plan("fm1", "", "wt1", "FM-1_900") == ("wt1", "FM-1_900", "", False)
     assert variant_plan("smk37", "wt2", "wt1-smk37", "SMK-37 Pro_900") == ("wt2-smk37", "SMK-37 Pro_900", "wt2", True)

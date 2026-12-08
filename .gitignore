@@ -4,3 +4,10 @@ out/
 *.bak
 __pycache__/
 *.pyc
+# stray patch(1)/merge backups (rc31's c0ca19e committed three core/*.orig by mistake)
+*.orig
+*.rej
+# editor swap/backup files
+*.swp
+*.swo
+*~

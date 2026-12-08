@@ -496,6 +496,7 @@ typedef struct {
     wt_sample_t smp[WT_NSAMPLES];
     wt_voice_t v[WT_NVOICES];
     uint32_t lfo_ph[2], lfo_rnd[2][2];
+    uint8_t lfo_rst;                     /* rc39 (card #2468): bit l: LFO l was just retriggered unipolar, its next block reads the start point */
 #if WT_LFOSHAPES
     int16_t ch_buf[2][512];                    /* the chorus's delay lines (WT2) */
     uint32_t ch_ph; uint16_t ch_w;

@@ -4,6 +4,11 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 
 ## To add to the manual
 
+### A retriggered Unipolar LFO starts at the knob's value; the Clipper sits before the effects (rc39, WT-2 only, cards #2468 #2494, Manish 2026-12-08 12:02 AM CT, branch cursor/wt2-rc39, on rc38)
+- **LFO Retrig with Polarity Up only or Down only:** on each retriggered note the LFO now starts at its shape's lowest point (Up only) or its highest point (Down only), so the first thing you hear is the knob's own value and the LFO only moves it up (or down) from there. Before, it started at phase 0, which for a sine is the middle of its swing. Bipolar LFOs start where they always did. Sine, triangle, saws, square and the built-in and drawn shapes all start at their lowest (highest) point; the two random shapes have no fixed lowest point and start as before. Built-in shapes that never reach the very bottom start at their own lowest value.
+- **Clipper position:** the Clipper now works right after the synth (and Synth dist), before the effects: synth > Synth dist > Clipper > master distortion, compressor, delay, reverb > EQ > MASTER. Delay and reverb tails are no longer clipped, and MASTER no longer drives the Clipper. DRIVE and THRESHOLD read the same. **Existing patches with the Clipper on sound different** (of the 13 factory patches, sq-wub).
+- No new parameter, no patch-format, SysEx or USB change.
+
 ### Ten built-in LFO shapes, a starter-shape picker, shapes and live position over USB, and Between frames (rc38, WT-2 only, cards #2462 #2463 #2464, Manish 2026-12-04 10:27 PM and 10:41 PM CT, branch cursor/wt2-rc38-lfo-live, on rc37 + the effects knob fix)
 - **Manish's word:** "Keyboard starter shapes = ROUTE B: fixed read-only shapes as new LFO SHAPE values (15-24)", then the sketches: keyboard picker B (5 x 2 thumbnails), Between frames 2b (Step / Linear / Spectral, a new parameter per oscillator).
 - **LFO SHAPE has 25 values now:** 0..6 the plain shapes, 7..14 the eight drawn slots USER 1..8 (as before), and 15..24 ten built-in shapes that cannot be edited: SHARK FIN, 2 FINS, 3 FINS, 4 FINS, REV FIN, PUMP, STAIRS UP 4, STAIRS DN 4, TRAPEZOID, PULSE 12. LFO 1 and LFO 2 pages, K1 SHAPE, named in the usual way. Our own drawings (no third-party shape data).

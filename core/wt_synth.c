@@ -1050,6 +1050,10 @@ int wt_track_audible(const wt_synth_t *s, int t)
 }
 #endif
 
+#if WT_NODRUMS
+static void lfo_retrig(wt_synth_t *s, int l);     /* rc39 (card #2468), below lfo_block's tables */
+#endif
+
 void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
 {
     int i, mode = s->p[P_VOICEMODE], pick = 0, cap = WT_NVOICES, nact = 0;      /* mode 3..8: polyphonic, but at most mode - 1 notes sounding (the oldest is cut): heavy sounds keep the CPU in time */
@@ -1059,7 +1063,11 @@ void wt_synth_note_on_ex(wt_synth_t *s, int note, int vel, int accent)
     vel = clampi(vel, 1, 127);
     {   int held = 0, l;                                         /* an LFO set to restart: at every note, or only when no note is sounding */
         for (l = 0; l < WT_NVOICES; l++) if (s->v[l].active && s->v[l].gate) held = 1;
+#if WT_NODRUMS
+        for (l = 0; l < 2; l++) { int k = s->p[P_LFO1_KEY + l]; if (k == 1 || (k == 2 && !held)) lfo_retrig(s, l); }
+#else
         for (l = 0; l < 2; l++) { int k = s->p[P_LFO1_KEY + l]; if (k == 1 || (k == 2 && !held)) s->lfo_ph[l] = 0; }
+#endif
     }
     if (accent) vel += (127 - vel) * s->p[P_ACCENT] / 1000;      /* an accent lifts the velocity towards the top */
     if (mode != 0) {
@@ -1229,6 +1237,39 @@ void wt_synth_set_shape(wt_synth_t *s, int k, const wt_lfoshape_t *sh)
 #endif
 }
 
+#if WT_NODRUMS
+/* rc39 (card #2468): where a retriggered LFO starts. Bipolar: phase 0, as before. Unipolar (POL 1, up only): the phase of the shape's
+ * lowest point; POL 2 (down only): its highest point. Either way the first output is 0, so the modulated knob starts at its own value.
+ * The random shapes (4, 5) have no fixed lowest point: phase 0. Drawn and built-in shapes: the first lowest (highest) entry of the table. */
+static uint32_t lfo_start_phase(const wt_synth_t *s, int i)
+{
+    int pol = s->p[P_LFO1_POL + i], shape = s->p[P_LFO(i, 0)], hi = pol == 2;
+    if (pol != 1 && pol != 2) return 0;
+#if WT_LFOSHAPES
+    if (shape >= 7) {
+        const int16_t *tb = shape >= WT_FIXSHAPE0 ? wt_lfofix_tab[fix_k(shape - WT_FIXSHAPE0)] : s->lfo_tab[(shape - 7) & (WT_NUSHAPE - 1)];
+        int k, best = 0;
+        for (k = 1; k < WT_LTAB; k++) if (hi ? tb[k] > tb[best] : tb[k] < tb[best]) best = k;
+        return (uint32_t)best << 25;
+    }
+#endif
+    switch (shape) {
+    case 0: return hi ? 0x40000000u : 0xC0000000u;          /* sine: top at a quarter, bottom at three quarters */
+    case 1: return hi ? 0x80000000u : 0u;                   /* triangle: bottom at 0, top at the half */
+    case 2: return hi ? 0xFFFF0000u : 0u;                   /* saw up: bottom at 0, top at the end */
+    case 3: return hi ? 0u : 0x80000000u;                   /* square: high half first */
+    case 6: return hi ? 0u : 0xFFFF0000u;                   /* saw down: top at 0, bottom at the end */
+    default: return 0u;
+    }
+}
+static void lfo_retrig(wt_synth_t *s, int l)
+{
+    int pol = s->p[P_LFO1_POL + l];
+    s->lfo_ph[l] = lfo_start_phase(s, l);
+    if (pol == 1 || pol == 2) s->lfo_rst |= (uint8_t)(1 << l);   /* unipolar: the next block reads the start point itself (bipolar keeps rc38's timing) */
+}
+#endif
+
 static const float LFO_BEATS[16] = {0.0f, 16.0f, 8.0f, 4.0f, 3.0f, 2.0f, 1.5f, 1.0f, 2.0f / 3.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.375f, 0.25f, 1.0f / 6.0f, 0.125f};
 
 static void lfo_block(wt_synth_t *s)
@@ -1239,6 +1280,10 @@ static void lfo_block(wt_synth_t *s)
         int shape = s->p[P_LFO(i, 0)];
         int32_t t, out;
         int sy = s->p[P_LFO1_SYNC + i];
+#if WT_NODRUMS
+        if (s->lfo_rst & (1 << i)) { s->lfo_rst &= (uint8_t)~(1 << i); ph = old; }   /* rc39: just retriggered unipolar: read the start point */
+        else
+#endif
         if (sy > 0 && sy < 16) {                                    /* tempo sync: cycles of a note value; the tempo, and the external clock's corrections, move it */
             float spc = LFO_BEATS[sy] * (44100.0f * 60.0f * 16.0f / (float)wt_bpm_x16(s));          /* samples per cycle */
             float adv = (float)s->blk_inc[s->cur_blk & 15] * (1.0f / 256.0f);                      /* samples this block is worth */
@@ -1586,6 +1631,25 @@ static int32_t wt2_shl(int32_t x)
     if (x < -1000000000) return -2000000000;
     return x * 2;                         /* defined for negative samples; range guarded above */
 }
+#if WT_NODRUMS
+/* rc39 (card #2494): the Clipper, moved from the very end (after EQ and MASTER) to before the effects: synth > Synth dist > Clipper >
+ * effects (master distortion, compressor, delay, reverb) > EQ > MASTER. Delay and reverb tails are no longer clipped. It works at the
+ * output's level (the 6 dB the effects give back), so its DRIVE and THRESHOLD read as before, but MASTER no longer drives it. */
+static void clip_pre(wt_synth_t *s, int32_t *accL, int32_t *accR)
+{
+    clip_cfg_t cc; float gcl[WT_CTL]; int i;
+    const float *co = &s->fxm_cur[D_CLIP_DRIVE - D_FXM0];
+    int con = co[0] != 0.0f || co[1] != 0.0f || co[2] != 0.0f || co[3] != 0.0f ? clip_cfg_mod(s->p, co, &cc) : clip_cfg(s->p, &cc);
+    int cr = byp_ramp(&s->byp[BY_CLIP], s->p[P_CLIP_TYPE] >= 0, gcl);
+    if (!cr || !con) return;
+    for (i = 0; i < WT_CTL; i++) {
+        int32_t L = wt2_shl(accL[i]), R = wt2_shl(accR[i]), cl = clip_one(&cc, L), crr = clip_one(&cc, R);
+        if (cr != 1) { cl = L + (int32_t)((float)(cl - L) * gcl[i]); crr = R + (int32_t)((float)(crr - R) * gcl[i]); }
+        if (cl != L) accL[i] = cl >> 1;
+        if (crr != R) accR[i] = crr >> 1;
+    }
+}
+#endif
 /* Gain rider: fast attack, slow release. Under the threshold it sits at unity, so a quiet patch is not touched. */
 static void wt2_ride(wt_synth_t *s, int32_t *L, int32_t *R)
 {
@@ -2677,17 +2741,14 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
 #endif
         t0 = TICK();
 #if WT_NODRUMS
+        clip_pre(s, accL, accR);                                 /* rc39 (card #2494): the Clipper before the effects (delay, reverb...) */
         fx_block(s, accL, accR, 0, 0, 0);
 #else
         fx_block(s, accL, accR, dact ? dr : 0, dact ? dd : 0, dact ? sm : 0);
 #endif
         eq_block(s, accL, accR);
 #if WT_NODRUMS
-        {   int32_t mg = g; clip_cfg_t cc; float gcl[WT_CTL];
-            const float *co = &s->fxm_cur[D_CLIP_DRIVE - D_FXM0];
-            int con = co[0] != 0.0f || co[1] != 0.0f || co[2] != 0.0f || co[3] != 0.0f ? clip_cfg_mod(s->p, co, &cc) : clip_cfg(s->p, &cc);
-            int cr = byp_ramp(&s->byp[BY_CLIP], s->p[P_CLIP_TYPE] >= 0, gcl);
-            if (!cr) con = 0;
+        {   int32_t mg = g;
             if (s->hold_gd[5]) {
                 int32_t mv = clampi((int)s->p[P_MASTER] + s->hold_gd[5], 0, 1000);
                 mg = (mv * mv / 1000) * 32768 / 1000;                /* rc18: 0..1000 squared: 32-bit */
@@ -2697,11 +2758,6 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
                 L = (int32_t)(((int64_t)L * mg) >> 15);
                 R = (int32_t)(((int64_t)R * mg) >> 15);
                 wt2_ride(s, &L, &R);
-                if (con) {
-                    if (cr == 1) { L = clip_one(&cc, L); R = clip_one(&cc, R); }
-                    else { int32_t cl = clip_one(&cc, L), crr = clip_one(&cc, R);
-                        L += (int32_t)((float)(cl - L) * gcl[i]); R += (int32_t)((float)(crr - R) * gcl[i]); }
-                }
                 if (s->metro.left) { int32_t click = wt_metro_sample(s); L += click; R += click; }   /* rc18: no click sounding = no call (it returns 0) */
                 if (L > 32767) L = 32767; if (L < -32768) L = -32768;
                 if (R > 32767) R = 32767; if (R < -32768) R = -32768;

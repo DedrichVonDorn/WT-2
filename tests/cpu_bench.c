@@ -174,7 +174,7 @@ static const uint32_t RC17[] = {
     0xeae2ad14u,   /* growl-1/4 */
     0x95ea6705u,   /* reece1/4 */
     0x732a9999u,   /* m-gun/4 */
-    0xfe975ef5u,   /* sq-wub/4 */
+    0x992280f1u,   /* sq-wub/4 (rc39: Clipper before the effects) */
     0xc8b42604u,   /* reese-2/4 */
     0xb63423bdu,   /* sludge/4 */
     0xa6f40f97u,   /* init/6p */
@@ -187,7 +187,7 @@ static const uint32_t RC17[] = {
     0xc8c0c02fu,   /* growl-1/6p */
     0xf253a04eu,   /* reece1/6p */
     0x12d822a9u,   /* m-gun/6p */
-    0x2b223db7u,   /* sq-wub/6p */
+    0x2862cbf9u,   /* sq-wub/6p (rc39) */
     0xdd7537d7u,   /* reese-2/6p */
     0x16f20773u,   /* sludge/6p */
     0x13e48e72u,   /* pad+rv+dl+ch/4 */
@@ -213,8 +213,8 @@ static const uint32_t RC17[] = {
     0x5786e397u,   /* fx: eq/1 */
     0x54f393d1u,   /* fx: comp/1 */
     0x0039d70du,   /* fx: dist+syn dist/1 */
-    0xe199081du,   /* fx: clipper/1 */
-    0x82f0811eu,   /* fx-only/1 */
+    0x6d6a3397u,   /* fx: clipper/1  (rc39) */
+    0xe2412801u,   /* fx-only/1  (rc39) */
     /* RC17-END */
 };
 

@@ -1,7 +1,7 @@
 {
   "what": "Wavetable synth for the FM-1: two wavetable oscillators with unison and warp, sub and noise, two filters, three envelopes, two LFOs with drawable shapes, an 8-slot mod matrix, effects, a step sequencer and an arpeggiator. Open source.",
   "displayname": "WT-2",
-  "author": "Dedrich",
+  "author": "That Sounds Hot",
   "kinds": ["synth"],
   "editor": "https://thatsoundshot.com/wt-2/editor/",
   "cheat": "https://thatsoundshot.com/wt-2/cheat-sheet/",

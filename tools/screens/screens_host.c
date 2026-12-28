@@ -349,7 +349,7 @@ int main(int argc, char **argv)
     shot("Sequencer", "pattern2_cleared", "SEQ > PATTERN 2: turn K3 (CLEAR) right", "The CLEAR dial flashes DONE.");
     for (k = 0; k < 60; k++) frame();
     wui.page = (int8_t)page_named("GENERATE"); turn(EN_K4, 1);
-    shot("Sequencer", "generate_rolled", "SEQ > GENERATE: turn K4 (ROLL) right", "A new pattern was generated: ROLL flashes ROLLED.");
+    shot("Sequencer", "generate_rolled", "SEQ > GENERATE: turn K4 (ROLL) right", "A new in-key pattern was generated. K1 Root, K2 Scale, K3 Rhythm, K4 Roll. SEL shows octave, span, density and mode.");
     for (k = 0; k < 60; k++) frame();
     wui.page = (int8_t)page_named("PATTERN LENGTH"); turn(EN_K1, 1);
     shot("Sequencer", "length_doubled", "SEQ > PATTERN LENGTH: turn K1 right", "The pattern was doubled: DOUBLE flashes.");
@@ -732,7 +732,7 @@ int main(int argc, char **argv)
         ui_p[P_OSC(1, O_TABLE)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE), 0);
         ui_p[P_OSC(1, O_TABLE2)] = 0; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE2), 0);
         ui_p[a] = 40; wq_put(WC_PARAM, (uint8_t)a, 40); drain(); host_tabs_settle();
-        shot("rc23", "rc23_table_none", "A patch that names table number 40 (no such table on this keyboard)", "NO SUCH TABLE / PLAYING BASIC SHP; the dial reads NO TABLE and the panel shows BASIC SHP, which is what plays.");
+        shot("rc23", "rc23_table_none", "A patch that names table number 40 (no such table on this keyboard)", "NO SUCH TABLE / PLAYING BASIC SHP; the dial and the name read U40 EMPTY and the panel shows BASIC SHP, which is what plays.");
         wui.toast_t = 0;
         wui_load_patch(0); drain(); clear_ui_state(); wui_sync(); host_tabs_settle();
 #if WT_W2

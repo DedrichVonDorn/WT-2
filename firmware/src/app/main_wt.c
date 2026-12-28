@@ -25,7 +25,7 @@ struct x0x_dbg {
     uint32_t last_us, cpu_q8, boots, stage;
     uint32_t crash_seen;                            /* the crash count already reported at a boot */
 } x0x_dbg __attribute__((section(".noinit")));
-static uint8_t safe_mode;
+uint8_t safe_mode;                                  /* rc41: UI Mirror flags bit4; 1 after two failed boots */
 #if X0X_DEBUG
 /* development: the slowest block since boot, taken apart (read over USB: tools/fm1_debug.py) */
 extern volatile uint32_t eng_dbg_wait, eng_dbg_nsub;
@@ -433,6 +433,12 @@ static void fm1_main(void)
             x0x_dbg.ui_frames++;
             wui_frame();
         }
+#if WT_W2
+        {   uint8_t mbuf[36];                       /* rc41: UI Mirror 0x28, stack only; at most one packet / 40 ms */
+            uint32_t ml = wui_mirror_poll(mbuf);
+            if (ml) ota_wire_send(mbuf, ml);
+        }
+#endif
     }
 }
 

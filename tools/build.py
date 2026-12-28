@@ -60,7 +60,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_900"                # WT-1 package identity; WT-2 (VARIANT=wt2) is FM-1_730 (Dec 8, 2026, was FM-1_922: another hub firmware uses 922; FM-1_7302 dropped: M-UPGRADE rejects 4-digit versions). Release builds are FM-1_9XXYYZZ.
+PRODUCT = "FM-1_900"                # WT-1 package identity; WT-2 (VARIANT=wt2) is FM-1_730. Release builds are FM-1_9XXYYZZ.
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
 BOARD_PREFIX = {"fm1": "FM-1_9", "smk37": "SMK-37 Pro_9"}   # identity of a release build: prefix + XXYYZZ
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}       # the FM-1 build gets no new flag (byte-identical)

@@ -39,25 +39,39 @@ static const palette_t PALETTES[] = {
     {"RED", {NEUTRALS, RGB(232, 76, 60), RGB(255, 132, 112)}},
     {"MONO", {NEUTRALS, RGB(196, 196, 202), RGB(236, 236, 240)}},
 #if WT_NODRUMS && !WT_P37
-    /* WT-2 (rc10): the green terminal. Dim green rules and knob tracks, bright green secondary text, white labels and values,
-     * the knobs' amber arc unchanged. No grey. (Red, 0xF986, only for accents and velocity 127, drawn by the sequencer.) */
-    {"TERMINAL", {RGB(0, 80, 16), RGB(64, 255, 96), RGB(255, 255, 255), RGB(245, 160, 64), RGB(255, 255, 255)}},
+    /* WT-2: charcoal + warm orange (STUDIO). Index 5 stays the default; the five palette slots map onto the new roles. */
+    {"STUDIO", {0x3A09, 0x8452, 0xAD76, 0xF4E1, 0xF7BE}},
 #else
     /* Producer Tools' dark scheme: charcoal body, hairline 3A3A40, muted grey labels, orange and violet accents */
     {"PRODUCER", {RGB(58, 58, 64), RGB(96, 98, 108), RGB(156, 163, 175), RGB(245, 160, 64), RGB(184, 156, 245)}},
 #endif
 };
 #if WT_NODRUMS && !WT_P37
-#define C_BG C_BLACK                /* WT-2 page ground: RGB565 0x0000; landing and modal fills are explicit */
+#define C_BG 0x0862                  /* #0D0E10 charcoal page ground */
+#define C_SURFACE 0x2105
+#define C_SURFACE_HI 0x3187
+#define C_BORDER 0x3A09
+#define C_GRID 0x31A7
+#define C_INK 0xF7BE                 /* #F4F5F7 */
+#define C_MUTED 0xAD76
+#define C_DIMT 0x8452
+#define C_ACCENT 0xFB46              /* #FF6B35 */
+#define C_ACCENT_FILL 0x5964
+#define C_ACCENT_INK 0x0862
+#define C_PLOT_FILL 0x4943
+#define C_PLOT_LOW 0x3923
+#define C_AMBER 0xF4E1
+#define C_AMBER_FILL 0x49C4
+#define C_REC 0xEA28
 #else
 #define C_BG RGB(30, 31, 35)         /* Producer Tools' dark body (WT-1 / SMK-37 unchanged) */
+#define C_INK RGB(236, 234, 228)
 #endif
 #define C_CELL RGB(40, 41, 47)       /* an empty step / key */
 #define C_VIOLET RGB(150, 112, 230)
 #define C_VTINT RGB(63, 53, 96)      /* a step with a note */
 #define C_MINT RGB(95, 191, 160)
 #define C_YEL RGB(252, 196, 57)
-#define C_INK RGB(236, 234, 228)
 #define NPALETTES (sizeof(PALETTES) / sizeof(PALETTES[0]))
 static uint16_t pal[5];
 #define C_LINE pal[0]                /* 1 rules, separators */

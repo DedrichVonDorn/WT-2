@@ -1144,6 +1144,7 @@ void wt_synth_all_off(wt_synth_t *s)
     int i, e;
     s->nstack = 0;
     s->arp.nheld = 0; s->arp.nsnd = 0; s->arp.run = 0; s->arp.off_in = -1;
+    wt_chord_stop(s);
     for (i = 0; i < WT_NVOICES; i++)
         if (s->v[i].active) { s->v[i].gate = 0; for (e = 0; e < 3; e++) env_off(&s->v[i].env[e]); }
 }
@@ -2447,6 +2448,7 @@ static void render_chunk(wt_synth_t *s, int16_t *out, int n, int32_t g)
         t0 = TICK();
         wt_seq_block(s);
         wt_arp_block(s);
+        wt_chord_block(s);
         lfo_block(s);
         t1 = TICK(); s->prof[3] += t1 - t0;
         s->nact = 0;

@@ -65,6 +65,9 @@ cc -g -O1 -std=gnu99 -fsanitize=address,undefined -fno-sanitize-recover=undefine
 # WT-2 chord headroom, the gain rider, unison shedding, and a host CPU/RAM printout
 cc -O2 -std=gnu99 -Wall -Wextra -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/chord_test tests/chord_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
 ./build/chord_test
+# Orchid-style Chord Mode: voicing, diatonic harmony, strum, and key-up
+cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off -DWT_NODRUMS=1 -Icore -o build/chordmode_test tests/chordmode_test.c core/wt_patch.c core/wt_tables.c core/wt_build.c core/wt_fx.c core/wt_seq.c core/wt_synth.c -lm
+./build/chordmode_test
 # rc40 (Dec 8, 2026): the flash ids the storage accepts, FL_JEDEC_OK: 856014 (Puya P25Q80) and B36014 (UC25HQ80, newer FM-1 units), both boards
 cc -g -O1 -std=gnu99 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -Ifirmware/hal -o build/rc40_flash_id_test tests/rc40_flash_id_test.c
 ./build/rc40_flash_id_test

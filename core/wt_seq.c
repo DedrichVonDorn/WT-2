@@ -501,34 +501,310 @@ static uint32_t arp_len_q8(const wt_synth_t *s, uint32_t n)
     return (n & 1u) ? (uint32_t)(((uint64_t)base * 2u * (100u - sw)) / 100u) : (uint32_t)(((uint64_t)base * 2u * sw) / 100u);
 }
 
-void wt_synth_key_on(wt_synth_t *s, int note, int vel)
+/* ============================================================ chord mode */
+static const uint8_t CH_IV[CH_NMODE][5] = {
+    {0, 0, 0, 0, 0},                           /* OFF */
+    {0, 0, 0, 0, 0},                           /* DIATONIC: built from the scale */
+    {0, 4, 7, 0, 0},                           /* MAJ */
+    {0, 3, 7, 0, 0},                           /* MIN */
+    {0, 4, 7, 11, 0},                          /* MAJ7 */
+    {0, 3, 7, 10, 0},                          /* MIN7 */
+    {0, 4, 7, 10, 0},                          /* DOM7 */
+    {0, 2, 7, 0, 0},                           /* SUS2 */
+    {0, 5, 7, 0, 0},                           /* SUS4 */
+    {0, 3, 6, 0, 0},                           /* DIM */
+    {0, 4, 8, 0, 0},                           /* AUG */
+    {0, 4, 7, 14, 0},                          /* ADD9 */
+    {0, 3, 7, 10, 14},                         /* MIN9 */
+    {0, 4, 7, 11, 14}                          /* MAJ9 */
+};
+static const uint8_t CH_NIV[CH_NMODE] = {0, 0, 3, 3, 4, 4, 4, 3, 3, 3, 3, 4, 5, 5};
+static const char *const CH_PC[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const CH_QN[CH_NMODE] = {"", "", "maj", "m", "maj7", "m7", "7", "sus2", "sus4", "dim", "aug", "add9", "m9", "maj9"};
+static const char *const CH_VN[CV_NVOICE] = {"ROOT", "1ST INV", "2ND INV", "DROP 2", "SPREAD", "BASS+"};
+static const char *const CH_XN[CX_NEXT] = {"", "+7", "+MAJ7", "+9", "+6", "+OCT"};
+
+static int ch_clip(int n) { return n < 0 ? 0 : n > 127 ? 127 : n; }
+
+static int ch_has(const uint8_t *n, int nn, int note)
+{
+    int i;
+    for (i = 0; i < nn; i++) if (n[i] == note) return 1;
+    return 0;
+}
+
+static void ch_sort(uint8_t *n, int nn)
+{
+    int i, j;
+    for (i = 1; i < nn; i++) {
+        uint8_t k = n[i];
+        for (j = i - 1; j >= 0 && n[j] > k; j--) n[j + 1] = n[j];
+        n[j + 1] = k;
+    }
+}
+
+static int ch_add(uint8_t *n, int nn, int max, int note)
+{
+    note = ch_clip(note);
+    if (nn >= max || ch_has(n, nn, note)) return nn;
+    n[nn++] = (uint8_t)note;
+    return nn;
+}
+
+static int ch_scale_up(int scale, int root, int note, int steps)
+{
+    while (steps-- > 0) note = wt_scale_step(scale, root, note, 1);
+    return note;
+}
+
+static int ch_diatonic_suffix(const uint8_t *n, int nn, int root)
+{
+    int third = nn > 1 ? ((n[1] - root) % 12 + 12) % 12 : 0, fifth = nn > 2 ? ((n[2] - root) % 12 + 12) % 12 : 0;
+    if (third == 3 && fifth == 6) return CH_DIM;
+    if (third == 4 && fifth == 8) return CH_AUG;
+    if (third == 3) return CH_MIN;
+    if (third == 4) return CH_MAJ;
+    if (third == 5) return CH_SUS4;
+    if (third == 2) return CH_SUS2;
+    return CH_MAJ;
+}
+
+int wt_chord_build(const wt_synth_t *s, int root, uint8_t *out, int max)
+{
+    const wt_chord_t *c = &s->chord;
+    uint8_t tmp[WT_CHORD_MAXN];
+    int nn = 0, i, nt = 0, mode = c->mode, inv = c->inv, ext = c->ext, scale, sroot;
+    if (max > WT_CHORD_MAXN) max = WT_CHORD_MAXN;
+    if (mode <= CH_OFF || mode >= CH_NMODE || max < 1) return 0;
+    root = ch_clip(root);
+    scale = s->p[P_SCALE] ? s->p[P_SCALE] : 1;
+    sroot = s->p[P_ROOT];
+    if (mode == CH_DIATONIC) {
+        tmp[nt++] = (uint8_t)root;
+        tmp[nt++] = (uint8_t)ch_scale_up(scale, sroot, root, 2);
+        tmp[nt++] = (uint8_t)ch_scale_up(scale, sroot, root, 4);
+    } else {
+        for (i = 0; i < CH_NIV[mode] && nt < WT_CHORD_MAXN; i++)
+            nt = ch_add(tmp, nt, WT_CHORD_MAXN, root + CH_IV[mode][i]);
+    }
+    if (ext == CX_7) nt = ch_add(tmp, nt, WT_CHORD_MAXN, mode == CH_DIATONIC ? ch_scale_up(scale, sroot, root, 6) : root + 10);
+    else if (ext == CX_MAJ7) nt = ch_add(tmp, nt, WT_CHORD_MAXN, root + 11);
+    else if (ext == CX_9) nt = ch_add(tmp, nt, WT_CHORD_MAXN, mode == CH_DIATONIC ? ch_scale_up(scale, sroot, root, 8) : root + 14);
+    else if (ext == CX_6) nt = ch_add(tmp, nt, WT_CHORD_MAXN, mode == CH_DIATONIC ? ch_scale_up(scale, sroot, root, 5) : root + 9);
+    else if (ext == CX_OCT) nt = ch_add(tmp, nt, WT_CHORD_MAXN, root + 12);
+    ch_sort(tmp, nt);
+    if (inv == CV_INV1 || inv == CV_INV2) {
+        int r, times = inv == CV_INV2 ? 2 : 1;
+        for (r = 0; r < times && nt; r++) { tmp[0] = (uint8_t)ch_clip(tmp[0] + 12); ch_sort(tmp, nt); }
+    } else if (inv == CV_DROP2 && nt >= 2) {
+        tmp[nt - 2] = (uint8_t)ch_clip(tmp[nt - 2] - 12); ch_sort(tmp, nt);
+    } else if (inv == CV_SPREAD && nt >= 3) {
+        tmp[1] = (uint8_t)ch_clip(tmp[1] + 12);
+        if (nt >= 4) tmp[2] = (uint8_t)ch_clip(tmp[2] + 12);
+        ch_sort(tmp, nt);
+    }
+    if (inv == CV_BASS) nn = ch_add(out, nn, max, root - 12);
+    for (i = 0; i < nt; i++) nn = ch_add(out, nn, max, tmp[i]);
+    return nn;
+}
+
+static void ch_copy_label(char *b, int max, const char *s)
+{
+    int i = 0;
+    while (s[i] && i + 1 < max) { b[i] = s[i]; i++; }
+    b[i] = 0;
+}
+
+static int ch_append(char *b, int max, int n, const char *s)
+{
+    while (*s && n + 1 < max) b[n++] = *s++;
+    b[n] = 0;
+    return n;
+}
+
+void wt_chord_label(const wt_synth_t *s, char *b, int max)
+{
+    const wt_chord_t *c = &s->chord;
+    uint8_t notes[WT_CHORD_MAXN];
+    int n, q, root;
+    if (max < 2) return;
+    if (!c->mode) { ch_copy_label(b, max, "OFF"); return; }
+    root = c->last ? c->last : 60;
+    if (c->mode == CH_DIATONIC) {
+        int scale = s->p[P_SCALE] ? s->p[P_SCALE] : 1, sroot = s->p[P_ROOT];
+        notes[0] = (uint8_t)root;
+        notes[1] = (uint8_t)ch_scale_up(scale, sroot, root, 2);
+        notes[2] = (uint8_t)ch_scale_up(scale, sroot, root, 4);
+        q = ch_diatonic_suffix(notes, 3, root);
+    } else q = c->mode;
+    n = 0;
+    n = ch_append(b, max, n, CH_PC[root % 12]);
+    n = ch_append(b, max, n, CH_QN[q < CH_NMODE ? q : CH_MAJ]);
+    if (c->ext) n = ch_append(b, max, n, CH_XN[c->ext < CX_NEXT ? c->ext : 0]);
+    n = ch_append(b, max, n, "  ");
+    n = ch_append(b, max, n, CH_VN[c->inv < CV_NVOICE ? c->inv : 0]);
+    n = ch_append(b, max, n, "  ");
+    if (!c->strum) ch_append(b, max, n, "0MS");
+    else {
+        char num[4];
+        int v = c->strum, k = 0;
+        if (v >= 100) num[k++] = '1', v -= 100;
+        if (v >= 10 || k) num[k++] = (char)('0' + v / 10), v %= 10;
+        num[k++] = (char)('0' + v); num[k] = 0;
+        n = ch_append(b, max, n, num);
+        ch_append(b, max, n, "MS");
+    }
+}
+
+static int ch_slot(wt_chord_t *c, int root)
+{
+    int i;
+    for (i = 0; i < WT_CHORD_HELD; i++) if (c->h[i].root == root && c->h[i].n) return i;
+    return -1;
+}
+
+static int ch_note_elsewhere(const wt_chord_t *c, int note, int skip)
+{
+    int i, k;
+    for (i = 0; i < WT_CHORD_HELD; i++) {
+        if (i == skip || !c->h[i].n) continue;
+        for (k = 0; k < c->h[i].played && k < c->h[i].n; k++) if (c->h[i].notes[k] == note) return 1;
+    }
+    return 0;
+}
+
+static void arp_hold_note(wt_synth_t *s, int note, int vel);
+static void arp_drop_note(wt_synth_t *s, int note);
+
+static void ch_release_slot(wt_synth_t *s, int slot)
+{
+    wt_chord_t *c = &s->chord;
+    int k, note;
+    if (slot < 0 || slot >= WT_CHORD_HELD || !c->h[slot].n) return;
+    for (k = 0; k < c->h[slot].played && k < c->h[slot].n; k++) {
+        note = c->h[slot].notes[k];
+        if (ch_note_elsewhere(c, note, slot)) continue;
+        if (s->p[P_ARP_ON]) arp_drop_note(s, note);
+        else wt_synth_note_off(s, note);
+    }
+    c->h[slot].n = 0; c->h[slot].played = 0; c->h[slot].wait = 0; c->h[slot].root = 0; c->h[slot].down = 0;
+    if (c->nheld) c->nheld--;
+}
+
+void wt_chord_stop(wt_synth_t *s)
+{
+    int i;
+    for (i = 0; i < WT_CHORD_HELD; i++) ch_release_slot(s, i);
+    s->chord.nheld = 0;
+}
+
+void wt_chord_set(wt_synth_t *s, int field, int value)
+{
+    wt_chord_t *c = &s->chord;
+    if (field == 0) {
+        value = value < 0 ? 0 : value >= CH_NMODE ? CH_NMODE - 1 : value;
+        if (c->mode != (uint8_t)value) wt_chord_stop(s);
+        c->mode = (uint8_t)value;
+    } else if (field == 1) c->inv = (uint8_t)(value < 0 ? 0 : value >= CV_NVOICE ? CV_NVOICE - 1 : value);
+    else if (field == 2) c->strum = (uint8_t)(value < 0 ? 0 : value > 100 ? 100 : value);
+    else if (field == 3) c->ext = (uint8_t)(value < 0 ? 0 : value >= CX_NEXT ? CX_NEXT - 1 : value);
+}
+
+static void ch_play_next(wt_synth_t *s, int slot)
+{
+    wt_chord_t *c = &s->chord;
+    int note;
+    if (c->h[slot].played >= c->h[slot].n) return;
+    note = c->h[slot].notes[c->h[slot].played++];
+    if (s->p[P_ARP_ON]) arp_hold_note(s, note, c->h[slot].vel);
+    else wt_synth_note_on(s, note, c->h[slot].vel);
+}
+
+static void ch_key_on(wt_synth_t *s, int root, int vel)
+{
+    wt_chord_t *c = &s->chord;
+    uint8_t notes[WT_CHORD_MAXN];
+    int nn, slot, i, oldest = 0;
+    nn = wt_chord_build(s, root, notes, WT_CHORD_MAXN);
+    if (nn < 1) { wt_synth_note_on(s, root, vel); return; }
+    if (s->p[P_ARP_ON] && s->p[P_ARP_LATCH]) {
+        int any = 0;
+        for (i = 0; i < WT_CHORD_HELD; i++) any |= c->h[i].down;
+        if (!any) wt_chord_stop(s);                          /* latch: a new chord replaces the held one */
+    }
+    slot = ch_slot(c, root);
+    if (slot >= 0) ch_release_slot(s, slot);                 /* retrigger the same root */
+    else if (c->nheld >= WT_CHORD_HELD) {
+        for (i = 1; i < WT_CHORD_HELD; i++) if (c->h[i].seq < c->h[oldest].seq) oldest = i;
+        ch_release_slot(s, oldest);
+        slot = oldest;
+    } else {
+        for (slot = 0; slot < WT_CHORD_HELD; slot++) if (!c->h[slot].n) break;
+    }
+    c->h[slot].root = (uint8_t)root;
+    c->h[slot].vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel);
+    c->h[slot].n = (uint8_t)nn;
+    c->h[slot].played = 0;
+    c->h[slot].seq = ++c->seq;
+    c->h[slot].down = 1;
+    for (i = 0; i < nn; i++) c->h[slot].notes[i] = notes[i];
+    c->nheld++;
+    c->last = (uint8_t)root;
+    ch_play_next(s, slot);
+    if (c->strum && c->h[slot].played < c->h[slot].n)
+        c->h[slot].wait = (uint16_t)((c->strum * WT_FS) / 1000);
+    else {
+        while (c->h[slot].played < c->h[slot].n) ch_play_next(s, slot);
+        c->h[slot].wait = 0;
+    }
+}
+
+static int ch_key_off(wt_synth_t *s, int root)
+{
+    int slot = ch_slot(&s->chord, root);
+    if (slot < 0) return 0;
+    if (s->p[P_ARP_ON] && s->p[P_ARP_LATCH]) { s->chord.h[slot].down = 0; return 1; }       /* latch keeps the chord until the next one */
+    ch_release_slot(s, slot);
+    return 1;
+}
+
+void wt_chord_block(wt_synth_t *s)
+{
+    wt_chord_t *c = &s->chord;
+    int i;
+    if (!c->mode && !c->nheld) return;
+    if (s->p[P_ARP_ON] && !s->p[P_ARP_LATCH]) {
+        for (i = 0; i < WT_CHORD_HELD; i++) if (c->h[i].n && !c->h[i].down) ch_release_slot(s, i);
+    }
+    for (i = 0; i < WT_CHORD_HELD; i++) {
+        if (!c->h[i].n || c->h[i].played >= c->h[i].n) continue;
+        if (c->h[i].wait > WT_CTL) { c->h[i].wait = (uint16_t)(c->h[i].wait - WT_CTL); continue; }
+        ch_play_next(s, i);
+        if (c->h[i].played < c->h[i].n) c->h[i].wait = (uint16_t)((c->strum * WT_FS) / 1000);
+        else c->h[i].wait = 0;
+    }
+}
+
+static void arp_hold_note(wt_synth_t *s, int note, int vel)
 {
     wt_arp_t *a = &s->arp;
     int i, any_down = 0;
-    note = note < 0 ? 0 : note > 127 ? 127 : note;
-    {   int out = s->p[P_SCALE] ? wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note) : note;        /* scale mode: the key plays the nearest note of the scale */
-        s->keymap[note] = (uint8_t)out; note = out; }
-    if (!s->p[P_ARP_ON]) { wt_synth_note_on(s, note, vel); return; }
-    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    note = ch_clip(note);
     for (i = 0; i < a->nheld; i++) any_down |= a->h[i].down;
-    if (s->p[P_ARP_LATCH] && !any_down) a->nheld = 0;               /* latch: a new chord replaces the held one */
+    if (s->p[P_ARP_LATCH] && !any_down) a->nheld = 0;
     for (i = 0; i < a->nheld; i++)
         if (a->h[i].note == note) { a->h[i].down = 1; a->h[i].vel = (uint8_t)vel; return; }
     if (a->nheld < 16) { a->h[a->nheld].note = (uint8_t)note; a->h[a->nheld].vel = (uint8_t)vel; a->h[a->nheld].down = 1; a->nheld++; }
-    if (!a->run) {                                                    /* the first key starts it, on the next block */
+    if (!a->run) {
         a->run = 1; a->pos = 0; a->pp = 1; a->n = 0;
         a->len_q8 = arp_len_q8(s, 0); a->acc_q8 = a->len_q8;
     }
 }
 
-void wt_synth_key_off(wt_synth_t *s, int note)
+static void arp_drop_note(wt_synth_t *s, int note)
 {
     wt_arp_t *a = &s->arp;
     int i, j;
-    note = note < 0 ? 0 : note > 127 ? 127 : note;
-    note = s->keymap[note] ? s->keymap[note] : note;               /* the note this key was played as */
-    if (!s->p[P_ARP_ON] && !a->nheld) { wt_synth_note_off(s, note); return; }
-    if (!s->p[P_ARP_ON]) { wt_synth_note_off(s, note); return; }
     for (i = 0; i < a->nheld; i++)
         if (a->h[i].note == note) {
             if (s->p[P_ARP_LATCH]) { a->h[i].down = 0; return; }
@@ -536,7 +812,28 @@ void wt_synth_key_off(wt_synth_t *s, int note)
             a->nheld--;
             return;
         }
-    wt_synth_note_off(s, note);                                       /* a note played before the arpeggiator was switched on */
+    wt_synth_note_off(s, note);
+}
+
+void wt_synth_key_on(wt_synth_t *s, int note, int vel)
+{
+    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    {   int out = s->p[P_SCALE] ? wt_scale_snap(s->p[P_SCALE], s->p[P_ROOT], note) : note;        /* scale mode: the key plays the nearest note of the scale */
+        s->keymap[note] = (uint8_t)out; note = out; }
+    if (s->chord.mode) { ch_key_on(s, note, vel); return; }
+    if (!s->p[P_ARP_ON]) { wt_synth_note_on(s, note, vel); return; }
+    arp_hold_note(s, note, vel);
+}
+
+void wt_synth_key_off(wt_synth_t *s, int note)
+{
+    wt_arp_t *a = &s->arp;
+    note = note < 0 ? 0 : note > 127 ? 127 : note;
+    note = s->keymap[note] ? s->keymap[note] : note;               /* the note this key was played as */
+    if (ch_key_off(s, note)) return;
+    if (!s->p[P_ARP_ON] && !a->nheld) { wt_synth_note_off(s, note); return; }
+    if (!s->p[P_ARP_ON]) { wt_synth_note_off(s, note); return; }
+    arp_drop_note(s, note);
 }
 
 static void arp_step(wt_synth_t *s)
@@ -613,6 +910,7 @@ void wt_synth_panic(wt_synth_t *s)
     int i, e;
     wt_seq_play(s, 0);
     wt_arp_stop(s);
+    wt_chord_stop(s);
 #if !WT_NODRUMS
     wt_drums_panic(s);
 #endif

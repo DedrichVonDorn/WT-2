@@ -194,6 +194,7 @@ int main(int argc, char **argv)
     for (i = 0; i < NPAGE; i++) {
         const char *t = PAGES[i].title; char gname[64];
         if (PAGES[i].kind == K_BATT) continue;          /* rc13: BATTERY is shot at the end, so every earlier screen keeps its number */
+        if (PAGES[i].kind == K_CHORD) continue;         /* CHORD is shot at the end, so every earlier screen keeps its number */
         wui.page = (int8_t)i;
         if (PAGES[i].kind == K_STEPS) { sim_keys = 0; frame(); }
         page_how(i, how, sizeof how); page_fields(i, what, sizeof what);
@@ -856,6 +857,18 @@ int main(int argc, char **argv)
         shot("rc38", "rc38_picker_curve_stairs_dn", "SHAPE CURVE: PRESETS, then 7 clicks", "The picker on SHAPE CURVE too, 8 STAIRS DN 4 picked.");
         press(B_LFO);
         ushp[2] = keep; wt_synth_set_shape(&synth, 2, &ushp[2]);
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+    }
+    {   /* Orchid-style Chord Mode: appended page, shot last so earlier screen numbers stay put */
+        clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
+        wui.page = (int8_t)page_named("CHORD"); frame();
+        shot("chord", "chord_off", "ARP three times, or hold ARP and white key 3", "CHORD page, MODE OFF: keys play single notes as before.");
+        wt_chord_set(&synth, 0, CH_MAJ9); wt_chord_set(&synth, 1, CV_INV1); wt_chord_set(&synth, 2, 25);
+        wt_synth_key_on(&synth, 60, 100); drain();
+        wui.dirty = 1; frame();
+        shot("chord", "chord_cmaj9", "CHORD: MODE MAJ9, VOICING 1ST INV, STRUM 25MS, key C", "Live name Cmaj9  1ST INV  25MS in orange on charcoal.");
+        wt_synth_key_off(&synth, 60); drain();
+        wt_chord_set(&synth, 0, 0); wt_chord_set(&synth, 1, 0); wt_chord_set(&synth, 2, 0);
         clear_ui_state(); wui_load_patch(0); drain(); wui_sync();
     }
 #endif

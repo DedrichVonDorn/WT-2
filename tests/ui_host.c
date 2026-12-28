@@ -105,6 +105,7 @@ static void fm1_wdt_feed(void) { fm1_ms++; drain(); }      /* the device's audio
 enum { WC_ON, WC_OFF, WC_PARAM, WC_BEND, WC_MOD, WC_ALLOFF, WC_PATCH, WC_PLAY, WC_QUEUE, WC_DHIT, WC_DQUEUE, WC_DSET, WC_DMUTE, WC_PANIC, WC_METRO, WC_COUNT
 #if WT_NODRUMS
        , WC_XMIX
+       , WC_CHORD
 #endif
 };
 static int16_t wpatch[P_COUNT];
@@ -122,6 +123,7 @@ static void drain(void)                              /* the audio interrupt's jo
         case WC_PARAM: wt_set_param_live(&synth, cq[i].a, cq[i].b); break;
 #if WT_NODRUMS
         case WC_XMIX: wt_set_xmix_live(&synth, cq[i].a, cq[i].b); break;
+        case WC_CHORD: wt_chord_set(&synth, cq[i].a, cq[i].b); break;
 #endif
         case WC_ALLOFF: wt_synth_all_off(&synth); break;
         case WC_PLAY: wt_seq_play(&synth, cq[i].a);
@@ -572,9 +574,9 @@ int main(int argc, char **argv)
                 wui.page = (int8_t)page_named("OSC A");
                 sim_buttons |= 1u << B_SEL; for (k = 0; k < 15; k++) frame();
                 CHECK(nav_index(B_SEL) < 0 && wui.navbtn < 0 && !wui.jl && !pop_showing, "rc17: SEL held opened a list (navbtn %d, jump list %d, pop-up %d)", wui.navbtn, wui.jl, pop_showing);
-                turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B") && !pop_showing, "rc17: SEL + SELECT on OSC A opens %s", PAGES[wui.page].title);
+                turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A") && !pop_showing, "rc17: SEL + SELECT on OSC A stayed on %s", PAGES[wui.page].title);
                 sim_buttons &= ~(1u << B_SEL); frame();
-                CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "releasing SEL moved the page to %s", PAGES[wui.page].title);
+                CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "releasing SEL moved the page to %s", PAGES[wui.page].title);
                 ni = nav_index(B_LFO); n = nav_count(ni);           /* the 9-row LFO list fits too now */
                 wui.page = (int8_t)page_named("LFO 1");
                 sim_buttons |= 1u << B_LFO; for (k = 0; k < 15; k++) frame();
@@ -594,19 +596,21 @@ int main(int argc, char **argv)
             CHECK(wui.patch == patch && !strcmp(PAGES[wui.page].title, "A WARP"), "SEL+ALGORITHM on OSC A: page %s patch %d -> %d", PAGES[wui.page].title, patch, wui.patch);
             sim_buttons &= ~(1u << B_SEL); frame();
             CHECK(!strcmp(PAGES[wui.page].title, "A WARP") && wui.patch == patch, "releasing SEL after ALGORITHM left %s (patch %d)", PAGES[wui.page].title, wui.patch);
-            /* SELECT on an oscillator page: A, B, then the other oscillator pages, then wrap */
+            /* SELECT never turns a WT-2 page: oscillator ring and the global page step are gone */
             wui.page = (int8_t)page_named("OSC A");
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC B"), "SELECT from OSC A opens %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "A WARP"), "SELECT then %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "A TABLE"), "SELECT then %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "A TUNE"), "SELECT then %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "B WARP"), "SELECT then %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "B TABLE"), "SELECT then %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "SELECT then %s", PAGES[wui.page].title);
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "SELECT wraps to %s", PAGES[wui.page].title);
-            turn(EN_SELECT, -1); CHECK(!strcmp(PAGES[wui.page].title, "B TUNE"), "SELECT back to %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "SELECT from OSC A stayed on %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "SELECT again stayed on %s", PAGES[wui.page].title);
+            turn(EN_SELECT, -1); CHECK(!strcmp(PAGES[wui.page].title, "OSC A"), "SELECT back stayed on %s", PAGES[wui.page].title);
             wui.page = (int8_t)page_named("FILTER");
-            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "F1 SETUP"), "SELECT off an oscillator page opens %s", PAGES[wui.page].title);
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "FILTER"), "SELECT off an oscillator page stayed on %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("SCULPT");
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "SCULPT"), "SELECT on SCULPT stayed on %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("GENERATE");
+            turn(EN_SELECT, -1); CHECK(!strcmp(PAGES[wui.page].title, "GENERATE"), "SELECT on GENERATE stayed on %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("BATTERY");
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "BATTERY"), "SELECT on BATTERY stayed on %s", PAGES[wui.page].title);
+            wui.page = (int8_t)page_named("CHORD");
+            turn(EN_SELECT, 1); CHECK(!strcmp(PAGES[wui.page].title, "CHORD"), "SELECT on CHORD stayed on %s", PAGES[wui.page].title);
         }
         {   /* LFO: a press opens the LFO pages; a fast second press the MOD pages, then single presses step them, another double tap goes back */
             wui.page = (int8_t)page_named("SAVE");
@@ -722,7 +726,7 @@ int main(int argc, char **argv)
             int cp = page_named("CLIPPER"), fl = page_named("FX LEVELS"), r3 = page_named("REVERB 3"), ab = page_named("ABOUT"), k, ni = nav_index(B_FX), n;
             static const int ROLE[4] = {EN_K1, EN_K2, EN_K3, EN_K4};
             char b[16];
-            CHECK(cp >= 0 && fl >= 0 && r3 >= 0 && ab >= 0 && cp == ab + 1 && fl == ab + 2 && r3 == ab + 3 && r3 == NPAGE - 1, "the new pages are the last three, after ABOUT (%d %d %d, about %d, %d pages)", cp, fl, r3, ab, NPAGE);
+            CHECK(cp >= 0 && fl >= 0 && r3 >= 0 && ab >= 0 && cp == ab + 1 && fl == ab + 2 && r3 == ab + 3 && page_named("CHORD") == NPAGE - 1, "CLIPPER / FX LEVELS / REVERB 3 stay after ABOUT; CHORD is last (%d %d %d, about %d, %d pages)", cp, fl, r3, ab, NPAGE);
             CHECK(PAGES[cp].btn == B_FX && PAGES[fl].btn == B_FX && PAGES[r3].btn == B_FX && PAGES[cp].kind == K_DIALS, "they belong to the FX button");
             CHECK(pid[cp][0] == P_CLIP_DRIVE && pid[cp][1] == P_CLIP_THR && pid[cp][2] == P_CLIP_MIX && pid[cp][3] == P_CLIP_OUT, "CLIPPER: DRIVE, THRESHOLD, MIX, OUTPUT");
             CHECK(pid[fl][0] == P_SYN_LEVEL && pid[fl][1] == P_FX0 + FX_VOLUME && pid[fl][2] < 0 && pid[fl][3] < 0, "FX LEVELS: SYNTH LEVEL, FX OUTPUT");
@@ -730,7 +734,7 @@ int main(int argc, char **argv)
             CHECK(!strcmp(PAGES[cp].l[0], "DRIVE") && !strcmp(PAGES[cp].l[1], "THRESHOLD") && !strcmp(PAGES[cp].l[2], "MIX") && !strcmp(PAGES[cp].l[3], "OUTPUT") && !strcmp(PAGES[fl].l[0], "SYNTH LEVEL") && !strcmp(PAGES[fl].l[1], "FX OUTPUT") && !strcmp(PAGES[r3].l[0], "RETURN LO CUT"), "the dial labels");
             n = nav_count(ni);
             CHECK(n == 10 && !strcmp(NAV[ni].t[6], "FX RESET") && !strcmp(NAV[ni].t[7], "CLIPPER") && !strcmp(NAV[ni].t[8], "FX LEVELS") && !strcmp(NAV[ni].t[9], "REVERB 3"), "the FX jump list keeps its rows and ends with the three new pages (%d rows)", n);
-            CHECK(ab == 72 && NPAGE == 76, "ABOUT is page 73 (index %d; SCULPT is in the SEQ ring), the total is 76 (%d)", ab, NPAGE);
+            CHECK(ab == 72 && NPAGE == 77, "ABOUT is page 73 (index %d; SCULPT is in the SEQ ring), the total is 77 (%d)", ab, NPAGE);
             /* each dial: one detent up, one down; the value and its text */
             {   static const struct { int pg, k, id; int from; int step; const char *t0, *t1; } D[] = {
                     {0, 0, P_CLIP_DRIVE, 40 + 12, 1, "+6.0 DB", "+6.5 DB"}, {0, 1, P_CLIP_THR, 127 - 12, 1, "-6.0 DB", "-5.5 DB"}, {0, 2, P_CLIP_MIX, 155 + 50, 1, "50%", "51%"},
@@ -856,7 +860,7 @@ int main(int argc, char **argv)
         {   /* ABOUT is the last GLOBAL page, read-only, and shows the build's own version and identity */
             int ai = page_named("ABOUT"), i, last = -1, master = ui_p[P_MASTER];
             CHECK(ai >= 0 && PAGES[ai].kind == K_ABOUT && PAGES[ai].btn == B_GLO, "about page");
-            CHECK(NPAGE == 76, "page count %d", NPAGE);   /* SCULPT added; rc36: ENV DELAY; rc33: CLIPPER, FX LEVELS, REVERB 3 */
+            CHECK(NPAGE == 77, "page count %d", NPAGE);   /* SCULPT added; rc36: ENV DELAY; rc33: CLIPPER, FX LEVELS, REVERB 3; CHORD appended */
             for (i = 0; i < NPAGE; i++) if (PAGES[i].btn == B_GLO) last = i;
             CHECK(last == ai, "about is the last GLOBAL page");
             wui.page = (int8_t)ai; press(B_GLO);
@@ -1247,7 +1251,7 @@ int main(int argc, char **argv)
                 wui.batt_thr = 10; drums_save();
                 sim_batt_raw = -1; sim_usb_power = 0; wui.metro_on = (uint8_t)sv_on; frame();
             }
-            {   /* rc10 GRID: Sel + Octave changes pattern; Octave alone is the keyboard octave; SELECT pages the grid; a Sel tap does nothing */
+            {   /* rc10 GRID: Sel + Octave changes pattern; Octave alone is the keyboard octave; SELECT opens STEP EDIT; a Sel tap does nothing */
                 int cur;
                 wui.page = (int8_t)page_named("STEPS"); wui.held = -1; wui.sp = 0; wui.seq_arm = 0; wui.seq_used = 0; wui.smode = 0; wui.oct = 0;
                 synth.seq.cur = 3; synth.seq.next = 255; synth.seq.run = 0; cur_pat()->len = 64;
@@ -1950,7 +1954,7 @@ int main(int argc, char **argv)
         CHECK(pg >= 0 && pg == page_named("ENV 3") + 1 && PAGES[pg].kind == K_DIALS && PAGES[pg].btn == B_ENV, "rc17: ENV HOLD page");
         CHECK(pg >= 0 && pid[pg][0] == P_ENV(0, E_HLD) && pid[pg][1] == P_ENV(1, E_HLD) && pid[pg][2] == P_ENV(2, E_HLD) && pid[pg][3] < 0, "rc17: ENV HOLD knobs");
         CHECK(pg >= 0 && !strcmp(PAGES[pg].l[0], "AMP HOLD") && !strcmp(PAGES[pg].l[1], "ENV 2 HOLD") && !strcmp(PAGES[pg].l[2], "ENV 3 HOLD") && !PAGES[pg].l[3], "rc17: ENV HOLD labels");
-        CHECK(NPAGE == 76 && P_COUNT == (WT_NODRUMS ? 208 : 206), "rc18: %d pages (SCULPT added), %d parameters", NPAGE, P_COUNT);
+        CHECK(NPAGE == 77 && P_COUNT == (WT_NODRUMS ? 208 : 206), "rc18: %d pages (SCULPT added), %d parameters", NPAGE, P_COUNT);
         {   static const char *const RG[7] = {"AMP ENV", "ENV 2", "ENV 3", "ENV HOLD", "ENV DELAY", "ENV 2 GOES TO", "ENV 3 GOES TO"};
             wui.page = (int8_t)page_named("SAVE");
             for (r = 0, ok = 1; r < 7; r++) { press(B_ENV); ok &= !strcmp(PAGES[wui.page].title, RG[r]); }
@@ -2638,6 +2642,55 @@ int main(int argc, char **argv)
         ui_p[P_OSC(1, O_TABLE)] = 7; wq_put(WC_PARAM, (uint8_t)P_OSC(1, O_TABLE), 7); drain(); wui_sync();
         fm1_ms += 40; pl = wui_mirror_poll(st);
         CHECK(st[25] == 5 && st[26] == 7, "rc41: table slots follow the live UI (A %d B %d)", st[25], st[26]);
+        {   /* signed 14-bit knob packing: Octave -3, Semitone -12, Pan -100, and CHORD page K1-K4 */
+            static const int NV[] = {-3, -12, -50, -100, 0, 1, 8191, -8192};
+            uint8_t b[2];
+            int n, v, u, got, oct, semi, fine, pan, pg;
+            for (n = 0; n < (int)(sizeof NV / sizeof NV[0]); n++) {
+                v = NV[n];
+                u = ((uint16_t)v) & 0x3FFF;
+                mir_wr14(b, v);
+                CHECK(b[0] == (uint8_t)((u >> 7) & 0x7F) && b[1] == (uint8_t)(u & 0x7F),
+                      "mirror: pack %d -> %02x %02x want %02x %02x", v, b[0], b[1], (u >> 7) & 0x7F, u & 0x7F);
+                got = ((b[0] & 127) << 7) | (b[1] & 127);
+                if (got & 0x2000) got -= 16384;
+                CHECK(got == v, "mirror: %d round-trips as %d", v, got);
+            }
+            oct = ui_p[P_OSC(0, O_OCT)]; semi = ui_p[P_OSC(0, O_SEMI)]; fine = ui_p[P_OSC(0, O_FINE)]; pan = ui_p[P_OSC(0, O_PAN)];
+            ui_p[P_OSC(0, O_OCT)] = -3; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_OCT), -3); drain();
+            ui_p[P_OSC(0, O_SEMI)] = -12; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_SEMI), -12); drain();
+            ui_p[P_OSC(0, O_FINE)] = -50; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_FINE), -50); drain();
+            ui_p[P_OSC(0, O_PAN)] = -100; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_PAN), -100); drain();
+            wui_sync();
+            wui.page = (int8_t)page_named("A TUNE"); frame(); fm1_ms += 40; pl = wui_mirror_poll(st);
+            CHECK(pl == 28 && st[6] == (uint8_t)page_named("A TUNE"), "mirror: A TUNE page is sent (len %u page %d)", pl, st[6]);
+            for (n = 0; n < 4; n++) {
+                v = n == 0 ? -3 : n == 1 ? -12 : n == 2 ? -50 : -100;
+                u = ((uint16_t)v) & 0x3FFF;
+                CHECK(st[15 + 2 * n] == (uint8_t)((u >> 7) & 0x7F) && st[16 + 2 * n] == (uint8_t)(u & 0x7F),
+                      "mirror: A TUNE K%d %d packed %d %d", n + 1, v, st[15 + 2 * n], st[16 + 2 * n]);
+                got = ((st[15 + 2 * n] & 127) << 7) | (st[16 + 2 * n] & 127);
+                if (got & 0x2000) got -= 16384;
+                CHECK(got == v, "mirror: A TUNE K%d reads %d want %d", n + 1, got, v);
+            }
+            ui_p[P_OSC(0, O_OCT)] = (int16_t)oct; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_OCT), (int16_t)oct); drain();
+            ui_p[P_OSC(0, O_SEMI)] = (int16_t)semi; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_SEMI), (int16_t)semi); drain();
+            ui_p[P_OSC(0, O_FINE)] = (int16_t)fine; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_FINE), (int16_t)fine); drain();
+            ui_p[P_OSC(0, O_PAN)] = (int16_t)pan; wq_put(WC_PARAM, (uint8_t)P_OSC(0, O_PAN), (int16_t)pan); drain();
+            wui_sync();
+            pg = page_named("CHORD");
+            CHECK(pg == 76, "mirror: CHORD is page 76 (%d)", pg);
+            wt_chord_set(&synth, 0, CH_MAJ); wt_chord_set(&synth, 1, CV_INV1);
+            wt_chord_set(&synth, 2, 25); wt_chord_set(&synth, 3, CX_9);
+            wui.page = (int8_t)pg; frame(); fm1_ms += 40; pl = wui_mirror_poll(st);
+            CHECK(pl == 28 && st[6] == 76, "mirror: CHORD page 76 is sent (len %u page %d)", pl, st[6]);
+            CHECK(st[15] == 0 && st[16] == (uint8_t)CH_MAJ, "mirror: CHORD K1 MODE %d packed %d %d", CH_MAJ, st[15], st[16]);
+            CHECK(st[17] == 0 && st[18] == (uint8_t)CV_INV1, "mirror: CHORD K2 VOICING %d packed %d %d", CV_INV1, st[17], st[18]);
+            CHECK(st[19] == 0 && st[20] == 25, "mirror: CHORD K3 STRUM 25 packed %d %d", st[19], st[20]);
+            CHECK(st[21] == 0 && st[22] == (uint8_t)CX_9, "mirror: CHORD K4 EXT %d packed %d %d", CX_9, st[21], st[22]);
+            wt_chord_set(&synth, 0, CH_OFF); wt_chord_set(&synth, 1, CV_ROOT);
+            wt_chord_set(&synth, 2, 0); wt_chord_set(&synth, 3, CX_NONE);
+        }
         q[0] = 0x29; q[1] = 0; rl = wui_sysex(q, 2, o);
         CHECK(rl == 0, "rc41: unsubscribe answers nothing (%u)", rl);
         wui.page = (int8_t)page_named("OSC B"); fm1_ms += 40; pl = wui_mirror_poll(st);
@@ -3199,6 +3252,95 @@ int main(int argc, char **argv)
         CHECK(cur_pat()->step[20].note[0] == 70, "GENERATE left steps past the length alone");
         CHECK(P_COUNT == 208, "still 208 parameters");
         wui.page = (int8_t)page_named("STEPS"); se_init();
+    }
+    {   /* Orchid-style Chord Mode: page 76, ARP ring, no patch-parameter change */
+        int pg = page_named("CHORD"), held, i, arp2 = page_named("ARP 2");
+        uint8_t notes[5];
+        char lab[24];
+        CHECK(pg == 76 && pg == NPAGE - 1 && PAGES[pg].btn == B_ARP && PAGES[pg].kind == K_CHORD, "CHORD is page 76 (index %d of %d)", pg, NPAGE);
+        CHECK(arp2 >= 0 && !strcmp(NAV[nav_index(B_ARP)].t[2], "CHORD") && nav_count(nav_index(B_ARP)) == 3, "ARP hold list ends with CHORD");
+        wui.page = (int8_t)page_named("ARP 2"); press(B_ARP);
+        CHECK(!strcmp(PAGES[wui.page].title, "CHORD"), "ARP after ARP 2 opens %s", PAGES[wui.page].title);
+        press(B_ARP); CHECK(!strcmp(PAGES[wui.page].title, "ARP"), "ARP ring wraps to %s", PAGES[wui.page].title);
+        wui.page = (int8_t)pg; frame();
+        turn(EN_K1, 1); drain(); turn(EN_K1, 1); drain();
+        CHECK(synth.chord.mode == CH_MAJ, "K1 MODE MAJ (%d)", synth.chord.mode);
+        turn(EN_K2, 1); drain();
+        CHECK(synth.chord.inv == CV_INV1, "K2 1ST INV (%d)", synth.chord.inv);
+        for (i = 0; i < 25; i++) { turn(EN_K3, 1); drain(); }
+        CHECK(synth.chord.strum == 25, "K3 STRUM 25 (%d)", synth.chord.strum);
+        turn(EN_K4, 1); drain(); turn(EN_K4, 1); drain(); turn(EN_K4, 1); drain();
+        CHECK(synth.chord.ext == CX_9, "K4 EXT +9 (%d)", synth.chord.ext);
+        CHECK(wt_chord_build(&synth, 60, notes, 5) >= 4, "MAJ +9 builds at least 4 notes");
+        wt_chord_label(&synth, lab, 24);
+        CHECK(lab[0] == 'C', "live chord name starts with the root (%s)", lab);
+        wt_chord_set(&synth, 2, 0); drain();                 /* STRUM 0: the chord hits together */
+        wt_synth_key_on(&synth, 60, 100); drain();
+        held = 0; for (i = 0; i < WT_NVOICES; i++) held += synth.v[i].gate != 0;
+        CHECK(held >= 3, "a key in MAJ chord mode sounds a chord (%d voices)", held);
+        wt_synth_key_off(&synth, 60); drain();
+        held = 0; for (i = 0; i < WT_NVOICES; i++) held += synth.v[i].gate != 0;
+        CHECK(held == 0, "key-up released every chord note (%d still gated)", held);
+        for (i = 0; i < 20; i++) { turn(EN_K1, -1); drain(); }
+        CHECK(synth.chord.mode == CH_OFF && P_COUNT == 208, "MODE OFF, still 208 parameters");
+        wui.page = (int8_t)page_named("STEPS");
+    }
+    {   /* SELECT never turns a WT-2 page; every page stays reachable from buttons and ALGORITHM */
+        uint8_t seen[80];
+        int pgi, nseen, grew, k, start;
+        static const int BTN[] = {B_EDIT, B_HOME, B_ENV, B_LFO, B_FX, B_SEQ, B_ARP, B_GLO, B_SAVE};
+        CHECK(NPAGE <= 80, "SELECT walk: %d pages", NPAGE);
+        for (pgi = 0; pgi < NPAGE; pgi++) {
+            int pg;
+            wui.splash = 0; wui.popup = 0; wui.jl = 0; wui.navbtn = -1; tl.open = 0; tl.pend = 0;
+            sim_buttons = 0; sim_keys = 0; wui.smode = SM_GRID; wui.held = -1; wui.rec = 0; wui.batt_back = -1;
+            wui.page = (int8_t)pgi; frame();
+            pg = wui.page;
+            turn(EN_SELECT, 1); CHECK(wui.page == pg, "SELECT +1 turned %s to %s", PAGES[pg].title, PAGES[wui.page].title);
+            wui.page = (int8_t)pg; wui.smode = SM_GRID; frame();
+            turn(EN_SELECT, -3); CHECK(wui.page == pg, "SELECT -3 turned %s to %s", PAGES[pg].title, PAGES[wui.page].title);
+        }
+        memset(seen, 0, sizeof seen);
+        start = page_named("PERFORM"); if (start < 0) start = 0;
+        seen[start] = 1;
+        do {
+            grew = 0;
+            for (pgi = 0; pgi < NPAGE; pgi++) if (seen[pgi]) {
+                int dest;
+                wui.splash = 0; wui.popup = 0; wui.jl = 0; wui.navbtn = -1; tl.open = 0; tl.pend = 0;
+                sim_buttons = 0; sim_keys = 0; wui.smode = SM_GRID; wui.held = -1; wui.rec = 0; wui.batt_back = -1; wui.lfo_t = 0;
+                wui.page = (int8_t)pgi; frame();
+                turn(EN_ALGO, 1); dest = wui.page; if (!seen[dest]) { seen[dest] = 1; grew = 1; }
+                wui.page = (int8_t)pgi; frame();
+                turn(EN_ALGO, -1); dest = wui.page; if (!seen[dest]) { seen[dest] = 1; grew = 1; }
+                for (k = 0; k < 9; k++) {
+                    wui.page = (int8_t)pgi; wui.smode = SM_GRID; wui.navbtn = -1; wui.jl = 0; sim_buttons = 0; frame();
+                    press(BTN[k]); dest = wui.page; if (dest >= 0 && dest < NPAGE && !seen[dest]) { seen[dest] = 1; grew = 1; }
+                }
+                wui.page = (int8_t)pgi; wui.lfo_t = 0; sim_buttons = 0; frame();
+                press(B_LFO); press(B_LFO); dest = wui.page; if (!seen[dest]) { seen[dest] = 1; grew = 1; }
+                wui.page = (int8_t)pgi; sim_buttons = 1u << B_SEL; frame();
+                press(B_EDIT); dest = wui.page; sim_buttons = 0; frame();
+                if (!seen[dest]) { seen[dest] = 1; grew = 1; }
+                if (PAGES[pgi].btn == B_SEQ) {
+                    wui.page = (int8_t)pgi; sim_buttons = 1u << B_SEL; frame();
+                    press(B_FX); dest = wui.page; sim_buttons = 0; frame();
+                    if (!seen[dest]) { seen[dest] = 1; grew = 1; }
+                    wui.page = (int8_t)pgi; sim_buttons = 1u << B_SEL; frame();
+                    press(B_LFO); dest = wui.page; sim_buttons = 0; frame();
+                    if (!seen[dest]) { seen[dest] = 1; grew = 1; }
+                }
+            }
+        } while (grew);
+        nseen = 0;
+        for (pgi = 0; pgi < NPAGE; pgi++) {
+            if (seen[pgi]) nseen++;
+            else CHECK(0, "page %s is not reachable without SELECT", PAGES[pgi].title);
+        }
+        CHECK(nseen == NPAGE, "reachable without SELECT: %d of %d", nseen, NPAGE);
+        CHECK(seen[page_named("BATTERY")] && seen[page_named("CHORD")] && seen[page_named("SCULPT")] && seen[page_named("GENERATE")],
+              "BATTERY / CHORD / SCULPT / GENERATE reachable without SELECT");
+        wui.page = (int8_t)page_named("STEPS"); wui.smode = SM_GRID; wui.jl = 0; wui.navbtn = -1; sim_buttons = 0; frame();
     }
     printf("ui_host (WT2): %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

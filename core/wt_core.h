@@ -463,6 +463,23 @@ typedef struct {
     volatile uint8_t step;            /* counts steps, for the screen's blink */
 } wt_arp_t;
 
+/* ---- Orchid-style chord mode (wt_seq.c): a key plays a voiced chord. Settings are not patch parameters. ---- */
+enum { CH_OFF, CH_DIATONIC, CH_MAJ, CH_MIN, CH_MAJ7, CH_MIN7, CH_DOM7, CH_SUS2, CH_SUS4, CH_DIM, CH_AUG, CH_ADD9, CH_MIN9, CH_MAJ9, CH_NMODE };
+enum { CV_ROOT, CV_INV1, CV_INV2, CV_DROP2, CV_SPREAD, CV_BASS, CV_NVOICE };
+enum { CX_NONE, CX_7, CX_MAJ7, CX_9, CX_6, CX_OCT, CX_NEXT };
+#define WT_CHORD_HELD 2
+#define WT_CHORD_MAXN 5
+typedef struct {
+    uint8_t mode, inv, strum, ext;     /* MODE, VOICING, STRUM ms 0..100, EXTENSION */
+    uint8_t last, nheld, seq;          /* last root played (0 = none), held roots, age stamp */
+    uint8_t pad;
+    struct {
+        uint8_t root, vel, n, played, seq, down;
+        uint8_t notes[WT_CHORD_MAXN];
+        uint16_t wait;                 /* samples until the next strummed note */
+    } h[WT_CHORD_HELD];
+} wt_chord_t;
+
 /* ---- the EQ: low shelf, one peak, high shelf (RBJ biquads), on the master ---- */
 typedef struct { d9_shape_t sh; float st[2][2]; float fade; int32_t quiet; int16_t key; } wt_sdist_t;     /* a distortion on one source (the synth, or the drums). fade: the onset fade after silence (0..1), quiet: samples of silence so far */
 typedef struct { float b0, b1, b2, a1, a2; } eq_coef_t;
@@ -519,6 +536,7 @@ typedef struct {
         uint32_t acc_q8, beat_q8, tempo;
     } metro;
     wt_arp_t arp;
+    wt_chord_t chord;
 #if !WT_NODRUMS
     struct wt_drums *dr;                      /* the drum machine (wt_drums.h); null = none */
 #endif
@@ -640,6 +658,11 @@ void wt_synth_key_on(wt_synth_t *s, int note, int vel);
 void wt_synth_key_off(wt_synth_t *s, int note);
 void wt_arp_block(wt_synth_t *s);              /* called by the synth every WT_CTL samples */
 void wt_arp_stop(wt_synth_t *s);
+void wt_chord_set(wt_synth_t *s, int field, int value);   /* 0 MODE, 1 VOICING, 2 STRUM ms, 3 EXTENSION */
+void wt_chord_block(wt_synth_t *s);            /* strum stagger, every WT_CTL samples */
+void wt_chord_stop(wt_synth_t *s);             /* release every held chord and cancel pending strum notes */
+int wt_chord_build(const wt_synth_t *s, int root, uint8_t *out, int max);   /* voiced notes, 0..max; root is already scale-snapped */
+void wt_chord_label(const wt_synth_t *s, char *b, int max);                 /* live name, e.g. Cmaj9 · 1ST INV · 25MS */
 /* random patterns: notes of the scale (minor pentatonic when it is off), density % of steps, range in octaves 1..3, spice % (accents, slides, long notes) */
 void wt_seq_generate(wt_synth_t *s, int pat, int density, int range, int spice);
 void wt_seq_init(wt_seq_t *q);                 /* patterns empty, pattern 1 a bass line */

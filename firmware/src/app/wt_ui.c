@@ -3,10 +3,11 @@
  * screens into a picture and runs button / knob scripts under a memory checker), so it uses only: the synth and its tables
  * (synth, wtab), the command queue (wq_put, WC_*, wpatch, wpatch_pending), plat.h, and gfx.c's drawing calls.
  *
- * Pages: a button opens its first page and flips to the next one when pressed again; SELECT steps through all of them.
- * On WT-2, an oscillator page's SELECT instead steps OSC A, OSC B, then the other oscillator pages, and the header
- * shows that position (OSC B is 2/8). EDIT opens oscillator A; SEL held with EDIT opens oscillator B. A tap of SEL
- * still opens oscillator A. ALGORITHM steps the current screen's pages and wraps, as the page buttons do;
+ * Pages: a button opens its first page and flips to the next one when pressed again. On WT-1, SELECT steps through
+ * all of them. On WT-2, SELECT never turns pages: ALGORITHM steps the current screen's pages and wraps, as the page
+ * buttons do. SELECT still moves a jump-list or held-button list cursor, the table list, and the STEPS sequencer
+ * (STEP EDIT from GRID, the step cursor, ACCENT step pages). The oscillator header still shows the ring position
+ * (OSC B is 2/8). EDIT opens oscillator A; SEL held with EDIT opens oscillator B. A tap of SEL still opens oscillator A.
  * PRESETS loads patches.
  * Each page shows up to four dials (K1..K4), big and readable. A dial's amber arc is the value; a blue ring outside it
  * shows how far modulation can move it, and a bright blue marker follows the modulated value live (as in Serum).
@@ -15,7 +16,7 @@
  * K3 gate, K4 chance; with a step held ENV = accent, LFO = slide, ARP = tie, SAVE = clear it; OCT -/+ page through up to 64 steps (with a step held:
  * its note an octave down/up); the black keys pick the pattern), PATTERN and PATTERN 2 (length, rate, swing, direction, transpose, pattern, clear) and
  * PLAY SETUP (tempo, accent, slide time). PLAY starts and stops; REC makes the keys a keyboard that writes steps (stopped: step by step; playing: live).
- * On WT-2 (rc10) STEPS has four modes: GRID (as above; SELECT pages, OCT is the keyboard octave), STEP EDIT (EDIT: a cursor, a key replaces
+ * On WT-2 (rc10) STEPS has four modes: GRID (as above; SELECT opens STEP EDIT, OCT is the keyboard octave), STEP EDIT (EDIT: a cursor, a key replaces
  * its note, K1 NOTE K2 VEL K3 GATE K4 COND, a SEL tap K1 LEN K2 SLIDE K3 TIE, SEL+REC clears), STEP ENTRY (REC while stopped: keys write
  * and the cursor moves on by INC, OCT- rest, OCT+ tie) and ACCENT (SEL+SEQ: white keys toggle accents). SEQ or EDIT go back to GRID.
  * rc18 (WT-2): the grid's knobs are PAT LEN, RATE, BPM and the METRONOME; a tap switches a step, a long press edits it (K1 NOTE K2 VEL
@@ -74,7 +75,8 @@ typedef struct { const char *title; int8_t btn; uint8_t kind; const char *p[4]; 
 enum { K_DIALS, K_OSC_A, K_OSC_B, K_STEPS, K_DSTEPS, K_DSOUND, K_PERF, K_MIXER, K_P37, K_LFOED, K_ABOUT, K_BATT, K_ENV,
        K_MACROS, K_MATRIX,                      /* rc18 (card #1408), WT-2: PERFORM lists what each macro moves; MOD MATRIX is the eight slots on one screen */
        K_METRO,                                 /* rc18 (card #1414), WT-2: the metronome as a page of SEQ's ring */
-       K_GEN, K_SCULPT };                       /* FM-1 Generate and Sculpt: own screens, RAM-only settings */
+       K_GEN, K_SCULPT,                         /* FM-1 Generate and Sculpt: own screens, RAM-only settings */
+       K_CHORD };                               /* Orchid-style Chord Mode: RAM-only settings, page appended so 0-75 stay put */
 static const wpage_t PAGES[] = {
 #if WT_W2   /* rc18 (card #1408): GLOBAL opens on the macros (each with what it moves), then the whole modulation matrix */
     {"PERFORM", BT_PERF, K_MACROS, {"MACRO1", "MACRO2", "MACRO3", "MACRO4"}, {"MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"}},
@@ -242,6 +244,9 @@ static const wpage_t PAGES[] = {
     {"CLIPPER", B_FX, K_DIALS, {"CLIP_DRIVE", "CLIP_THR", "CLIP_MIX", "CLIP_OUT"}, {"DRIVE", "THRESHOLD", "MIX", "OUTPUT"}},     /* the last stage before the output; its pill (ALGORITHM) is the clipper's switch, its type stays on the editor */
     {"FX LEVELS", B_FX, K_DIALS, {"SYN_LEVEL", "FX_VOL", 0, 0}, {"SYNTH LEVEL", "FX OUTPUT", 0, 0}},
     {"REVERB 3", B_FX, K_DIALS, {"RV_LCUT", 0, 0, 0}, {"RETURN LO CUT", 0, 0, 0}},            /* the high-pass on the reverb's wet return (REVERB 2's LO CUT is the one on the send) */
+#endif
+#if WT_W2
+    {"CHORD", BT_ARP, K_CHORD, {0, 0, 0, 0}, {"MODE", "VOICING", "STRUM", "EXT"}},           /* appended: page 76 (index 76); ARP / ARP 2 keep their numbers */
 #endif
 #if WT_P37
     {"P37 CONTROLS", -1, K_P37, {0, 0, 0, 0}, {0, 0, 0, 0}},          /* what the faders, wheels, pedal, pads and buttons read: for bring-up */
@@ -1629,7 +1634,8 @@ static void wui_step_patch(int dir)             /* the next factory or saved pat
  *                                     version=1 page subpage flags patch_idx bpm_hi7 bpm_lo7 seq_step seq_len seq_flags
  *                                     k1_hi7 k1_lo7 k2_hi7 k2_lo7 k3_hi7 k3_lo7 k4_hi7 k4_lo7 overlay_id overlay_val table_a table_b
  *                                     flags: bit0 SEL held, bit1 EDIT held, bit2 seq playing, bit3 list/menu open, bit4 safe mode
- *                                     seq_step 0..63 playing, 127 stopped. k1..k4 14-bit, clamped 0..16383. overlay 0 = none.
+ *                                     seq_step 0..63 playing, 127 stopped. k1..k4 signed 14-bit two's complement, clamped -8192..8191
+ *                                     (non-negative 0..8191 pack as before). overlay 0 = none.
  *                                     Emitted when the packed state changes, at most once every 40 ms.
  *   (20..26: kept for the sequence spec, seq-fm1-slots-spec.md, not built yet)
  * status 0 ok, 1 empty slot, 2 incomplete, 3 out of order, 4 bad slot, 5 busy, 6 flash failed */
@@ -2246,6 +2252,9 @@ static void se_drop_unused(void);
 static void seq_shift(int dir);
 static void se_draw_tools(void);
 #endif
+#if WT_W2
+static void chord_knob(int k, int32_t d);
+#endif
 static void wui_knob(int k, int32_t d)
 {
 #if WT_W2
@@ -2266,6 +2275,7 @@ static void wui_knob(int k, int32_t d)
     if (on_steps_page() && k == 3) { if (wui.seq_arm) wui.seq_used = 1; metro_knob(0, d); return; }    /* rc18 (card #1414): the grid's K4 is the metronome, right for ON, left for OFF */
     if (PAGES[wui.page].kind == K_GEN) { se_gen_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_SCULPT) { se_sculpt_knob(k, d); return; }
+    if (PAGES[wui.page].kind == K_CHORD) { chord_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_METRO) { if (wui.sel_down) wui.sel_used = 1; metro_knob(k, d); return; }
     if (PAGES[wui.page].kind == K_MATRIX) { matrix_knob(k, d); return; }  /* rc18: MOD MATRIX: K1 the slot, K2 SOURCE K3 DEST K4 AMOUNT */
     if (PAGES[wui.page].kind == K_BATT) {                               /* rc13 BATTERY: K1 LOW ALERT, OFF or 5..30 % in steps of 5 */
@@ -2365,7 +2375,7 @@ static int on_tools_page(void) { return on_gen_page() || on_sculpt_page(); }
 static const struct { int8_t btn; const char *name; const char *t[NAV_MAX]; } NAV[] = {
 #if WT_W2     /* rc17 (card #1187): no SEL list (SEL is only a shift) and no HOME row here: HOME's list is HOME_SCREENS (the jump lists, below) */
     {B_EDIT, "OSC B", {"OSC B", "B WARP", "B TABLE", "B TUNE", "SUB", "SUB 2", "NOISE", "NOISE 2", 0}},     /* rc15: SUB and NOISE with the sources */
-    {B_ARP, "ARP", {"ARP", "ARP 2", 0, 0, 0, 0, 0, 0}},
+    {B_ARP, "ARP", {"ARP", "ARP 2", "CHORD", 0, 0, 0, 0, 0}},
 #else
     {B_EDIT, "EDIT", {"OSC A", "OSC B", "FILTER", "SUB", "NOISE", 0, 0, 0}},
 #endif
@@ -2426,7 +2436,7 @@ static int title_page(const char *t)
 }
 static int page_or(const char *t) { int p = title_page(t); return p < 0 ? wui.page : p; }      /* a page this build may not have: stay where we are */
 #if WT_W2
-/* oscillator pages, in the order SELECT uses while one of them is showing: A, then B, then the rest in page order */
+/* oscillator pages, in the order the header counts them: A, then B, then the rest in page order */
 static const char *const OSC_RING[] = {"OSC A", "OSC B", "A WARP", "A TABLE", "A TUNE", "B WARP", "B TABLE", "B TUNE"};
 #define OSC_RING_N ((int)(sizeof OSC_RING / sizeof OSC_RING[0]))
 static int osc_ring_at(int pg)
@@ -3089,7 +3099,7 @@ static void p37_wheels(void)
 
 #if WT_W2
 /* ---- the WT-2 sequencer's modes on the STEPS page (rc10): GRID, STEP EDIT, STEP ENTRY, ACCENT ----
- * GRID: the white keys are the steps (tap on / off, hold + K1-K4 / ENV / LFO / SAVE), the black keys pick the pattern, SELECT pages.
+ * GRID: the white keys are the steps (tap on / off, hold + K1-K4 / ENV / LFO / SAVE), the black keys pick the pattern, SELECT opens STEP EDIT.
  * STEP EDIT (EDIT): a cursor that never changes a step by itself; a key replaces its note (keys within 50 ms: a chord of up to 4),
  *   K1 NOTE K2 VEL K3 GATE K4 COND (chance 5..100 %, then the trig conditions 101..180); a SEL tap flips to K1 LEN K2 SLIDE K3 TIE.
  * STEP ENTRY (REC while stopped): a key writes at the cursor and the cursor moves on by INC; OCT- rest, OCT+ tie.
@@ -3242,9 +3252,15 @@ static void seq_shift(int dir)
 }
 #include "wt_seqedit.c"
 #if WT_W2
-/* rc41: UI Mirror. Pack 22 7-bit payload bytes from the live UI. No libc beyond memcpy/memcmp. */
-static int mir_clamp14(int v) { return v < 0 ? 0 : v > 16383 ? 16383 : v; }
-static void mir_wr14(uint8_t *o, int v) { v = mir_clamp14(v); o[0] = (uint8_t)((v >> 7) & 127); o[1] = (uint8_t)(v & 127); }
+/* rc41: UI Mirror. Pack 22 7-bit payload bytes from the live UI. No libc beyond memcpy/memcmp.
+ * Knob values are signed 14-bit two's complement in [-8192, 8191], so Octave -3 / Semitone -12 / Pan -100 survive. */
+static int mir_s14(int v) { return v < -8192 ? -8192 : v > 8191 ? 8191 : v; }
+static void mir_wr14(uint8_t *o, int v)
+{
+    uint16_t u = ((uint16_t)mir_s14(v)) & 0x3FFF;
+    o[0] = (uint8_t)((u >> 7) & 0x7F);
+    o[1] = (uint8_t)(u & 0x7F);
+}
 static int mir_knob(int k)
 {
     int id, v = 0;
@@ -3272,11 +3288,16 @@ static int mir_knob(int k)
         v = wui.mx_row;
     } else if (PAGES[wui.page].kind == K_BATT) {
         v = k == 0 ? wui.batt_thr : 0;
+    } else if (PAGES[wui.page].kind == K_CHORD) {
+        if (k == 0) v = synth.chord.mode;
+        else if (k == 1) v = synth.chord.inv;
+        else if (k == 2) v = synth.chord.strum;
+        else v = synth.chord.ext;
     } else {
         id = pid[wui.page][k];
         if (id >= 0) v = ui_p[id];
     }
-    return mir_clamp14(v);
+    return mir_s14(v);
 }
 static void mir_fill(uint8_t *p)
 {
@@ -3398,7 +3419,7 @@ static void seq_knob(int k, int32_t d)
         else seq_lock_knob(sel, dir, cnt);      /* K4 LOCK (rc12) */
     } else seq_lock_edit(KP3[k & 3], dir, cnt); /* rc18, page 3/3: this step's CUTOFF, RESONANCE, DRIVE, A WT POS */
 }
-static void seq_select(int32_t d)                   /* SELECT on the sequencer: the step page (GRID, ACCENT) or the cursor (STEP EDIT, ENTRY) */
+static void seq_select(int32_t d)                   /* SELECT on the sequencer: STEP EDIT from GRID, ACCENT step pages, or the cursor (STEP EDIT, ENTRY) */
 {
     int dir = d > 0 ? 1 : -1, cnt = (int)(d > 0 ? d : -d), L = seq_len();
     if (wui.seq_arm) wui.seq_used = 1;
@@ -3646,7 +3667,7 @@ static void wui_input(void)
         if ((edge & (1u << B_OCTDN)) && wui.dsp > 0) { wui.dsp--; wui.dirty = 1; edge &= ~(1u << B_OCTDN); }
     }
 #endif
-#if !WT_W2                                          /* WT-2 (rc10): OCT is the keyboard octave on the sequencer too; SELECT pages the grid */
+#if !WT_W2                                          /* WT-2 (rc10): OCT is the keyboard octave on the sequencer too; SELECT opens STEP EDIT from GRID */
     if (steps && wui.held < 0) {                    /* the grid's pages */
         int maxp = (cur_pat()->len - 1) / 16;
         if ((edge & (1u << B_OCTUP)) && wui.sp < maxp) { wui.sp++; wui.dirty = 1; edge &= ~(1u << B_OCTUP); }
@@ -3841,22 +3862,22 @@ static void wui_input(void)
     if (d) {
 #if WT_W2
         if (wui.sel_down) wui.sel_used = 1;
-        if (wui.jl) jl_move((int)d);                    /* rc17: a jump list open: SELECT moves its highlight, nothing else */
+        if (wui.jl) { jl_move((int)d); wui.held = -1; wui.dheld = -1; wui.dirty = 1; }    /* rc17: a jump list open: SELECT moves its highlight, nothing else */
         else if (wui.navbtn >= 0 && nav_index(wui.navbtn) >= 0) {     /* a page button held: SELECT moves the cursor in its list */
             int ni = nav_index(wui.navbtn), n = nav_count(ni), at = nav_sel(ni), pg;
             at = at < 0 ? (d > 0 ? 0 : n - 1) : (at + (d > 0 ? 1 : n - 1)) % n;
             pg = title_page(NAV[ni].t[at]);
             if (pg >= 0) wui.page = (int8_t)pg;
-        } else if (on_steps_page()) {                   /* the sequencer: SELECT pages the steps (GRID, ACCENT) or moves the cursor (STEP EDIT, ENTRY) */
+            wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+        } else if (on_steps_page()) {                   /* the sequencer: SELECT opens STEP EDIT from GRID, pages ACCENT, or moves the cursor */
             seq_select(d);
-        } else if (osc_ring_at(wui.page) >= 0) {       /* on an oscillator page, SELECT steps A, B, then the other oscillator pages */
-            int at = osc_ring_at(wui.page);
-            at = (at + (d > 0 ? 1 : OSC_RING_N - 1)) % OSC_RING_N;
-            wui.page = (int8_t)title_page(OSC_RING[at]);
-        } else
-#endif
+            wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+        }
+        /* WT-2: SELECT does not turn pages (no oscillator ring, no global wui.page step) */
+#else
         wui.page = (int8_t)(((int)wui.page + (d > 0 ? 1 : NPAGE - 1)) % NPAGE);
         wui.held = -1; wui.dheld = -1; wui.dirty = 1;
+#endif
     }
     d = plat_enc(EN_ALGO);
     if (d) {
@@ -5547,6 +5568,42 @@ static void fx_pill(int32_t x, int32_t y, int on)
 #if WT_W2
 #endif
 #define SYO (WT_W2 ? -88 : 0)                   /* rc24: the SYNC page's text moves up out of the dials' way on WT-2 only */
+#if WT_W2
+static const char *const CH_MODE_UI[CH_NMODE] = {"OFF", "DIATONIC", "MAJ", "MIN", "MAJ7", "MIN7", "DOM7", "SUS2", "SUS4", "DIM", "AUG", "ADD9", "MIN9", "MAJ9"};
+static const char *const CH_INV_UI[CV_NVOICE] = {"ROOT", "1ST INV", "2ND INV", "DROP 2", "SPREAD", "BASS+"};
+static const char *const CH_EXT_UI[CX_NEXT] = {"NONE", "+7", "+MAJ7", "+9", "+6", "+OCT"};
+static void chord_knob(int k, int32_t d)
+{
+    int v, field = k & 3;
+    if (d > 1 || d < -1) d *= 2;
+    if (field == 0) v = synth.chord.mode + (int)d;
+    else if (field == 1) v = synth.chord.inv + (int)d;
+    else if (field == 2) v = synth.chord.strum + (int)d;
+    else v = synth.chord.ext + (int)d;
+    wt_chord_set(&synth, field, v);                         /* the screen reads the setting at once */
+    v = field == 0 ? synth.chord.mode : field == 1 ? synth.chord.inv : field == 2 ? synth.chord.strum : synth.chord.ext;
+    wq_put(WC_CHORD, (uint8_t)field, (int16_t)v);           /* the audio side takes the same value */
+    if (wui.sel_down) wui.sel_used = 1;
+    ui_kt = (int8_t)(k & 3); ui_kt_page = wui.page; ui_kt_t = fm1_ms ? fm1_ms : 1;
+    wui.dirty = 1;
+}
+static void wui_chord(void)
+{
+    char lab[24], val[16];
+    int k, f;
+    wt_chord_label(&synth, lab, 24);
+    cv_text(120 - text_w(&FONT_B, lab) / 2, 78, &FONT_B, lab, C_ACCENT);
+    wui_knob_strip();
+    for (k = 0; k < 4; k++) {
+        if (k == 0) { str_cpy(val, CH_MODE_UI[synth.chord.mode < CH_NMODE ? synth.chord.mode : 0], 16); f = synth.chord.mode * 1000 / (CH_NMODE - 1); }
+        else if (k == 1) { str_cpy(val, CH_INV_UI[synth.chord.inv < CV_NVOICE ? synth.chord.inv : 0], 16); f = synth.chord.inv * 1000 / (CV_NVOICE - 1); }
+        else if (k == 2) { fmt_int(val, synth.chord.strum); { int n = (int)str_len(val); val[n++] = 'M'; val[n++] = 'S'; val[n] = 0; } f = synth.chord.strum * 10; }
+        else { str_cpy(val, CH_EXT_UI[synth.chord.ext < CX_NEXT ? synth.chord.ext : 0], 16); f = synth.chord.ext * 1000 / (CX_NEXT - 1); }
+        studio_card(k, PAGES[wui.page].l[k], val, f, 0);
+    }
+    dial_strip = 0;
+}
+#endif
 static void wui_content_page(void)
 {
     char b[16] = {0};
@@ -5626,6 +5683,7 @@ static void wui_content_page(void)
     if (pg->kind == K_MATRIX) { wui_matrix(); return; }     /* rc18 (card #1408) */
     if (pg->kind == K_METRO) { wui_metro(); return; }       /* rc18 (card #1414) */
     if (pg->kind == K_MACROS) { wui_macros(); wui.anim = 1; return; }
+    if (pg->kind == K_CHORD) { wui_chord(); return; }
 #endif
 #if WT_NODRUMS
     if (pg->kind == K_ABOUT) { wui_about(); return; }

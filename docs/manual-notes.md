@@ -12,6 +12,55 @@ This is the living list of what the WT-2 firmware and the web editor can do, for
 - **Why:** TheFirmwareHub lists another firmware (Atl-Atl: The Atltuner) with identity `FM-1_922`, so WT-2 takes a free one: `FM-1_7302` (the hub's identity check shows it free, Dec 8, 2026).
 - **What changes:** the identity the keyboard answers the updater's handshake with, the identity in the `.fwsc` package, and the IDENTITY line on GLOBAL > ABOUT now read `FM-1_7302`. The USB MIDI port name stays WT-2. No parameter, patch, SysEx or sound change.
 
+### SELECT no longer turns pages (branch cursor/wt2-disable-select-page-turns-d24d, Dec 28, 2026)
+- **What:** On WT-2, turning **SELECT** never changes the screen. The oscillator-ring step (OSC A, OSC B, then the other oscillator pages) and the global next/previous page step are both gone.
+- **How to move:** Use the front-panel page buttons (press again for the next page of that button) and **ALGORITHM**, which still steps the current screen and wraps. Hold a page button for its shortcut list. LFO double-tap still opens the MOD pages. SEL+EDIT opens OSC B. On sequencer pages, SEL+FX opens SCULPT and SEL+LFO opens GENERATE. BATTERY stays on GLOBAL after PERFORMANCE. CHORD stays on ARP after ARP 2.
+- **SELECT still selects:** an open jump list (HOME held, or SEL+ALGORITHM on an envelope page); a held page-button shortcut list; the table list on A TABLE / B TABLE; and STEPS (GRID: first detent opens STEP EDIT; STEP EDIT / STEP ENTRY: the step cursor; ACCENT: the 16-step page). On-screen STEPS hints still say SELECT for STEP EDIT, STEP, and ACCENT PAGE.
+- **Unchanged:** 208 parameters, the patch format, SysEx, wasm, and the web editor. WT-1 still uses SELECT to step through every page. RAM is unchanged.
+- **Tests:** `ui_host` WT-2 2997 checks, 0 failed (SELECT leaves every page; STEPS / jump lists / held lists still use SELECT as a cursor; every page including BATTERY, CHORD, SCULPT and GENERATE is reachable from buttons and ALGORITHM without SELECT). `ui_host` WT-1 262 checks, 0 failed. Firmware image was not built here (`./build-fw.sh` needs the JieLi toolchain). Nothing was flashed.
+
+### UI Mirror: signed knob values and CHORD page knobs (branch cursor/signed-mirror-knobs-b551, Dec 28, 2026)
+- **What:** Hardware Screen Mirror `0x28` now sends negative knob values (Osc A/B Octave `-3`, Semitone `-12`, Fine Tune, Pan, Mod/Env amounts) as signed 14-bit two's complement in `[-8192, 8191]`. Non-negative values `0...8191` pack the same as before. CHORD page (page 76) K1–K4 report MODE, VOICING, STRUM and EXT.
+- **Wire:** each knob is still two 7-bit bytes. Decode: `u = (hi7 << 7) | lo7`; if `u & 0x2000` then `u - 16384`, else `u`.
+- **RAM:** no extra RAM.
+- **Tests:** `ui_host` WT-2 packs `-3`, `-12`, `-100` and round-trips them, and checks A TUNE and CHORD telemetry. Firmware image was not built here (`./build-fw.sh` needs the JieLi toolchain). Nothing was flashed.
+
+### Orchid-style Chord Mode (branch cursor/orchid-chord-mode-f1fb, Dec 28, 2026)
+- **CHORD page:** press ARP three times (ARP, ARP 2, CHORD), or hold ARP and press white key 3. Charcoal screen, orange live chord name (for example `Cmaj9  1ST INV  25MS`). Settings stay in RAM; they are not patch parameters. The 208-parameter patch, SysEx, `.wt2seq`, web editor, iOS app, and Pi Instrument App are unchanged. Page 76 is appended so pages 0–75 keep their numbers.
+- **K1 MODE:** OFF, DIATONIC (harmonizes each key to the SCALE root and scale; if SCALE is off, major from ROOT), MAJ, MIN, MAJ7, MIN7, DOM7, SUS2, SUS4, DIM, AUG, ADD9, MIN9, MAJ9.
+- **K2 VOICING:** ROOT, 1ST INV, 2ND INV, DROP 2, SPREAD, BASS+ (adds the root an octave down).
+- **K3 STRUM:** 0–100 ms between chord notes. 0 hits together. A key-up before the strum finishes cancels notes that have not sounded yet.
+- **K4 EXT:** NONE, +7, +MAJ7, +9, +6, +OCT, added on top of MODE or DIATONIC.
+- **Play:** with MODE not OFF, each mini-key or incoming MIDI note plays the voiced chord (SCALE still snaps the root first). Key-up releases every chord note. Two roots can sound together; a third steals the oldest. ARP, when on, takes the chord notes.
+
+### UI Mirror telemetry over USB / BLE MIDI (rc41, branch cursor/ui-mirror-sysex-bd79, Dec 28, 2026)
+- **What:** the iOS app and the Web Editor can subscribe to a compact Hardware Screen Mirror of the FM-1 LCD. Firmware sends SysEx `0x28` UI_MIRROR_STATE while the host has sent `0x29` UI_MIRROR_SUBSCRIBE with enable 1. Unsubscribe with enable 0.
+- **Wire:** existing header `F0 7D 'W' 'T'`. `0x29 <0|1> F7`. `0x28` carries version 1 and 22 seven-bit payload bytes: page, subpage, flags (SEL, EDIT, seq playing, list/menu, safe mode), patch index, 14-bit BPM, seq step (127 stopped), seq length, seq flags, four 14-bit knob values, overlay id/value, Osc A/B table slots. All payload bytes are `0x00..0x7F`.
+- **Rate:** one packet when the packed state changes, at most every 40 ms (~25 Hz), so USB/BLE MIDI is not flooded. Subscribe enable 1 emits one `0x28` at once.
+- **RAM:** JieLi link of this branch: `.data+.bss` 96,708 of 98,304 (main was 96,688: **+20 bytes**). New symbols: `mir_on` 1, `mir_last` 22, `mir_t` 4. Packets are built in a 36-byte stack buffer.
+- **Unchanged:** existing SysEx commands, the 208-parameter patch, `.wt2seq`, and wasm. ABOUT and the landing screen read `rc41`. Nothing was flashed.
+
+### FM-1 LCD: charcoal and warm orange (branch cursor/fm1-sculpt-generate-ux-e395, Dec 28, 2026)
+- **Look:** WT-2's default hardware screen is charcoal (`#0D0E10`) with one warm orange accent (`#FF6B35`), including the boot screen. White is primary text. Amber marks a second signal or a warning. Red is the recording indicator.
+- **Header:** one 24 px row. An orange page badge, the patch or pattern name, and the tempo at the right. Recording adds a red dot and REC. Low battery shows amber BAT in that row.
+- **Knobs:** four 48 px value cards replace the large circular dials. Each card has a value bar, the knob name, and the value. The knob being turned gets an orange border for about a second.
+- **STEPS:** the grid is two rows of eight. K1–K4 stay Length / Rate / Tempo / Metronome. Notes, Slides, Sustain and Accents stay on SCULPT (`SEL + FX`).
+- **Unchanged:** `.wt2seq`, the 208-parameter patch, SysEx, and wasm. Nothing was flashed.
+
+### FM-1 sequencer: SCULPT, GENERATE in key, and Undo (branch cursor/fm1-sculpt-generate-ux-e395, Dec 28, 2026)
+- **Manish's word:** keep STEPS K1–K4 as Length / Rate / Tempo / Metronome; put Sculpt on a new SCULPT page. Local pattern editing on the FM-1. Do not change `.wt2seq`, the 208-parameter patch, SysEx, or wasm. Do not add SysEx pattern transfer commands 20–26.
+- **SCULPT (`SEL + FX`, or SEQ after STEPS):** K1 Notes (thin / fill; turning back restores the notes that were removed), K2 Slides, K3 Sustain, K4 Accents. Clockwise adds, counter-clockwise removes. `SEL` + K1 Scope (ALL / BAR / RANGE), K2 the rhythm used when adding notes, K3 Swing 50–75%, K4 Rotate. White keys pin a step (pins are temporary and are not saved). `SEL` + white key sets a range.
+- **GENERATE (`SEL + LFO`):** K1 Root, K2 Scale, K3 Rhythm (BASS, ACID, OFFBEAT, ARP, EUCLID), K4 Roll clockwise to write a new phrase in that key. Changing the other knobs only previews. `SEL` + K1 lowest octave, K2 octave span 1–3, K3 density as notes per 16 steps, K4 mode ALL / RHYTHM / PITCHES. If the global scale is off, GENERATE starts on C Minor and does not change the global setting. Notes stay inside the pattern length. Pinned steps are left alone.
+- **Undo:** on SCULPT and GENERATE the first four black keys are Undo, Redo, Revert and Capture. Entering either page from outside those two pages captures a snapshot; moving between them keeps it. `SEL + SAVE` undoes from any sequencer page. History, generator settings, pins and snapshots live in RAM only. SAVE is still a separate action. No new SysEx.
+- **Unchanged:** STEPS grid knobs, hold-step editing, the `.wt2seq` file, 208 parameters, SysEx, wasm. Held-SEQ shortcuts 1–7 stay; 8 is SCULPT and 9 is PATTERN 2.
+- **Tests:** `ui_host` WT-2 covers scale-locked generation, density thin and restore, slides / sustain / accents, and Undo / Redo / Revert / Capture. Firmware image was not built here (`./build-fw.sh` needs the JieLi toolchain). Nothing was flashed.
+
+### Selecting your own wavetables on the FM-1 (slots 32–63)
+- **On the keyboard.** After the iOS app (or the editor) has sent a user wavetable, open **A TABLE** (SEL) or **B TABLE** (EDIT). Turn **K1 TABLE** or **K2 MORPH TO** past the 32 factory tables. Empty user slots are skipped, so one click past factory table 31 lands on the next loaded user table. The dial and the name above the waveform read `U32 NAME` … `U63 NAME` (the slot number a patch stores, plus the table’s own name). Hold EDIT on A TABLE / B TABLE for the table list: user tables are at the end, numbered `U32` … `U63`, in the USER group.
+- **A patch that names an empty user slot** still loads. The screen says `U32 EMPTY` (the slot number), the oscillator plays BASIC SHP with the usual `NO SUCH TABLE` notice, and turning the knob steps to the nearest table that is loaded.
+- The 208-parameter patch, `.wt2seq`, SysEx and wasm are unchanged. SysEx GET of the live sound (slot 127) and COMMIT of a patch keep table values 32..63.
+- The table list uses the charcoal and orange screen: selected row in the orange fill, USER rows numbered `U32` … `U63`.
+
 ### Newer FM-1 flash chip (UC25HQ80) accepted (rc40, branch cursor/wt2-rc40-flash-id, on rc39, Dec 8, 2026)
 - **Why:** TheFirmwareHub.com's heads-up (Dec 8, 2026): FM-1 units sold since autumn 2026 carry a UC25HQ80 flash, JEDEC id 0xB36014, instead of the Puya P25Q80 (0x856014). Same size (1 MiB), the same plain SPI NOR commands. Up to rc39 our firmware took that chip for unknown, so patches and settings stayed in RAM ("flash error") and the unit could not start an update from the app.
 - **Now:** the boot check accepts both ids (856014 and B36014), so saves go to the flash and updates from the app work on both chips. The SMK-37 Pro build accepts B36014 as well. The rescue tool (`tools/fm1_rescue.py`) accepts both ids too; the chip key 980F and type 3 checks are unchanged.

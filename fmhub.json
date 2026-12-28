@@ -1,5 +1,5 @@
 {
-  "what": "Wavetable synth for the FM-1: two wavetable oscillators with unison and warp, sub and noise, two filters, three envelopes, two LFOs with drawable shapes, an 8-slot mod matrix, effects, a step sequencer and an arpeggiator. Open source.",
+  "what": "Open-source, Elektron-style wavetable and Reese-bass synth for the FM-1, with its own workflow: Vowel filter, MORPH TO, LFOs drawn on the keyboard, 64-step sequencer. The Chrome web editor now mirrors the FM-1 screen. An iOS and iPad companion app, also standalone, is in review with Apple.",
   "author": "That Sounds Hot",
   "kinds": ["synth"],
   "editor": "https://thatsoundshot.com/wt-2/editor/",
